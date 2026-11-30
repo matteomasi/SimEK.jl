@@ -24,7 +24,8 @@ k_v = -\frac{z F}{R T} D^* \left( \frac{\partial \phi}{\partial x} \right)
 ```
 
 With ``c(0, t) = c_{in}`` and ``c(x, 0) = 0``, the analytical solution on a semi-infinite
-domain is (Ogata and Banks, 1961; Acar et al., 1990)
+domain is ([Ogata and Banks, 1961](@ref trace-electromigration-references);
+[Acar et al., 1990](@ref trace-electromigration-references))
 
 ```math
 c(x, t) = \frac{c_{in}}{2} \left[ \operatorname{erfc}\left( \frac{x - k_v t}{2 \sqrt{D^* t}} \right)
@@ -140,7 +141,7 @@ println("\nFigure saved in ", joinpath(output, "1D_trace_electromigration.png"))
 #md figure
 
 #=
-## References
+## [References](@id trace-electromigration-references)
 
 Acar, Y.B., Gale, R.J., Putnam, G.A., Hamed, J., Wong, R.L., 1990. Electrochemical processing
 of soils: theory of pH gradient development by diffusion, migration, and linear convection.

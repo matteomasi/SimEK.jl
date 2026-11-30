@@ -1,12 +1,13 @@
 #=
 # PHREEQC Ampere benchmark
 
-The objective of this example is to showcase the coupling between SimEK and PhreeqcRM.
-An acid front is generated at the anode, which desorbs nickel from the surface of a
-porous medium. PhreeqcRM computes the surface complexation and the aqueous speciation. The
-case is based on the benchmark of Sprocati et al. (2019), with different parameter values.
-It is solved here in one dimension, and the results are compared with those of the 
-Nernst–Planck module of PHREEQC version "Ampere" (Appelo, 2017), which can be found at:
+The objective of this example is to showcase the coupling between SimEK and PhreeqcRM. An
+acid front is generated at the anode, which desorbs nickel from the surface of a porous
+medium. PhreeqcRM computes the surface complexation and the aqueous speciation. The case is
+based on the benchmark of [Sprocati et al. (2019)](@ref phreeqc-benchmark-references), with
+different parameter values. It is solved here in one dimension, and the results are compared
+with those of the Nernst–Planck module of PHREEQC version "Ampere"
+([Appelo, 2017](@ref phreeqc-benchmark-references)), which can be found at:
 [https://www.hydrochemistry.eu/exmpls/electro_dif.html](https://www.hydrochemistry.eu/exmpls/electro_dif.html).
 
 ## Setup
@@ -18,7 +19,8 @@ A potential difference of 20 V is applied between the electrodes. The anode is p
 electrode compartment of 4 L. The cathode compartment is assumed to be completely buffered, 
 so the concentrations at ``x = L`` are fixed.
 
-Three surface reactions are defined (Sprocati et al., 2019, Eqs. 18–20):
+Three surface reactions are defined
+([Sprocati et al., 2019](@ref phreeqc-benchmark-references), Eqs. 18–20):
 
 ```math
 \mathrm{SurfOH + H^+ \rightleftharpoons SurfOH_2^+}, \qquad \log K = 3.8,
@@ -32,9 +34,10 @@ Three surface reactions are defined (Sprocati et al., 2019, Eqs. 18–20):
 
 The surface model has no electrostatic correction, and the surface has 0.015 mol of sites
 per litre of pore water. The aqueous species and their equilibrium constants are taken from
-the database `minteq.v4.dat`, distributed with PhreeqcRM. The diffusion coefficients of 
-H⁺, OH⁻, Na⁺, Cl⁻, Ni²⁺ and NiCl⁺ are from Sprocati et al. (2019). The other aqueous species 
-have a diffusion coefficient of ``10^{-9}`` m²/s.
+the database `minteq.v4.dat`, distributed with PhreeqcRM. The diffusion coefficients of H⁺,
+OH⁻, Na⁺, Cl⁻, Ni²⁺ and NiCl⁺ are from
+[Sprocati et al. (2019)](@ref phreeqc-benchmark-references). The other aqueous species have
+a diffusion coefficient of ``10^{-9}`` m²/s.
 
 ## Reference solution
 
@@ -234,7 +237,7 @@ println("Figure saved in ", joinpath(output, "1D_benchmark_phreeqc.png")) #src
 #md figure #hide
 
 #=
-## References
+## [References](@id phreeqc-benchmark-references)
 Appelo, C.A.J., 2017. Solute transport solved with the Nernst–Planck equation for concrete 
 pores with ‘free’ water and a double layer. Cem. Concr. Res. 101, 102–113. 
 [https://doi.org/10.1016/j.cemconres.2017.08.030](https://doi.org/10.1016/j.cemconres.2017.08.030)

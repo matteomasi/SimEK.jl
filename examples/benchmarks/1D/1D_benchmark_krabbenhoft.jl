@@ -2,7 +2,8 @@
 # Krabbenhøft and Krabbenhøft benchmark
 
 Electromigration of Na⁺, Cl⁻, K⁺ and OH⁻ under a fixed electric potential difference,
-compared with the analytical steady state of Krabbenhøft and Krabbenhøft (2008).
+compared with the analytical steady state of
+[Krabbenhøft and Krabbenhøft (2008)](@ref krabbenhoft-references).
 
 ## Setup
 
@@ -18,13 +19,15 @@ equation. The concentrations at the boundaries are (mol/m³):
 
 The column initially has the composition of the cathode boundary. Chloride migrates towards
 the anode, and the other ions are displaced by the Coulombic interactions. The input data
-are taken from Table 3 in Sprocati et al. (2019). The concentrations and the electric
-potential are shown after 0.25 h and 1.5 h, and at steady state (24 h).
+are taken from Table 3 in [Sprocati et al. (2019)](@ref krabbenhoft-references). The
+concentrations and the electric potential are shown after 0.25 h and 1.5 h, and at steady
+state (24 h).
 
 ## Analytical solution
 
-At steady state, the electric potential is (Krabbenhøft and Krabbenhøft, 2008; Eq. 16 in
-Sprocati et al., 2019)
+At steady state, the electric potential is
+([Krabbenhøft and Krabbenhøft, 2008](@ref krabbenhoft-references); Eq. 16 in
+[Sprocati et al., 2019](@ref krabbenhoft-references))
 
 ```math
 \phi(x) = \phi_0 + \frac{\ln\left(1 + \dfrac{\Delta c}{c_0} \dfrac{x}{L}\right)}{\ln(c_L / c_0)} \, \Delta\phi,
@@ -185,7 +188,7 @@ println("Figure saved in ", joinpath(output, "1D_benchmark_krabbenhoft.png")) #s
 #md figure
 
 #=
-## References
+## [References](@id krabbenhoft-references)
 
 Krabbenhøft, K., Krabbenhøft, J., 2008. Application of the Poisson–Nernst–Planck equations
 to the migration test. Cem. Concr. Res. 38, 77–88.

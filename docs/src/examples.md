@@ -11,8 +11,8 @@ solutions or with PHREEQC.
 
 - [Electromigration and electroosmosis of a trace cation](examples/benchmarks/1D/1D_trace_electromigration.md)
   (`1D_trace_electromigration.jl`): transport of a trace cation by electromigration and
-  electroosmosis under a uniform electric field. The concentration profiles are compared with
-  the analytical solution of Ogata and Banks (1961).
+  electroosmosis under a uniform electric field. The concentration profiles are compared
+  with the analytical solution of [Ogata and Banks (1961)](@ref examples-references).
 - [Binary electrolyte, fixed voltage](examples/benchmarks/1D/1D_binary_fixed_potential.md)
   (`1D_binary_fixed_potential.jl`): steady-state transport of NaCl in a porous column under a
   potential difference of 0.5 V. The concentration and potential profiles are compared with
@@ -20,13 +20,15 @@ solutions or with PHREEQC.
 - [Binary electrolyte, fixed current](examples/benchmarks/1D/1D_binary_fixed_current.md)
   (`1D_binary_fixed_current.jl`): the same system under a fixed current density.
 - [Krabbenhøft and Krabbenhøft benchmark](examples/benchmarks/1D/1D_benchmark_krabbenhoft.md)
-  (`1D_benchmark_krabbenhoft.jl`): migration of Na⁺, Cl⁻, K⁺ and OH⁻ described by the coupled
-  Nernst–Planck–Poisson equations. The transient and steady-state concentration profiles are
-  compared with the solution of Krabbenhøft and Krabbenhøft (2008).
+  (`1D_benchmark_krabbenhoft.jl`): migration of Na⁺, Cl⁻, K⁺ and OH⁻ described by the
+  coupled Nernst–Planck–Poisson equations. The transient and steady-state concentration
+  profiles are compared with the solution of
+  [Krabbenhøft and Krabbenhøft (2008)](@ref examples-references).
 - [PHREEQC Ampere benchmark](examples/benchmarks/1D/1D_benchmark_phreeqc.md)
   (`1D_benchmark_phreeqc.jl`): verification of the coupling with PhreeqcRM. An acid front
-  generated at the anode promotes the desorption of nickel from the porous medium. The results
-  are compared with the Nernst–Planck module of PHREEQC (Appelo, 2017).
+  generated at the anode promotes the desorption of nickel from the porous medium. The
+  results are compared with the Nernst–Planck module of PHREEQC
+  ([Appelo, 2017](@ref examples-references)).
 
 ## Other examples
 
@@ -45,7 +47,7 @@ julia --project=examples examples/benchmarks/1D/1D_trace_electromigration.jl
 or all together with `make examples`. The examples that use PhreeqcRM require the library
 (see [Installation](guide/installation.md#PhreeqcRM-library)).
 
-## References
+## [References](@id examples-references)
 
 - Appelo, C.A.J., 2017. Solute transport solved with the Nernst–Planck equation for concrete
   pores with ‘free’ water and a double layer. Cem. Concr. Res. 101, 102–113.
