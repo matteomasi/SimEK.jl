@@ -4,7 +4,9 @@ SimEK is a Julia package for the simulation of multicomponent electrokinetic tra
 
 Electrokinetic remediation (EKR) is a technique for removing contaminants from porous media by applying an electric field, which induces the transport of contaminants through the medium (Reddy and Cameselle, 2009). EKR has been successfully employed for the treatment of soils, sediments and groundwater contaminated by a wide variety of pollutants such as heavy metals, organic compounds, and radionuclides (Masi et al., 2017; Wen et al., 2021).
 
-![Conceptual scheme of electrokinetic remediation of a low-permeability contaminated zone](docs/src/assets/EKR_scheme.png)
+<p align="center">
+  <img src="docs/src/assets/EKR_scheme.png" width="500" alt="Conceptual scheme of electrokinetic remediation of a low-permeability contaminated zone">
+</p>
 
 The mathematical description of EKR requires the coupled simulation of species transport, electrochemical processes, and geochemical reactions (Sprocati et al., 2019). In SimEK, multicomponent electrokinetic transport is described by the Nernst–Planck equations, the electric potential by either the Poisson or the charge-conservation equation (electroneutrality condition), and geochemical reactions are computed by [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm). 
 
