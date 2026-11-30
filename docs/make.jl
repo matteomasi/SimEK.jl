@@ -130,7 +130,7 @@ makedocs(;
     format=Documenter.HTML(; prettyurls=get(ENV, "CI", "false") == "true", edit_link="main"),
     pages=[
         "Home" => "index.md",
-        "Theory" => "theory.md",
+        "Model formulation" => "model.md",
         "User guide" => [
             "Installation" => "guide/installation.md",
             "Model set-up" => "guide/model.md",
