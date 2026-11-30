@@ -1,53 +1,68 @@
-# Theory
+# Governing equations and numerical methods
 
-This page provides a theoretical overview of electrokinetic remediation and
-summarises the equations solved by SimEK and the methods used for their numerical integration.
+This page summarises the equations solved by SimEK and the methods used for their numerical
+solution.
 
-## Electrokinetic remediation
+SimEK is a multicomponent reactive transport simulator based on the Nernst–Planck
+formulation of the fluxes of charged species in saturated porous media. The diffusive
+displacement of ions in the pore water depends on the gradient of their electrochemical
+potential ([Rolle et al., 2018](@ref model-references)). A common assumption in groundwater
+applications is to neglect the electrostatic interactions between charged species and to
+describe their displacement by Fickian diffusion. In the Nernst–Planck formulation, the
+Coulombic interactions between ions are instead described explicitly through the electric
+potential, which is computed together with the concentrations. Geochemical reactions are
+computed by PhreeqcRM and coupled with transport by operator splitting. 
 
-Electrokinetic remediation (EKR) is a technique that uses a low-intensity electric field to mobilize and remove contaminants from porous media and/or to enhance the delivery of amendments (Reddy and Cameselle, 2009). EKR has been successfully employed for the treatment of soils, sediments and groundwater contaminated by a wide variety of pollutants such as heavy metals, organic compounds, and radionuclides.
-Compared to other technologies, this technique has shown particularly good potential in the remediation of polluted material under complex conditions, e.g., characterised by low-permeability or high heterogeneity.
+The applications range from multicomponent ionic diffusion without an external field to
+electrokinetic transport under an applied electric field, as in electrokinetic remediation
+(see [Electrokinetic remediation](@ref electrokinetic-remediation)).
 
-The electric field is applied across the porous medium using electrodes, inducing the three main 
-transport mechanisms: 
-- Electroosmosis: the movement of pore water relative to the solid matrix.
-- Electromigration: the transport of charged species.
-- Electrophoresis: the movement of charged particles.
+## [Multicomponent ionic transport](@id transport)
 
-The application of an electric field also induces electrolysis reactions in proximity of the electrodes. These reactions generate an acidic front at the anode and an alkaline front at the cathode, which can have a strong impact on the system geochemistry, and can favour or prevent chemical reactions such as mineral precipitation and dissolution.
+The electrochemical potential of an aqueous species ``i`` is
+([Rolle et al., 2018](@ref model-references))
 
+```math
+\mu_i = \mu_i^0 + R T \ln a_i + z_i F \phi,
+```
 
-## [Transport](@id transport)
-
-Diffusion, electromigration and electroosmosis are considered as the main transport mechanisms. Electrophoretic transport was not accounted for, due to its limited relevance in electrokinetic remediation since colloid migration is hindered by the immobile phase of the porous medium.
-
-The ion flux density per unit bulk area of porous medium ``\mathbf{J}_i`` (mol m⁻² s⁻¹) of a dissolved chemical species ``i`` can be described by the Nernst–Planck equation (Alshawabkeh and Acar, 1992):
+where ``\mu_i^0`` is the electrochemical potential in standard conditions, ``a_i`` the
+activity, ``z_i`` the charge number, ``F`` the Faraday constant, ``R`` the gas constant,
+``T`` the temperature and ``\phi`` (V) the electric potential. Its gradient drives the
+diffusive flux of the species. In SimEK, the term arising from the gradient of the activity
+coefficients is neglected, and the flux density per unit bulk area of porous medium
+``\mathbf{J}_i`` (mol m⁻² s⁻¹) is given by the Nernst–Planck equation
+([Rolle et al., 2018](@ref model-references)):
 
 ```math
 \mathbf{J}_i = -D_i^* \left( \nabla c_i + z_i c_i \nabla \psi \right) + \mathbf{q} c_i,
 \qquad \psi = \frac{F \phi}{R T},
 \qquad D_i^* = n \tau D_i,
 ```
-where ``n`` is the porosity, ``\tau`` the tortuosity factor (``0 < \tau \le 1``), ``D_i``
-the diffusion coefficient in free water, ``z_i`` the charge number, ``F`` the Faraday
-constant, ``R`` the gas constant and ``T`` the temperature. The terms of the flux describe
-diffusion, electromigration and advection by the electroosmotic water flux ``\mathbf{q}``
-(see [Electroosmosis](@ref electroosmosis)). Geochemical reactions are not part of
-these equations; they are computed separately (see
-[Coupling with geochemical reactions](@ref coupling)).
+
+where ``n`` is the porosity, ``\tau`` the tortuosity factor (``0 < \tau \le 1``) and ``D_i``
+the diffusion coefficient in free water. The terms of the flux describe diffusion,
+electromigration and advection by the water flux ``\mathbf{q}``. In the present models,
+``\mathbf{q}`` is the electroosmotic water flux (see [Electroosmosis](@ref electroosmosis));
+hydraulic flow is not implemented.
 
 !!! note "Tortuosity factor"
     The tortuosity factor multiplies the diffusion coefficient. Where the effective diffusion
     coefficient is defined as ``n D_i / \tau'`` with a tortuosity ``\tau' \ge 1``, the
     corresponding factor is ``\tau = 1 / \tau'``.
 
-The pore-water concentrations ``c_i`` (mol m⁻³) of the ``N`` transported
-aqueous species and the electric potential ``\phi`` (V) are the primary unknowns. 
-The mass balance of each species, per unit bulk volume of the porous medium, is
+The pore-water concentrations ``c_i`` (mol m⁻³) of the ``N`` transported aqueous species and
+the electric potential ``\phi`` are the primary unknowns. The mass balance of each species,
+per unit bulk volume of the porous medium, is
 
 ```math
-n \frac{\partial c_i}{\partial t} + \nabla \cdot \mathbf{J}_i = 0, \qquad i = 1, \dots, N,
+n \frac{\partial c_i}{\partial t} + \nabla \cdot \mathbf{J}_i = n r_i,
+\qquad i = 1, \dots, N,
 ```
+
+where ``r_i`` (mol m⁻³ s⁻¹) is the reactive source/sink term per unit volume of pore water.
+The reactive term is not integrated together with transport; it is evaluated by PhreeqcRM in
+a separate step (see [Coupling with geochemical reactions](@ref coupling)).
 
 ## [Electric potential](@id electric-potential)
 
@@ -112,7 +127,21 @@ applied current density is positive at the anode, where the current enters the d
 negative at the cathode. In one dimension, the current density is then uniform along the
 column, and the potential of the boundary is part of the solution.
 
-## [Electroosmosis](@id electroosmosis)
+## [Electrokinetic remediation](@id electrokinetic-remediation)
+
+In electrokinetic remediation applications, an electric field is applied across the porous
+medium by means of electrodes ([Acar and Alshawabkeh, 1993](@ref model-references)). The
+field induces the electromigration of charged species and electroosmosis, i.e. the movement
+of the pore water relative to the solid matrix. Electrophoresis of charged particles is not
+considered, since colloid migration is hindered by the immobile phase of the porous medium.
+Electrolysis reactions at the electrodes generate an acidic front at the anode and an
+alkaline front at the cathode, which can strongly affect the geochemistry of the system, for
+example by favouring or preventing the precipitation and dissolution of minerals
+([Sprocati et al., 2019](@ref model-references)). Electrokinetic remediation uses these
+processes to mobilise and remove contaminants from soils, sediments and groundwater, or to
+enhance the delivery of amendments ([Reddy and Cameselle, 2009](@ref model-references)).
+
+### [Electroosmosis](@id electroosmosis)
 
 The electroosmotic water flux (Darcy flux, m s⁻¹) is
 
@@ -123,14 +152,14 @@ The electroosmotic water flux (Darcy flux, m s⁻¹) is
 where ``k_{eo}`` (m² V⁻¹ s⁻¹) is the electroosmotic permeability of the medium
 ([`PorousMedium`](@ref)). By the Helmholtz–Smoluchowski equation with the porosity and
 tortuosity terms introduced by Casagrande, ``k_{eo} = -\varepsilon \zeta n \tau / \mu``,
-where ``\zeta`` is the zeta potential of the solid and ``\mu`` the viscosity of water (Masi
-et al., 2017). For the negative zeta potential of most soils, ``k_{eo} > 0`` and water
-flows from the anode to the cathode.
+where ``\zeta`` is the zeta potential of the solid and ``\mu`` the viscosity of water
+([Masi et al., 2017](@ref model-references)). For the negative zeta potential of most soils,
+``k_{eo} > 0`` and water flows from the anode to the cathode.
 
 In one dimension, the conservation of the water volume requires a uniform flux. Where the
 field varies along the column, a pressure gradient develops; with equal hydraulic heads at
 both ends, the flux is the mean of ``-k_{eo} \partial\phi/\partial x`` over the column
-(Masi et al., 2017):
+([Masi et al., 2017](@ref model-references)):
 
 ```math
 q = \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right].
@@ -140,7 +169,7 @@ The flux is computed from the boundary potentials at the start of each time step
 fixed over the step; under voltage control it is constant. In an electroneutral solution,
 the water flux carries no net charge and does not contribute to the current.
 
-## [Electrode compartments](@id electrode-compartments)
+### [Electrode compartments](@id electrode-compartments)
 
 An electrode compartment ([`Compartment`](@ref)) is a well-mixed solution of volume ``V`` in
 contact with one end of the column, of cross-sectional area ``A``. It is flushed with
@@ -230,12 +259,14 @@ in the PHREEQC input are therefore per litre of pore water. Concentrations are e
 concentrations of aqueous species, in mol per m³ of pore water (equal to mmol L⁻¹), so that
 the amounts of the components are conserved by the transfer.
 
-## References
+## [References](@id model-references)
 
+- Acar, Y.B., Alshawabkeh, A.N., 1993. Principles of electrokinetic remediation. Environ. Sci. Technol. 27, 2638–2647. [https://doi.org/10.1021/es00049a002](https://doi.org/10.1021/es00049a002)
 - Appelo, C.A.J., 2017. Solute transport solved with the Nernst–Planck equation for concrete pores with ‘free’ water and a double layer. Cem. Concr. Res. 101, 102–113. [https://doi.org/10.1016/j.cemconres.2017.08.030](https://doi.org/10.1016/j.cemconres.2017.08.030)
 - Krabbenhøft, K., Krabbenhøft, J., 2008. Application of the Poisson–Nernst–Planck equations to the migration test. Cem. Concr. Res. 38, 77–88. [https://doi.org/10.1016/j.cemconres.2007.08.006](https://doi.org/10.1016/j.cemconres.2007.08.006)
 - Masi, M., Ceccarini, A., Iannelli, R., 2017. Multispecies reactive transport modelling of electrokinetic remediation of harbour sediments. J. Hazard. Mater. 326, 187–196. [https://doi.org/10.1016/j.jhazmat.2016.12.032](https://doi.org/10.1016/j.jhazmat.2016.12.032)
 - Masi, M., Paz-Garcia, J.M., Gomez-Lahoz, C., Villen-Guzman, M., Ceccarini, A., Iannelli, R., 2019. Modeling of electrokinetic remediation combining local chemical equilibrium and chemical reaction kinetics. J. Hazard. Mater. 371, 728–733. [https://doi.org/10.1016/j.jhazmat.2019.03.014](https://doi.org/10.1016/j.jhazmat.2019.03.014)
 - Ogata, A., Banks, R.B., 1961. A solution of the differential equation of longitudinal dispersion in porous media. U.S. Geological Survey Professional Paper 411-A, A1–A7. [https://doi.org/10.3133/pp411A](https://doi.org/10.3133/pp411A)
+- Reddy, K.R., Cameselle, C., 2009. Electrochemical Remediation Technologies for Polluted Soils, Sediments and Groundwater. John Wiley & Sons, Hoboken, NJ. [https://doi.org/10.1002/9780470523650](https://doi.org/10.1002/9780470523650)
 - Rolle, M., Sprocati, R., Masi, M., Jin, B., Muniruzzaman, M., 2018. Nernst–Planck-based description of transport, Coulombic interactions, and geochemical reactions in porous media: Modeling approach and benchmark experiments. Water Resour. Res. 54, 3176–3195. [https://doi.org/10.1002/2017WR022344](https://doi.org/10.1002/2017WR022344)
 - Sprocati, R., Masi, M., Muniruzzaman, M., Rolle, M., 2019. Modeling electrokinetic transport and biogeochemical reactions in porous media: A multidimensional Nernst–Planck–Poisson approach with PHREEQC coupling. Adv. Water Resour. 127, 134–147. [https://doi.org/10.1016/j.advwatres.2019.03.011](https://doi.org/10.1016/j.advwatres.2019.03.011)
