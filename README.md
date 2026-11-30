@@ -1,10 +1,12 @@
 # SimEK.jl
 
-SimEK is a Julia package for the simulation and design of electrokinetic (EK) remediation systems. 
+SimEK is a Julia package for the simulation of multicomponent electrokinetic transport and biogeochemical reactions in porous media. It is designed primarily for the simulation and design of (bio)electrokinetic remediation of contaminated soils and sediments.
 
 Electrokinetic remediation (EKR) is a technique for removing contaminants from porous media by applying an electric field, which induces the transport of contaminants through the medium (Reddy and Cameselle, 2009). EKR has been successfully employed for the treatment of soils, sediments and groundwater contaminated by a wide variety of pollutants such as heavy metals, organic compounds, and radionuclides (Masi et al., 2017; Wen et al., 2021).
 
-The mathematical description of EKR therefore requires the coupled simulation of species transport, electrochemical processes, and geochemical reactions (Sprocati et al., 2019). In SimEK, multicomponent electrokinetic transport is described by the Nernst–Planck equations, the electric potential by either the Poisson or the charge-conservation equation, and geochemical reactions are computed by [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm). 
+![Conceptual scheme of electrokinetic remediation of a low-permeability contaminated zone](docs/src/assets/EKR_scheme.png)
+
+The mathematical description of EKR requires the coupled simulation of species transport, electrochemical processes, and geochemical reactions (Sprocati et al., 2019). In SimEK, multicomponent electrokinetic transport is described by the Nernst–Planck equations, the electric potential by either the Poisson or the charge-conservation equation (electroneutrality condition), and geochemical reactions are computed by [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm). 
 
 The equations are discretised in space by the Voronoi finite volume method ([VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl)). The Nernst–Planck fluxes are approximated using the Scharfetter–Gummel scheme. The resulting differential–algebraic system is integrated in time with adaptive implicit methods from [OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl).
 
@@ -25,7 +27,7 @@ SimEK is in a pre-alpha stage; currently, only `Model1D` is implemented. It incl
 - electroosmosis with uniform electroosmotic permeability;
 - geochemical reactions computed by PhreeqcRM at every node and coupled with transport by the sequential non-iterative approach.
 
-`Model2D`, `Model3D` are not implemented yet.
+Advection by hydraulic gradients (Darcy flow), `Model2D` and `Model3D` are not implemented yet.
 
 ## Getting started
 
