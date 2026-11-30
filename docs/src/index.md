@@ -1,38 +1,44 @@
 # SimEK.jl
 
-*Simulation of electrokinetic remediation in Julia.* SimEK models multicomponent ion
-transport in porous media under an electric field, coupled with geochemical reactions.
-
-- **Nernst–Planck transport.** Diffusion and electromigration of any number of aqueous
-  species, discretised by finite volumes with Scharfetter–Gummel fluxes
-  ([Theory](@ref transport)).
-- **Electric potential.** Poisson equation, charge conservation in an electroneutral
-  solution, or a fixed field; voltage or current control
-  ([Theory](@ref electric-potential)).
-- **Geochemical reactions.** Equilibrium and kinetic reactions computed by PhreeqcRM in
-  every node, with PHREEQC databases and input ([Geochemical reactions](@ref reactions-guide)).
-- **Electrode compartments.** Well-mixed anolyte and catholyte with water electrolysis and
-  flushing ([Theory](@ref electrode-compartments)).
-
-To get started, see the [Installation](guide/installation.md) page and the
-[examples](examples.md).
-
 ## What is SimEK?
 
-SimEK is a Julia package for the simulation and design of electrokinetic remediation
-systems. Multicomponent transport is described by the Nernst–Planck equations, the electric
-potential by the Poisson or the charge-conservation equation, and geochemical reactions are
-computed by [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm). The transport equations
-are discretised with finite volumes and Scharfetter–Gummel fluxes
-([VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl)).
+SimEK is a Julia package for the simulation of multicomponent electrokinetic transport and
+biogeochemical reactions in porous media. It is designed primarily for the simulation
+and design of (bio)electrokinetic remediation of contaminated soils and sediments.
+
+![Conceptual scheme of electrokinetic remediation of a low-permeability contaminated zone](assets/EKR_scheme.png)
+
+The flux of chemical species through the porous medium under the effect of chemical and
+electric potential gradients results from the combination of diffusion, electromigration and
+electroosmosis, and it is described by the Nernst–Planck equation
+(see [Transport](@ref transport)). The electrostatic potential can be described either by the
+Poisson equation, which relates the potential to the charge density, or by the charge
+conservation under electroneutrality condition (see [Electric potential](@ref electric-potential)).
+
+Kinetic and equilibrium geochemical reactions, both homogeneous and heterogeneous, are
+computed by [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm), which is used as
+geochemical engine. Transport and reactions are coupled through a sequential non-iterative
+operator-splitting approach ([Geochemical reactions](@ref reactions-guide)). 
+
+The governing equations are discretised in space with the Voronoi finite volume method
+([VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl)) using Scharfetter–Gummel
+fluxes, and they are integrated in time with adaptive implicit methods.
 
 The models are organised by spatial dimension: [`Model1D`](@ref) for columns and laboratory
-setups, and `Model2D` and `Model3D` for field applications.
+setups, and `Model2D` and `Model3D` for pilot and field applications. 
 
-## Quick start
+## Getting started
 
-Electromigration of a trace cation through a NaCl solution under an applied voltage of 1 V across
-a 10 cm column:
+To get started, see the [Installation](guide/installation.md) page and the [examples](examples.md).
+
+
+## Basic usage
+
+The following example simulates the electromigration of a trace cation (T⁺) in a porous
+column of 10 cm length, saturated with a 0.1 M NaCl solution. A voltage of 1 V is applied
+between the two ends of the column, and the trace cation (10⁻⁵ M) enters the column from the
+anodic reservoir. The electric potential is described by the Poisson equation, and the
+concentration profiles are stored at 10⁴ and 10⁵ s.
 
 ```julia
 using SimEK
@@ -67,6 +73,7 @@ c = concentration(model, "T+", 1.0e5)
 | Geochemical reactions (PhreeqcRM), sequential non-iterative coupling | implemented |
 | Electrode compartments under current or voltage control | implemented |
 | Electroosmosis (uniform electroosmotic permeability) | implemented |
+| Advection by hydraulic gradients (Darcy flow) | not implemented |
 | `Model2D`, `Model3D` | not implemented |
 
 The package is at a pre-alpha stage; its interface may change.
