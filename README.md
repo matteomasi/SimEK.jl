@@ -1,4 +1,4 @@
-# `SimEK.jl`
+# SimEK.jl
 
 <p align="left">
   <img src="docs/src/assets/logo.svg" width="80" alt="SimEK logo">
