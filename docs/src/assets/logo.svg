@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="gw" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fb6cc"/>
+      <stop offset="1" stop-color="#2a5d86"/>
+    </linearGradient>
+    <linearGradient id="soil" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c98447"/>
+      <stop offset="1" stop-color="#e2b46f"/>
+    </linearGradient>
+    <linearGradient id="plume" x1="0" y1="0" x2="1" y2="0.15">
+      <stop offset="0" stop-color="#7f1d21"/>
+      <stop offset="0.55" stop-color="#a3383b"/>
+      <stop offset="1" stop-color="#b8676a" stop-opacity="0.6"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="512" height="512" rx="104"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="#eaf2f7"/>
+    <!-- vadose zone -->
+    <rect y="140" width="512" height="72" fill="url(#soil)"/>
+    <!-- saturated zone -->
+    <rect y="212" width="512" height="300" fill="url(#gw)"/>
+  </g>
+
+  <g fill="none" stroke="#1b2f4b" stroke-linecap="round" stroke-linejoin="round">
+    <!-- ground surface -->
+    <path d="M24 140 H488" stroke-width="14"/>
+    <!-- water table -->
+    <path d="M24 212 H488" stroke="#1f5a8a" stroke-width="12"/>
+  </g>
+
+  <!-- contaminated zone -->
+  <path d="M 70 356 C 66 316 130 294 214 295 C 276 297 318 306 372 309 C 422 312 452 327 450 351 C 448 374 420 385 384 391 C 332 400 302 421 228 423 C 140 424 74 400 70 356Z"
+        fill="url(#plume)"/>
+
+  <!-- wells: blank casing above, slotted screen below the water table -->
+  <g fill="#ffffff" stroke="#1b2f4b" stroke-width="12" stroke-linejoin="round">
+    <rect x="98" y="88" width="52" height="360" rx="10"/>
+    <rect x="362" y="88" width="52" height="360" rx="10"/>
+  </g>
+  <g stroke="#1b2f4b" stroke-width="7" stroke-linecap="round">
+    <path d="M110 246 H138 M110 286 H138 M110 326 H138 M110 366 H138 M110 406 H138"/>
+    <path d="M374 246 H402 M374 286 H402 M374 326 H402 M374 366 H402 M374 406 H402"/>
+  </g>
+  <!-- electrodes -->
+  <path d="M124 58 V430" stroke="#e53935" stroke-width="14" stroke-linecap="round"/>
+  <path d="M388 58 V430" stroke="#1f4f9e" stroke-width="14" stroke-linecap="round"/>
+
+  <!-- treatment agent and contaminant -->
+  <g stroke="#ffffff" stroke-width="8">
+    <circle cx="200" cy="336" r="20" fill="#66bb4a"/>
+    <circle cx="226" cy="388" r="20" fill="#66bb4a"/>
+    <circle cx="300" cy="338" r="20" fill="#ef4b4f"/>
+    <circle cx="286" cy="388" r="20" fill="#ef4b4f"/>
+  </g>
+
+  <!-- migration direction -->
+  <path d="M190 462 H322 M300 446 L324 462 L300 478" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
