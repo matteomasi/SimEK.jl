@@ -1,11 +1,12 @@
 """
     SimEK
 
-SimEK is a Julia package for the simulation of electrokinetic (EK) transport and reaction
-processes in porous media. In SimEK, multicomponent electrokinetic transport is described by
-the Nernst–Planck equations, the electric potential by charge conservation under the
-electroneutrality condition or by the Poisson equation, and geochemical reactions are
-computed by PhreeqcRM ([`Chemistry`](@ref)).
+SimEK is a Julia package for simulating multicomponent electrokinetic transport and geochemical 
+reactions in porous media. Species fluxes are described by the Nernst–Planck equations, 
+while the electric potential is determined from charge conservation under the electroneutrality 
+assumption (Electroneutrality), or alternatively by solving the Poisson equation ([`Poisson`](@ref))  
+or the Laplace equation under the uniform-conductivity assumption ([`Laplace`](@ref)). 
+Geochemical reactions are simulated using PhreeqcRM ([`Chemistry`](@ref)).
 
 Models are organised by spatial dimension (`Model1D`, `Model2D`, `Model3D`).
 """
