@@ -125,7 +125,7 @@ model = Model1D(;
     initial=(solution=1, surface=1),
     left=Compartment(; initial=(solution=1,), volume=4.0e-3, potential=20.0),   # anode
     right=Reservoir(; solution=1, potential=0.0),                               # cathode
-    potential=ChargeConservation(),
+    potential=Electroneutrality(),
     porosity,
     tortuosity,
     area=A,

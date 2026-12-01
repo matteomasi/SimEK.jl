@@ -81,7 +81,7 @@ model = Model1D(;
     initial=electrolyte(cL),
     left=Reservoir(electrolyte(cL); current_density=i),
     right=Reservoir(electrolyte(cR); potential=0.0),
-    potential=ChargeConservation(),
+    potential=Electroneutrality(),
     porosity=n,
     tortuosity=τ,
     temperature=T,

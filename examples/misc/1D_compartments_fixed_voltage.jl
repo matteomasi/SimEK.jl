@@ -52,7 +52,7 @@ model = Model1D(;
     initial=(solution=1,),
     left=compartment(U),         # anode
     right=compartment(0.0),      # cathode
-    potential=ChargeConservation(),
+    potential=Electroneutrality(),
     porosity=0.4,
     tortuosity=0.5,
     area=5.0e-3,
