@@ -10,12 +10,6 @@ version 1.0.0, a minor version may contain breaking changes.
 
 ## [0.1.0] - 2026-12-01
 
-### Changed
-
-- The package has been renamed from EKRem to SimEK. The environment variables are now
-  `SIMEK_PHREEQCRM` and `SIMEK_PHREEQC_DATABASE`, and the saved preference is read from
-  the `[SimEK]` section of `LocalPreferences.toml`.
-
 ### Added
 
 - `Model1D`: one-dimensional multicomponent transport described by the Nernst–Planck
