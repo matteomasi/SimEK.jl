@@ -4,9 +4,9 @@
 
 ```@docs
 PotentialModel
+Electroneutrality
 Poisson
-ChargeConservation
-FixedField
+Laplace
 ```
 
 ## Boundary conditions

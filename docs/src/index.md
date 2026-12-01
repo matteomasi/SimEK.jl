@@ -37,8 +37,9 @@ To get started, see the [Installation](guide/installation.md) page and the [exam
 The following example simulates the electromigration of a trace cation (T⁺) in a porous
 column of 10 cm length, saturated with a 0.1 M NaCl solution. A voltage of 1 V is applied
 between the two ends of the column, and the trace cation (10⁻⁵ M) enters the column from the
-anodic reservoir. The electric potential is described by the Poisson equation, and the
-concentration profiles are stored at 10⁴ and 10⁵ s.
+anodic reservoir. The electric potential is determined by charge conservation under the
+electroneutrality condition (default formulation), and the concentration profiles are stored
+at 10⁴ and 10⁵ s.
 
 ```julia
 using SimEK
@@ -68,7 +69,7 @@ c = concentration(model, "T+", 1.0e5)
 | Feature | Status |
 |:--------|:-------|
 | `Model1D`: Nernst–Planck transport with reservoirs at both ends | implemented |
-| Potential: Poisson, charge conservation, fixed field | implemented |
+| Potential: electroneutrality (default), Poisson, Laplace equation (uniform conductivity) | implemented |
 | Voltage control and current control | implemented |
 | Geochemical reactions (PhreeqcRM), sequential non-iterative coupling | implemented |
 | Electrode compartments under current or voltage control | implemented |

@@ -55,8 +55,8 @@ applied current density (`current_density`, A m⁻²):
 | Control | Left boundary | Right boundary | Formulation of the potential |
 |:--------|:--------------|:---------------|:-----------------------------|
 | Voltage | `potential` | `potential` | any |
-| Current | `current_density` | `potential` | [`ChargeConservation`](@ref) |
-| Current | `potential` | `current_density` | [`ChargeConservation`](@ref) |
+| Current | `current_density` | `potential` | [`Electroneutrality`](@ref) |
+| Current | `potential` | `current_density` | [`Electroneutrality`](@ref) |
 
 The current density is positive where the current enters the column (anode) and negative
 where it leaves it (cathode).
@@ -76,7 +76,7 @@ model = Model1D(;
     initial=Dict("Na+" => 10.0, "Cl-" => 10.0),
     left=Compartment(Dict("Na+" => 10.0, "Cl-" => 10.0); volume=1.0e-4, current_density=10.0),
     right=Compartment(Dict("Na+" => 10.0, "Cl-" => 10.0); volume=1.0e-4, potential=0.0),
-    potential=ChargeConservation(),
+    potential=Electroneutrality(),
     porosity=0.4,
     tortuosity=0.5,
     area=1.0e-3,
@@ -85,9 +85,11 @@ model = Model1D(;
 
 ## Formulation of the potential
 
-[`Poisson`](@ref) (default) resolves the charge separation in boundary layers whose
-thickness is of the order of the Debye length. When the Debye length is much smaller than
-the smallest grid spacing ([`debye_ratio`](@ref) much smaller than 1), the layers are not
-resolved, and [`ChargeConservation`](@ref) gives the same electroneutral solution; it is
-also required under current control. [`FixedField`](@ref) decouples the
-potential from the concentrations.
+[`Electroneutrality`](@ref) (default) determines the potential from the conservation of
+charge in an electroneutral solution; it is also required under current control.
+[`Poisson`](@ref) resolves the charge separation in boundary layers whose thickness is of
+the order of the Debye length. When the Debye length is much smaller than the smallest grid
+spacing ([`debye_ratio`](@ref) much smaller than 1), the layers are not resolved, and the
+two formulations give the same potential; the electroneutral formulation then yields a
+better-conditioned system of equations. [`Laplace`](@ref) computes the potential of a
+medium of uniform conductivity, which does not depend on the concentrations.
