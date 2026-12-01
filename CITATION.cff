@@ -16,6 +16,7 @@ authors:
     given-names: Matteo
     orcid: "https://orcid.org/0000-0002-1746-9150"
 version: 0.1.0
+doi: 10.5281/zenodo.24713334
 date-released: 2026-12-01
 license: Apache-2.0
 repository-code: "https://github.com/matteomasi/SimEK.jl"
