@@ -4,6 +4,9 @@
   <img src="docs/src/assets/logo.svg" width="80" alt="SimEK logo">
 </p>
 
+[![Documentation](https://img.shields.io/badge/docs-stable-blue.svg)](https://matteomasi.github.io/SimEK.jl/stable/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24713334.svg)](https://doi.org/10.5281/zenodo.24713334)
+
 
 SimEK is a Julia package for the simulation of multicomponent electrokinetic transport and biogeochemical reactions in porous media. It is designed primarily for the simulation and design of (bio)electrokinetic remediation of contaminated soils and sediments.
 
@@ -131,7 +134,7 @@ Contributions to SimEK are welcome, from questions and bug reports to pull reque
 
 ## Citation
 
-If you use SimEK in your work, please cite it. The citation metadata are in [CITATION.cff](CITATION.cff).
+If you use SimEK in your work, please cite it. The citation metadata are in [CITATION.cff](CITATION.cff). All released versions are archived on Zenodo under the DOI [10.5281/zenodo.24713334](https://doi.org/10.5281/zenodo.24713334), which always resolves to the latest version.
 
 
 ## License
