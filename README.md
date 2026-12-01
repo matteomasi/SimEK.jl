@@ -27,6 +27,7 @@ Depending on the geometry of the system and the dimensionality of the electric f
 - `Model2D` for two-dimensional laboratory setups and cross-sections of field installations;
 - `Model3D` for full three-dimensional field installations.
 
+The documentation is available at [https://matteomasi.github.io/SimEK.jl/stable/](https://matteomasi.github.io/SimEK.jl/stable/).
 
 ## Status
 
@@ -50,8 +51,6 @@ pkg> add https://github.com/matteomasi/SimEK.jl#v0.1.0
 ```
 
 and the development version (branch `main`) with `pkg> add https://github.com/matteomasi/SimEK.jl`.
-
-The documentation is available at [https://matteomasi.github.io/SimEK.jl/stable/](https://matteomasi.github.io/SimEK.jl/stable/).
 
 Models with geochemical reactions also require the PhreeqcRM shared library, which is installed separately (see [PhreeqcRM library](#phreeqcrm-library)). Models without geochemical reactions, such as the example below, do not require it.
 
