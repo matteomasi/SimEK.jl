@@ -23,7 +23,7 @@
 # One of the following equations is solved for the potential:
 #     −∇·((ε_eff / F) ∇φ) = n Σᵢ zᵢ cᵢ          Poisson equation divided by F
 #     ∇·(Σᵢ zᵢ Jᵢ) = 0                         charge conservation divided by F
-#     −∇·(∇φ) = 0                              fixed field (Laplace equation)
+#     −∇·(∇φ) = 0                              Laplace equation (uniform conductivity)
 # The formulation is selected at run time by a field of the callback data, so that all
 # formulations share the compiled code of the time integration.
 
@@ -39,17 +39,17 @@ const PROGRESS_INTERVAL = Ref(0.5)
 
 # Codes of the formulations of the potential equation in NPPData
 const POISSON = 1
-const CHARGE_CONSERVATION = 2
-const FIXED_FIELD = 3
+const ELECTRONEUTRALITY = 2
+const LAPLACE = 3
 
 formulation_code(::Poisson) = POISSON
-formulation_code(::ChargeConservation) = CHARGE_CONSERVATION
-formulation_code(::FixedField) = FIXED_FIELD
+formulation_code(::Electroneutrality) = ELECTRONEUTRALITY
+formulation_code(::Laplace) = LAPLACE
 
 "Parameters passed to the VoronoiFVM callbacks."
 struct NPPData
     nspecies::Int
-    formulation::Int            # POISSON, CHARGE_CONSERVATION or FIXED_FIELD
+    formulation::Int            # POISSON, ELECTRONEUTRALITY or LAPLACE
     porosity::Float64
     Deff::Vector{Float64}       # n τ D (m² s⁻¹)
     z::Vector{Float64}
@@ -103,7 +103,7 @@ function npp_flux!(f, u, edge, d::NPPData)
     end
     if d.formulation == POISSON
         f[iφ] = d.ε_F * (u[iφ, 1] - u[iφ, 2])
-    elseif d.formulation == CHARGE_CONSERVATION
+    elseif d.formulation == ELECTRONEUTRALITY
         f[iφ] = charge_flux
     else
         f[iφ] = u[iφ, 1] - u[iφ, 2]

@@ -1,7 +1,7 @@
 # One-dimensional model: columns and laboratory cells.
 
 @doc raw"""
-    Model1D(; length, grid, species, initial, left, right, potential=Poisson(),
+    Model1D(; length, grid, species, initial, left, right, potential=Electroneutrality(),
             porosity=1.0, tortuosity=1.0, relative_permittivity=WATER_RELATIVE_PERMITTIVITY,
             electroosmotic_permeability=0.0, temperature=298.15, area=nothing,
             database=nothing, input=nothing, threads=1)
@@ -19,9 +19,9 @@ between two boundaries at ``x = 0`` (`left`) and ``x = L`` (`right`), with ``L``
   species names to concentrations.
 - `left`, `right`: boundary conditions, [`Reservoir`](@ref) or [`Compartment`](@ref). The
   potential must be fixed at one boundary at least; a current density can be applied at
-  the other one with the [`ChargeConservation`](@ref) formulation.
-- `potential`: formulation of the potential equation: [`Poisson`](@ref),
-  [`ChargeConservation`](@ref) or [`FixedField`](@ref).
+  the other one with the [`Electroneutrality`](@ref) formulation.
+- `potential`: formulation of the potential equation: [`Electroneutrality`](@ref)
+  (default), [`Poisson`](@ref) or [`Laplace`](@ref).
 - `porosity`, `tortuosity`, `relative_permittivity`, `electroosmotic_permeability`:
   properties of the medium (see [`PorousMedium`](@ref)).
 - `temperature`: temperature (K).
@@ -82,7 +82,7 @@ function Model1D(;
     initial::Union{AbstractDict,NamedTuple},
     left::BoundaryCondition,
     right::BoundaryCondition,
-    potential::PotentialModel=Poisson(),
+    potential::PotentialModel=Electroneutrality(),
     porosity::Real=1.0,
     tortuosity::Real=1.0,
     relative_permittivity::Real=WATER_RELATIVE_PERMITTIVITY,
@@ -243,9 +243,9 @@ function _check_electric_conditions(potential::PotentialModel, left::BoundaryCon
         fixed_potential(right) ||
         throw(ArgumentError("The potential must be fixed at one boundary at least"))
     fixed_potential(left) && fixed_potential(right) && return nothing
-    potential isa ChargeConservation || throw(
+    potential isa Electroneutrality || throw(
         ArgumentError(
-            "An applied current density requires the ChargeConservation formulation, not $(nameof(typeof(potential)))",
+            "An applied current density requires the Electroneutrality formulation, not $(nameof(typeof(potential)))",
         ),
     )
     return nothing
@@ -492,7 +492,7 @@ the medium) in the ``+x`` direction, at output time `t` (s). The values refer to
 between neighbouring nodes, `(x[1:end-1] .+ x[2:end]) ./ 2`, and are computed from the
 discrete fluxes of the transport equations.
 
-With the [`ChargeConservation`](@ref) formulation, the current density is uniform. With the
+With the [`Electroneutrality`](@ref) formulation, the current density is uniform. With the
 [`Poisson`](@ref) formulation, the displacement current is not included; it is negligible
 where the Debye length is not resolved by the grid.
 """

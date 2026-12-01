@@ -3,9 +3,9 @@
 
 SimEK is a Julia package for the simulation of electrokinetic (EK) transport and reaction
 processes in porous media. In SimEK, multicomponent electrokinetic transport is described by
-the Nernst–Planck equations, the electric potential by either the Poisson or the
-charge-conservation equation, and geochemical reactions are computed by PhreeqcRM
-([`Chemistry`](@ref)).
+the Nernst–Planck equations, the electric potential by charge conservation under the
+electroneutrality condition or by the Poisson equation, and geochemical reactions are
+computed by PhreeqcRM ([`Chemistry`](@ref)).
 
 Models are organised by spatial dimension (`Model1D`, `Model2D`, `Model3D`).
 """
@@ -41,7 +41,7 @@ export FARADAY, GAS_CONSTANT, VACUUM_PERMITTIVITY, WATER_RELATIVE_PERMITTIVITY
 export debye_length, conductivity, charge_relaxation_time
 export Species, PorousMedium, grid_refined
 export sg_flux
-export PotentialModel, Poisson, ChargeConservation, FixedField
+export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment
 export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
 export electroosmotic_flow
@@ -53,7 +53,7 @@ export react!, selected_output
 # Precompilation workload: a quick simulation is run when the package is precompiled,
 # to speed up the first simulation of a session.
 @setup_workload begin
-    function workload_model(n; potential=Poisson(), current=false)
+    function workload_model(n; potential=Electroneutrality(), current=false)
         species = [Species("S$i", isodd(i) ? 1 : -1, 1.0e-9) for i in 1:n]
         # Equal concentrations of cations and anions (the last species is absent for odd n)
         c(value) = Dict(s.name => (iseven(n) || i < n ? value : 0.0) for (i, s) in enumerate(species))
@@ -82,8 +82,9 @@ export react!, selected_output
         current_density(model, 2.0)
         amount(model, "S1", 2.0)
         sprint(show, MIME("text/plain"), model)
-        run!(workload_model(2; potential=ChargeConservation(), current=true), [1.0]; progress=false)
-        run!(workload_model(2; potential=FixedField()), [1.0]; progress=false)
+        run!(workload_model(2; current=true), [1.0]; progress=false)
+        run!(workload_model(2; potential=Poisson()), [1.0]; progress=false)
+        run!(workload_model(2; potential=Laplace()), [1.0]; progress=false)
         # Electrode compartment (water electrolysis)
         water = [Species("H+", 1, 1.0e-9), Species("OH-", -1, 1.0e-9)]
         c = Dict("H+" => 1.0, "OH-" => 1.0)
@@ -94,7 +95,7 @@ export react!, selected_output
             initial=c,
             left=Compartment(c; volume=1.0e-6, current_density=1.0),
             right=Reservoir(c; potential=0.0),
-            potential=ChargeConservation(),
+            potential=Electroneutrality(),
             area=1.0e-4,
         )
         run!(compartment, [1.0]; progress=false)
@@ -106,7 +107,7 @@ export react!, selected_output
             initial=c,
             left=Compartment(c; volume=1.0e-6, potential=0.1),
             right=Compartment(c; volume=1.0e-6, potential=0.0),
-            potential=ChargeConservation(),
+            potential=Electroneutrality(),
             area=1.0e-4,
         )
         run!(compartments, [1.0]; progress=false)
