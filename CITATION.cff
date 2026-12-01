@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "SimEK.jl: simulation of multicomponent electrokinetic transport and biogeochemical reactions in porous media"
+abstract: >-
+  SimEK is a Julia package for the simulation of multicomponent electrokinetic
+  transport and biogeochemical reactions in porous media, designed primarily for
+  the simulation and design of (bio)electrokinetic remediation of contaminated
+  soils and sediments. Species fluxes are described by the Nernst–Planck equations,
+  while the electric potential is determined from charge conservation under the
+  electroneutrality assumption or, alternatively, by solving the Poisson equation or
+  the Laplace equation under the uniform-conductivity assumption. Geochemical
+  reactions are simulated using PhreeqcRM.
+authors:
+  - family-names: Masi
+    given-names: Matteo
+    orcid: "https://orcid.org/0000-0002-1746-9150"
+version: 0.1.0
+date-released: 2026-12-01
+license: Apache-2.0
+repository-code: "https://github.com/matteomasi/SimEK.jl"
+url: "https://matteomasi.github.io/SimEK.jl/stable/"
+keywords:
+  - electrokinetic remediation
+  - Nernst-Planck equations
+  - reactive transport
+  - porous media
+  - PhreeqcRM
+  - finite volume method
+  - Julia

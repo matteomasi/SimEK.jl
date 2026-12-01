@@ -129,6 +129,11 @@ Without a library, the PhreeqcRM tests are skipped. By default, the tests read t
 Contributions to SimEK are welcome, from questions and bug reports to pull requests with new features, fixes or documentation. Questions and bug reports are submitted through the [issue tracker](https://github.com/matteomasi/SimEK.jl/issues). Changes to the code should be discussed in an issue before a pull request is opened. The procedure and the conventions for tests, examples and documentation are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 
+## Citation
+
+If you use SimEK in your work, please cite it. The citation metadata are in [CITATION.cff](CITATION.cff).
+
+
 ## License
 
 Copyright (c) 2026 Matteo Masi
