@@ -8,6 +8,8 @@ version 1.0.0, a minor version may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-01
+
 ### Changed
 
 - The package has been renamed from EKRem to SimEK. The environment variables are now
@@ -36,7 +38,6 @@ version 1.0.0, a minor version may contain breaking changes.
   and against the Nernst–Planck module of PHREEQC, and an example with electrode
   compartments.
 - Documentation built with Documenter.jl, with the examples rendered by Literate.jl.
-- Continuous integration of the tests on Linux, Windows and macOS, with PhreeqcRM built from
-  its source distribution.
 
-[Unreleased]: https://github.com/matteomasi/SimEK.jl/commits/main
+[Unreleased]: https://github.com/matteomasi/SimEK.jl/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/matteomasi/SimEK.jl/releases/tag/v0.1.0

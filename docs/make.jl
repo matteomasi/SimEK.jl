@@ -129,6 +129,7 @@ makedocs(;
     repo=Remotes.GitHub("matteomasi", "SimEK.jl"),
     format=Documenter.HTML(;
         prettyurls=get(ENV, "CI", "false") == "true",
+        canonical="https://matteomasi.github.io/SimEK.jl/stable/",
         edit_link="main",
         assets=["assets/favicon.ico"],
     ),

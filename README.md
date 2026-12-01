@@ -38,12 +38,16 @@ Advection by hydraulic gradients (Darcy flow), `Model2D` and `Model3D` are not i
 
 ## Getting started
 
-SimEK requires Julia 1.10 or later. The package is not registered yet; it is installed from this repository with the Julia package manager:
+SimEK requires Julia 1.10 or later. The package is not registered yet; it is installed from this repository with the Julia package manager. The latest release (v0.1.0) is installed with:
 
 ```julia
 julia> ]
-pkg> add https://github.com/matteomasi/SimEK.jl
+pkg> add https://github.com/matteomasi/SimEK.jl#v0.1.0
 ```
+
+and the development version (branch `main`) with `pkg> add https://github.com/matteomasi/SimEK.jl`.
+
+The documentation is available at [https://matteomasi.github.io/SimEK.jl/stable/](https://matteomasi.github.io/SimEK.jl/stable/).
 
 Models with geochemical reactions also require the PhreeqcRM shared library, which is installed separately (see [PhreeqcRM library](#phreeqcrm-library)). Models without geochemical reactions, such as the example below, do not require it.
 
@@ -77,7 +81,7 @@ J = current_density(model, 1.0e5) # Get the current density (A/m²) at 10⁵ s
 
 ## Examples
 
-Complete simulations are available in the [`examples`](examples/) folder, including benchmarks against analytical solutions and PHREEQC. They are described in the [examples section](docs/src/examples.md) of the documentation.
+Complete simulations are available in the [`examples`](examples/) folder, including benchmarks against analytical solutions and PHREEQC. They are described in the [examples section](https://matteomasi.github.io/SimEK.jl/stable/examples/) of the documentation.
 
 ## Development
 
