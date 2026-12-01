@@ -6,8 +6,9 @@ using SimEK
 
 const SPECIES = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("OH-", -1, 5.27e-9)]
 
-# NaCl in the column; NaOH (no Cl-) in the left reservoir at 1 V; NaCl in the right reservoir
-function small_model(; kwargs...)
+# NaCl in the column; NaOH (no Cl-) in the left reservoir at 1 V; NaCl in the right reservoir.
+# The Poisson formulation is used unless another one is given.
+function small_model(; potential=Poisson(), kwargs...)
     return Model1D(;
         length=0.01,
         grid=collect(range(0, 0.01; length=21)),
@@ -15,6 +16,7 @@ function small_model(; kwargs...)
         initial=Dict("Na+" => 10.0, "Cl-" => 10.0),
         left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); potential=1.0),
         right=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.0); potential=0.0),
+        potential,
         kwargs...,
     )
 end
@@ -56,8 +58,8 @@ end
     poisson = small_model()
     run!(poisson, [1000.0]; progress=false)
 
-    # Charge conservation: electroneutral limit of the Poisson formulation
-    cc = small_model(; potential=ChargeConservation())
+    # Electroneutrality: limit of the Poisson formulation for vanishing Debye length
+    cc = small_model(; potential=Electroneutrality())
     run!(cc, [1000.0]; progress=false)
     na, cl, oh = (concentration(cc, name, 1000.0) for name in ("Na+", "Cl-", "OH-"))
     @test maximum(abs.(na .- cl .- oh) ./ na) < 1.0e-12
@@ -71,8 +73,9 @@ end
     end
     @test current_density(cc, 1000.0)[1] ≈ current_density(poisson, 1000.0)[1] rtol = 1.0e-6
 
-    # Fixed field: the potential stays linear, whatever the concentrations
-    pf = small_model(; potential=FixedField())
+    # Laplace equation (uniform conductivity): the potential stays linear, whatever the
+    # concentrations
+    pf = small_model(; potential=Laplace())
     run!(pf, [1000.0]; progress=false)
     @test electric_potential(pf, 1000.0) ≈ range(1.0, 0.0; length=21) atol = 1.0e-12
     @test voltage(pf, 1000.0) ≈ 1.0
@@ -95,13 +98,13 @@ end
         porosity=n,
         tortuosity=τ,
     )
-    for potential in (Poisson(), ChargeConservation())
+    for potential in (Poisson(), Electroneutrality())
         model = uniform(potential, Reservoir(electrolyte; potential=U))
         run!(model, [100.0]; progress=false)
         @test all(current_density(model, 100.0) .≈ σ * U / L)
     end
     # Current control: the voltage follows from the applied current density
-    model = uniform(ChargeConservation(), Reservoir(electrolyte; current_density=σ * U / L))
+    model = uniform(Electroneutrality(), Reservoir(electrolyte; current_density=σ * U / L))
     @test voltage(model, 0.0) ≈ U
     run!(model, [100.0]; progress=false)
     @test voltage(model, 100.0) ≈ U
@@ -109,9 +112,9 @@ end
 
 @testset "Current control" begin
     # Current density of the voltage-controlled model at t = 0, applied at the left boundary
-    i0 = current_density(small_model(; potential=ChargeConservation()), 0.0)[1]
+    i0 = current_density(small_model(; potential=Electroneutrality()), 0.0)[1]
     model = small_model(;
-        potential=ChargeConservation(), left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); current_density=i0)
+        potential=Electroneutrality(), left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); current_density=i0)
     )
     @test voltage(model, 0.0) ≈ 1.0
     run!(model, [1000.0]; progress=false)
@@ -122,7 +125,7 @@ end
 
 @testset "Electroosmosis" begin
     # Trace species between two reservoirs (c₀ at x = 0, none at x = L) under a uniform field
-    # (fixed-field formulation) and the electroosmotic water flux q = k_eo U / L. Each species
+    # (Laplace formulation) and the electroosmotic water flux q = k_eo U / L. Each species
     # moves with the velocity v = q/n + τ D z F E / (R T), and its steady state is
     #     c(x) = c₀ (e^Pe − e^(Pe x/L)) / (e^Pe − 1),    Pe = v L / (τ D),
     # which the Scharfetter–Gummel flux reproduces at the nodes (constant velocity).
@@ -137,7 +140,7 @@ end
         initial=background,
         left=Reservoir(merge(background, Dict(s.name => c0 for s in trace)); potential=U),
         right=Reservoir(background; potential=0.0),
-        potential=FixedField(),
+        potential=Laplace(),
         porosity=n,
         tortuosity=τ,
         electroosmotic_permeability=k_eo,
@@ -190,6 +193,7 @@ end
         right=Reservoir(electrolyte; potential=0.0),
     )
     @test build() isa Model1D
+    @test build().potential isa Electroneutrality                                    # default formulation
     @test_throws ArgumentError build(; initial=Dict("Na+" => 10.0, "Cl-" => 9.0))    # not electroneutral
     @test_throws ArgumentError build(; initial=Dict("Na+" => 10.0, "Br-" => 10.0))   # unknown species
     @test_throws ArgumentError build(; length=0.02)                                   # grid does not span [0, L]
@@ -200,10 +204,10 @@ end
     current = Reservoir(electrolyte; current_density=1.0)
     controlled(potential; right=Reservoir(electrolyte; potential=0.0)) =
         Model1D(; length=0.01, grid, species=SPECIES, initial=electrolyte, left=current, right, potential)
-    @test controlled(ChargeConservation()) isa Model1D
-    @test_throws ArgumentError controlled(Poisson())                                    # requires charge conservation
-    @test_throws ArgumentError controlled(FixedField())
-    @test_throws ArgumentError controlled(ChargeConservation(); right=current)          # no fixed potential
+    @test controlled(Electroneutrality()) isa Model1D
+    @test_throws ArgumentError controlled(Poisson())                                    # requires Electroneutrality
+    @test_throws ArgumentError controlled(Laplace())
+    @test_throws ArgumentError controlled(Electroneutrality(); right=current)          # no fixed potential
 end
 
 @testset "Residual of the transport equations" begin
@@ -215,7 +219,7 @@ end
     c["H+"] = 1.0e-3
     models = [
         small_model(),
-        small_model(; potential=FixedField()),
+        small_model(; potential=Laplace()),
         small_model(; electroosmotic_permeability=1.0e-8),
         Model1D(;
             length=0.01,
@@ -224,7 +228,7 @@ end
             initial=c,
             left=Compartment(c; volume=1.0e-4, flow=1.0e-7, current_density=5.0),
             right=Compartment(c; volume=1.0e-4, potential=0.0),
-            potential=ChargeConservation(),
+            potential=Electroneutrality(),
             area=1.0e-3,
             electroosmotic_permeability=-1.0e-8,   # water flux toward the left compartment
         ),
@@ -235,7 +239,7 @@ end
             initial=c,
             left=Compartment(c; volume=1.0e-4, potential=1.0),
             right=Compartment(c; volume=1.0e-4, potential=0.0),
-            potential=ChargeConservation(),
+            potential=Electroneutrality(),
             area=1.0e-3,
             electroosmotic_permeability=1.0e-8,
         ),

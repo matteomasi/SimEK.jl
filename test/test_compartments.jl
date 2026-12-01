@@ -18,7 +18,7 @@ const WATER_SPECIES = [
         initial=nacl,
         left,
         right,
-        potential=ChargeConservation(),
+        potential=Electroneutrality(),
         porosity=0.4,
         tortuosity=0.5,
         area,
@@ -125,7 +125,7 @@ const WATER_SPECIES = [
             initial=nacl,
             left=Compartment(nacl; volume=1.0e-4, potential=1.0),
             right=reservoir,
-            potential=ChargeConservation(),
+            potential=Electroneutrality(),
             area=1.0e-3,
         )
         @test_throws ArgumentError Compartment(nacl; volume=0.0, current_density=i)
@@ -138,7 +138,7 @@ const WATER_SPECIES = [
             initial=nacl,
             left=compartment,
             right=reservoir,
-            potential=ChargeConservation(),
+            potential=Electroneutrality(),
             area=1.0e-3,
         )
     end
@@ -181,7 +181,7 @@ const WATER_SPECIES = [
                 right=Compartment(; initial=(solution=2, equilibrium_phases=2), volume=1.0e-4, potential=0.0),
                 database,
                 input,
-                potential=ChargeConservation(),
+                potential=Electroneutrality(),
                 porosity=0.4,
                 tortuosity=0.5,
                 area=1.0e-3,
