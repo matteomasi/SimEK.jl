@@ -22,7 +22,8 @@ operator-splitting approach ([Geochemical reactions](@ref reactions-guide)).
 
 The governing equations are discretised in space with the Voronoi finite volume method
 ([VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl)) using Scharfetter–Gummel
-fluxes, and they are integrated in time with adaptive implicit methods.
+fluxes, and they are integrated in time with adaptive implicit methods. The equations and
+the numerical methods are described on the [Model description](model.md) page.
 
 The models are organised by spatial dimension: [`Model1D`](@ref) for columns and laboratory
 setups, and `Model2D` and `Model3D` for pilot and field applications. 
