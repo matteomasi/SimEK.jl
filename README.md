@@ -28,7 +28,7 @@ Depending on the geometry of the system and the dimensionality of the electric f
 
 SimEK is in a pre-alpha stage; currently, only `Model1D` is implemented. It includes:
 
-- the electric potential described by the Poisson equation (`Poisson()`), by charge conservation in an electroneutral solution (`ChargeConservation()`) or by a fixed field (`FixedField()`);
+- the electric potential described by charge conservation in an electroneutral solution (`Electroneutrality()`, default), by the Poisson equation (`Poisson()`) or by the Laplace equation for a medium of uniform conductivity (`Laplace()`);
 - boundaries in contact with reservoirs of fixed composition (`Reservoir`) or with well-mixed electrode compartments in which water electrolysis takes place (`Compartment`);
 - controlled voltage, or controlled current;
 - electroosmosis with uniform electroosmotic permeability;
@@ -49,7 +49,7 @@ Models with geochemical reactions also require the PhreeqcRM shared library, whi
 
 ## Basic usage 
 
-The following example simulates the electromigration of a trace cation (T⁺) through a 10 cm porous column saturated with a 0.1 M NaCl solution. The cation enters from the reservoir at the anode, and a voltage of 1 V is applied between the two ends of the column. The potential is described by the Poisson equation, and the profiles are saved after 10⁴ and 10⁵ s.
+The following example simulates the electromigration of a trace cation (T⁺) through a 10 cm porous column saturated with a 0.1 M NaCl solution. The cation enters from the reservoir at the anode, and a voltage of 1 V is applied between the two ends of the column. The potential is determined by charge conservation under the electroneutrality condition (default formulation), and the profiles are saved after 10⁴ and 10⁵ s.
 
 ```julia
 using SimEK

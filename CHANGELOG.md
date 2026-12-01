@@ -19,11 +19,11 @@ version 1.0.0, a minor version may contain breaking changes.
 - `Model1D`: one-dimensional multicomponent transport described by the Nernst–Planck
   equations, discretised with finite volumes and Scharfetter–Gummel fluxes (VoronoiFVM.jl),
   on uniform or refined grids.
-- Description of the electric potential by the Poisson equation (`Poisson()`), by charge
-  conservation in an electroneutral solution (`ChargeConservation()`) or by a fixed field
-  (`FixedField()`).
+- Description of the electric potential by charge conservation in an electroneutral
+  solution (`Electroneutrality()`, default), by the Poisson equation (`Poisson()`) or by the
+  Laplace equation for a medium of uniform conductivity (`Laplace()`).
 - Voltage control (potential fixed at both ends) and current control (potential fixed at
-  one end and current density applied at the other, with `ChargeConservation()`).
+  one end and current density applied at the other, with `Electroneutrality()`).
 - Reservoir boundary conditions with fixed concentrations (`Reservoir`).
 - Electrode compartments (`Compartment`): well-mixed solutions with water electrolysis,
   under current or voltage control.

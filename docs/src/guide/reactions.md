@@ -73,7 +73,7 @@ model = Model1D(;
     right=Compartment(; initial=(solution=2, equilibrium_phases=2), volume=1.0e-4, potential=0.0),
     database="path/to/phreeqc.dat",
     input,
-    potential=ChargeConservation(),
+    potential=Electroneutrality(),
     porosity=0.4,
     tortuosity=0.5,
     area=1.0e-3,

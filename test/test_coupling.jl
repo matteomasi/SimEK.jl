@@ -63,7 +63,7 @@ END
             right=Reservoir(; solution=right, potential=0.0),
             database,
             input,
-            potential=ChargeConservation(),
+            potential=Electroneutrality(),
             porosity=0.4,
             tortuosity=0.5,
             kwargs...,
@@ -85,7 +85,7 @@ END
                 initial=nacl(2),
                 left=Reservoir(nacl(1); potential=0.5),
                 right=Reservoir(nacl(21); potential=0.0),
-                potential=ChargeConservation(),
+                potential=Electroneutrality(),
                 porosity=0.4,
                 tortuosity=0.5,
             )

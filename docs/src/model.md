@@ -67,7 +67,7 @@ a separate step (see [Coupling with geochemical reactions](@ref coupling)).
 ## [Electric potential](@id electric-potential)
 
 The potential is described by one of three formulations, selected by the `potential`
-argument of the model.
+argument of the model. The default formulation is [`Electroneutrality`](@ref).
 
 **Poisson equation** ([`Poisson`](@ref)). The charge density of the pore water determines
 the potential:
@@ -87,7 +87,7 @@ which is of the order of nanometres in natural pore waters. Where ``\lambda_D`` 
 smaller than the grid spacing ([`debye_ratio`](@ref)), the solution is electroneutral
 outside thin boundary layers.
 
-**Charge conservation** ([`ChargeConservation`](@ref)). In the limit of vanishing Debye
+**Electroneutrality** ([`Electroneutrality`](@ref)). In the limit of vanishing Debye
 length, the solution is electroneutral, ``\sum_i z_i c_i = 0``, and the potential follows
 from the conservation of charge:
 
@@ -101,13 +101,31 @@ from the conservation of charge:
 where ``\mathbf{i}`` is the current density and ``\sigma`` the bulk electric conductivity.
 The weighted sum of the mass balances, ``n \, \partial (\sum_i z_i c_i) / \partial t =
 -\nabla \cdot \mathbf{i} / F = 0``, shows that electroneutral initial and boundary
-compositions remain electroneutral. This formulation is required when a current density is
-applied.
+compositions remain electroneutral. Where the Debye length is not resolved by the grid,
+this formulation gives the same potential as the Poisson equation, and it yields a
+better-conditioned system of equations. It is required when a current density is applied.
 
-**Fixed field** ([`FixedField`](@ref)). The potential is the solution of the Laplace
-equation ``\nabla^2 \phi = 0`` with the boundary potentials. It does not depend on the
-concentrations; in one dimension, the electric field is uniform and constant in time. This
-formulation is used for comparison with analytical solutions that assume a constant field.
+**Laplace equation with uniform conductivity** ([`Laplace`](@ref)). In this formulation, the
+diffusion current is neglected and the electric conductivity is assumed to be uniform. The
+current density is then given by Ohm's law, ``\mathbf{i} = -\sigma \nabla \phi``, and the
+conservation of charge, ``\nabla \cdot (\sigma \nabla \phi) = 0``, reduces to the Laplace
+equation
+
+```math
+\nabla^2 \phi = 0,
+```
+
+which is solved subject to the potentials prescribed at the boundaries. The potential is
+therefore independent of the concentrations. In one dimension, the electric field,
+``E = [\phi(0) - \phi(L)] / L``, is uniform and constant in time (constant field
+approximation).
+
+The decoupling of the electric potential from the species concentrations results in linear
+transport equations and generally improves numerical convergence. However, this formulation
+does not enforce local charge conservation; the current density may vary spatially, and
+electroneutrality may be violated as a result of the differential migration of species with
+different mobilities. This formulation is primarily intended for comparison with analytical
+solutions based on the constant-field approximation.
 
 ## [Boundary conditions](@id boundary-conditions)
 

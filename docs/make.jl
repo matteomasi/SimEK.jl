@@ -134,7 +134,7 @@ makedocs(;
     ),
     pages=[
         "Home" => "index.md",
-        "Model formulation" => "model.md",
+        "Model description" => "model.md",
         "User guide" => [
             "Installation" => "guide/installation.md",
             "Model set-up" => "guide/model.md",

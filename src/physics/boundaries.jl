@@ -21,7 +21,7 @@ The electric condition is one of the following:
   unit cross-sectional area of the medium (current control). It is positive at the anode,
   where the current flows into the domain, and negative at the cathode. The potential of
   the boundary is then computed. Current control requires the
-  [`ChargeConservation`](@ref) formulation and a fixed potential at the other boundary.
+  [`Electroneutrality`](@ref) formulation and a fixed potential at the other boundary.
 
 # Examples
 ```julia
