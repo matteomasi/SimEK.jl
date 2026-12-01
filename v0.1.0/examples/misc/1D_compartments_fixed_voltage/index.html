@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>1D setup with electrode compartments and controlled voltage · SimEK.jl</title><meta name="title" content="1D setup with electrode compartments and controlled voltage · SimEK.jl"/><meta property="og:title" content="1D setup with electrode compartments and controlled voltage · SimEK.jl"/><meta property="twitter:title" content="1D setup with electrode compartments and controlled voltage · SimEK.jl"/><meta name="description" content="Documentation for SimEK.jl."/><meta property="og:description" content="Documentation for SimEK.jl."/><meta property="twitter:description" content="Documentation for SimEK.jl."/><meta property="og:url" content="https://matteomasi.github.io/SimEK.jl/stable/examples\\misc\\1D_compartments_fixed_voltage/"/><meta property="twitter:url" content="https://matteomasi.github.io/SimEK.jl/stable/examples\\misc\\1D_compartments_fixed_voltage/"/><link rel="canonical" href="https://matteomasi.github.io/SimEK.jl/stable/examples\\misc\\1D_compartments_fixed_voltage/"/><script data-outdated-warner src="../../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../../assets/documenter.js"></script><script src="../../../search_index.js"></script><script src="../../../siteinfo.js"></script><script src="../../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../../assets/themeswap.js"></script><link href="../../../assets/favicon.ico" rel="icon" type="image/x-icon"/></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../../"><img src="../../../assets/logo.svg" alt="SimEK.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../../">SimEK.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../../">Home</a></li><li><a class="tocitem" href="../../../model/">Model description</a></li><li><span class="tocitem">User guide</span><ul><li><a class="tocitem" href="../../../guide/installation/">Installation</a></li><li><a class="tocitem" href="../../../guide/model/">Model set-up</a></li><li><a class="tocitem" href="../../../guide/reactions/">Geochemical reactions</a></li><li><a class="tocitem" href="../../../guide/simulation/">Simulation and results</a></li></ul></li><li><span class="tocitem">Examples</span><ul><li><a class="tocitem" href="../../">Overview</a></li><li><input class="collapse-toggle" id="menuitem-4-2" type="checkbox"/><label class="tocitem" for="menuitem-4-2"><span class="docs-label">1D benchmarks</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../benchmarks/1D/1D_trace_electromigration/">Electromigration and electroosmosis of a trace cation</a></li><li><a class="tocitem" href="../../benchmarks/1D/1D_binary_fixed_potential/">Binary electrolyte, fixed voltage</a></li><li><a class="tocitem" href="../../benchmarks/1D/1D_binary_fixed_current/">Binary electrolyte, fixed current</a></li><li><a class="tocitem" href="../../benchmarks/1D/1D_benchmark_krabbenhoft/">Krabbenhøft and Krabbenhøft benchmark</a></li><li><a class="tocitem" href="../../benchmarks/1D/1D_benchmark_phreeqc/">PHREEQC Ampere benchmark</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-4-3" type="checkbox" checked/><label class="tocitem" for="menuitem-4-3"><span class="docs-label">Other examples</span><i class="docs-chevron"></i></label><ul class="collapsed"><li class="is-active"><a class="tocitem" href>1D setup with electrode compartments and controlled voltage</a></li></ul></li></ul></li><li><span class="tocitem">API reference</span><ul><li><a class="tocitem" href="../../../reference/models/">Models</a></li><li><a class="tocitem" href="../../../reference/medium/">Species and porous medium</a></li><li><a class="tocitem" href="../../../reference/boundaries/">Potential and boundaries</a></li><li><a class="tocitem" href="../../../reference/geochemistry/">Geochemistry</a></li></ul></li><li><span class="tocitem">Development</span><ul><li><a class="tocitem" href="../../../development/">Development set-up</a></li><li><a class="tocitem" href="../../../private/">Private functions</a></li></ul></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Examples</a></li><li><a class="is-disabled">Other examples</a></li><li class="is-active"><a href>1D setup with electrode compartments and controlled voltage</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>1D setup with electrode compartments and controlled voltage</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/matteomasi/SimEK.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/matteomasi/SimEK.jl/blob/main/examples/misc/1D_compartments_fixed_voltage.jl" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Electrokinetic-transport-with-electrode-compartments-under-controlled-voltage"><a class="docs-heading-anchor" href="#Electrokinetic-transport-with-electrode-compartments-under-controlled-voltage">Electrokinetic transport with electrode compartments under controlled voltage</a><a id="Electrokinetic-transport-with-electrode-compartments-under-controlled-voltage-1"></a><a class="docs-heading-anchor-permalink" href="#Electrokinetic-transport-with-electrode-compartments-under-controlled-voltage" title="Permalink"></a></h1><p>The setup consists of a 10 cm water-saturated porous column (porosity 0.4, tortuosity factor 0.5, cross-sectional area 50 cm²), initially containing 10 mol/m³ NaCl, and two 0.5 L electrode compartments filled with the same solution, one at each end of the column. A voltage of 10 V is applied at the anode, driving transport and water electrolysis. Under voltage-controlled conditions, the electrolysis rate is governed by the electric current through the column, which is calculated by the model (see <a href="../../../reference/boundaries/#SimEK.Compartment"><code>Compartment</code></a>). The resulting acidic and alkaline fronts migrate into the porous medium and neutralise upon mixing. Aqueous speciation, including water dissociation, is computed using PhreeqcRM.</p><p>The PhreeqcRM library must be set (see <a href="../../../guide/installation/">Installation</a>); the database <code>phreeqc.dat</code> is taken from the <code>database</code> folder of the PhreeqcRM installation.</p><p>The example script can be run from the repository root:</p><pre><code class="language-console hljs">julia --project=examples examples/misc/1D_compartments_fixed_voltage.jl</code></pre><pre><code class="language-julia hljs">using SimEK
+using Plots
+using Printf
+default(; guidefontsize=13, tickfontsize=11, legendfontsize=10)   # titles: default size
+
+
+library = phreeqcrm_library()
+library === nothing &amp;&amp; error(&quot;The PhreeqcRM library is not set; see set_phreeqcrm_library&quot;)
+database = joinpath(dirname(dirname(library)), &quot;database&quot;, &quot;phreeqc.dat&quot;)
+
+input = &quot;&quot;&quot;
+SOLUTION 1
+    pH 7 charge
+    Na 10
+    Cl 10
+SELECTED_OUTPUT 1
+    -reset false
+    -pH true
+END
+&quot;&quot;&quot;
+
+L = 0.1                    # column length (m)
+U = 10.0                   # applied voltage (V)
+compartment(potential) = Compartment(; initial=(solution=1,), volume=5.0e-4, potential)
+model = Model1D(;
+    length=L,
+    grid=collect(range(0, L; length=51)),
+    initial=(solution=1,),
+    left=compartment(U),         # anode
+    right=compartment(0.0),      # cathode
+    potential=Electroneutrality(),
+    porosity=0.4,
+    tortuosity=0.5,
+    area=5.0e-3,
+    database,
+    input,
+)
+model</code></pre><pre><code class="nohighlight hljs">Model1D: 51 nodes on [0, 0.1] m, h_min = 0.001999999999999988 m
+  species: Cl-, H+, H2, HCl, Na+, O2, OH-
+  porosity = 0.4, tortuosity = 0.5, εr = 78.3, T = 298.15 K
+  boundaries: left compartment of 0.0005 m³, φ = 10.0 V, right compartment of 0.0005 m³, φ = 0.0 V
+  reactions: PhreeqcRM, 6 components
+  potential: Electroneutrality; λ_D,max / h_min = 1.52e-6</code></pre><p>The model is run for 2 days, with results every hour</p><pre><code class="language-julia hljs">hour = 3600.0
+times = collect(1.0:48.0) .* hour
+run!(model, times; coupling_step=300.0)</code></pre><pre><code class="nohighlight hljs">Model1D: 51 nodes on [0, 0.1] m, h_min = 0.001999999999999988 m
+  species: Cl-, H+, H2, HCl, Na+, O2, OH-
+  porosity = 0.4, tortuosity = 0.5, εr = 78.3, T = 298.15 K
+  boundaries: left compartment of 0.0005 m³, φ = 10.0 V, right compartment of 0.0005 m³, φ = 0.0 V
+  reactions: PhreeqcRM, 6 components
+  potential: Electroneutrality; λ_D,max / h_min = 1.52e-6</code></pre><p>Current density J and pH of the compartments (first and last node) as a function of time</p><pre><code class="language-julia hljs">t = output_times(model)
+J = [current_density(model, tk)[1] for tk in t]
+pH_anode = [selected_output(model, tk)[&quot;pH&quot;][1] for tk in t]
+pH_cathode = [selected_output(model, tk)[&quot;pH&quot;][end] for tk in t]
+charge = sum((J[1:(end - 1)] .+ J[2:end]) ./ 2 .* diff(t)) / FARADAY   # trapezoidal rule
+@printf(
+    &quot;Current density J: %.2f A/m² at t = 0, %.2f A/m² at t = 48 h
+&quot;,
+    J[1],
+    J[end]
+)
+@printf(
+    &quot;Charge passed in 48 h: %.3f mol/m² (H⁺ produced at the anode, OH⁻ at the cathode)
+&quot;,
+    charge
+)
+@printf(
+    &quot;pH of the compartments at 48 h: anode %.2f, cathode %.2f
+&quot;,
+    pH_anode[end],
+    pH_cathode[end]
+)</code></pre><pre><code class="nohighlight hljs">Current density J: 2.52 A/m² at t = 0, 0.13 A/m² at t = 48 h
+Charge passed in 48 h: 1.663 mol/m² (H⁺ produced at the anode, OH⁻ at the cathode)
+pH of the compartments at 48 h: anode 2.08, cathode 11.95
+</code></pre><p>Profiles in the column (the compartment nodes are excluded)</p><pre><code class="language-julia hljs">x = coordinates(model)[2:(end - 1)] .* 100
+column(values) = values[2:(end - 1)]
+profile_times = (1.0, 2.0, 6.0, 48.0) .* hour
+colors = [&quot;#0072B2&quot;, &quot;#D55E00&quot;, &quot;#009E73&quot;, &quot;#000000&quot;]   # Okabe–Ito palette (colour-blind safe)
+p1 = plot(; title=&quot;pH&quot;, xlabel=&quot;x (cm)&quot;, ylabel=&quot;pH&quot;, legend=:topleft)
+p2 = plot(; title=&quot;Na⁺ (solid) and Cl⁻ (dashed)&quot;, xlabel=&quot;x (cm)&quot;, ylabel=&quot;c (mol/m³)&quot;, legend=false)
+for (k, tk) in enumerate(profile_times)
+    label = @sprintf(&quot;t = %.0f h&quot;, tk / hour)
+    plot!(p1, x, column(selected_output(model, tk)[&quot;pH&quot;]); color=colors[k], linewidth=2, label)
+    plot!(p2, x, column(concentration(model, &quot;Na+&quot;, tk)); color=colors[k], linewidth=2)
+    plot!(p2, x, column(concentration(model, &quot;Cl-&quot;, tk)); color=colors[k], linewidth=2, linestyle=:dash)
+end
+p3 = plot(; title=&quot;Electrolytes&quot;, xlabel=&quot;t (h)&quot;, ylabel=&quot;pH&quot;, legend=:right)
+plot!(p3, t ./ hour, pH_anode; color=colors[2], linewidth=2, label=&quot;anode chamber&quot;)
+plot!(p3, t ./ hour, pH_cathode; color=colors[1], linewidth=2, label=&quot;cathode chamber&quot;)
+p4 = plot(; title=&quot;Current density&quot;, xlabel=&quot;t (h)&quot;, ylabel=&quot;J (A/m²)&quot;, legend=false)
+plot!(p4, t ./ hour, J; color=:black, linewidth=2)
+figure = plot(p1, p2, p3, p4; layout=(2, 2), size=(1000, 800), margin=5Plots.mm)
+figure</code></pre><p><img src="../1D_compartments_fixed_voltage-1.png" alt/></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../../benchmarks/1D/1D_benchmark_phreeqc/">« PHREEQC Ampere benchmark</a><a class="docs-footer-nextpage" href="../../../reference/models/">Models »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Tuesday 1 December 2026 10:41">Tuesday 1 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
