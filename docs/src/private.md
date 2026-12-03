@@ -1,7 +1,9 @@
 # Private functions
 
-Functions and types that are not exported. They are described here for development and may
-change without notice.
+This section documents internal functions and types that are not part of the public API and are 
+therefore not exported. Their descriptions are provided for development and maintenance purposes, 
+to facilitate understanding of the internal implementation. These functions and types are subject 
+to change without notice and should not be relied upon by external code.
 
 ## Transport problem
 
