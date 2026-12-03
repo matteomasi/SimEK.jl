@@ -1,8 +1,13 @@
 # Examples
 
-Complete simulations are provided in the
+Complete simulations illustrating the capabilities and application of SimEK are provided in the 
 [`examples`](https://github.com/matteomasi/SimEK.jl/tree/main/examples) folder of the repository. 
-They are organised into two groups: benchmarks, which validate SimEK by comparing its numerical results with analytical solutions or those obtained using other codes, and examples, which demonstrate the application of SimEK for typical electrokinetic systems.
+
+
+They are organised into two groups:
+
+- **benchmarks**, which validate SimEK by comparing its numerical results with analytical solutions or those obtained using other codes;
+- **examples**, which demonstrate the application of SimEK for typical scenarios.
 
 ## Benchmarks
 
@@ -30,7 +35,7 @@ solutions or with PHREEQC.
   results are compared with the Nernst–Planck module of PHREEQC
   ([Appelo, 2017](@ref examples-references)).
 
-## Other examples
+## Examples
 
 - [1D setup with electrode compartments and controlled voltage](examples/misc/1D_compartments_fixed_voltage.md)
   (`examples/misc/1D_compartments_fixed_voltage.jl`): electrokinetic transport under a constant voltage, with aqueous speciation and water equilibrium computed by PhreeqcRM.
