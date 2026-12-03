@@ -1,13 +1,15 @@
 # Installation
 
-SimEK requires Julia 1.10 or later. The package is not registered; it is installed from its
-repository with the Julia package manager. The latest release (v0.1.0) is installed with:
+SimEK requires Julia 1.10 or later. Currently the package is not registered in the Julia General 
+registry, and it must be installed directly from its GitHub repository using the Julia package manager. 
+To install the latest release (v0.1.0), run:
+
 
 ```julia
 pkg> add https://github.com/matteomasi/SimEK.jl#v0.1.0
 ```
 
-and the development version (branch `main`) with:
+or the development version (branch `main`) with:
 
 ```julia
 pkg> add https://github.com/matteomasi/SimEK.jl
