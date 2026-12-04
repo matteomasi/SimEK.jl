@@ -96,6 +96,34 @@ where ``r_i`` (mol m⁻³ s⁻¹) is the reactive source/sink term per unit volu
 The reactive term is not integrated together with transport; it is evaluated by PhreeqcRM in
 a separate step (see [Coupling with geochemical reactions](@ref coupling)).
 
+### [Electroosmosis](@id electroosmosis)
+
+The electroosmotic water flux per unit bulk area (m s⁻¹) is
+
+```math
+\mathbf{q}_{eo} = -k_{eo} \nabla \phi,
+```
+
+where ``k_{eo}`` (m² V⁻¹ s⁻¹) is the electroosmotic permeability of the medium
+([`PorousMedium`](@ref)). By the Helmholtz–Smoluchowski equation with the porosity and
+tortuosity terms introduced by Casagrande, ``k_{eo} = -\varepsilon \zeta n \tau / \mu``,
+where ``\zeta`` is the zeta potential of the solid and ``\mu`` the viscosity of water
+([Masi et al., 2017](@ref model-references)). For the negative zeta potential of most soils,
+``k_{eo} > 0`` and water flows from the anode to the cathode.
+
+In one dimension, the conservation of the water volume requires a uniform flux. Where the
+field varies along the column, a pressure gradient develops; with equal hydraulic heads at
+both ends, the flux is the mean of ``-k_{eo} \partial\phi/\partial x`` over the column
+([Masi et al., 2017](@ref model-references)):
+
+```math
+q = \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right].
+```
+
+The flux is computed from the boundary potentials at the start of each time step and held
+fixed over the step; under voltage control it is constant. In an electroneutral solution,
+the water flux carries no net charge and does not contribute to the current.
+
 ## [Electric potential](@id electric-potential)
 
 The potential is described by one of three formulations, selected by the `potential`
@@ -142,9 +170,7 @@ charge:
 
 where ``\mathbf{i}`` (A m⁻²) is the current density per unit bulk area of porous medium and
 ``\sigma`` (S m⁻¹) the bulk electric conductivity.
-Where the Debye length is not resolved by the grid, this
-formulation gives the same potential as the Poisson equation, and it yields a
-better-conditioned system of equations. In the current-controlled operating mode, the
+Under this condition, which is generally satisfied at the macroscopic scale, the formulation gives the same potential as the Poisson equation, and it yields a better-conditioned system of equations. In the current-controlled operating mode, the
 applied current density is a boundary condition of the potential equation, and the use of
 this formulation is therefore mandatory (see
 [Boundary conditions](@ref boundary-conditions)).
@@ -174,56 +200,26 @@ solutions based on the constant-field approximation.
 
 ## [Boundary conditions](@id boundary-conditions)
 
-**Reservoirs** ([`Reservoir`](@ref)). The concentrations at the boundary are fixed,
-``c_i = c_i^\mathrm{res}``, and the composition is electroneutral.
+The solution of the governing equations requires boundary conditions for both the species
+concentrations and the electric potential.
 
-**Electric conditions.** Under voltage control, the potential is fixed at both boundaries.
-Under current control, the potential is fixed at one boundary, and a current density
-``i_\mathrm{app}`` is applied at the other one:
+### Reservoirs ([`Reservoir`](@ref))
 
-```math
-\mathbf{i} \cdot \boldsymbol{\nu}_\mathrm{in} = i_\mathrm{app},
-```
+One type of boundary condition for the concentrations is applied where the domain is in
+contact with a reservoir, defined as a well-mixed solution of constant composition. In this
+case, the concentrations at the boundary are prescribed as Dirichlet conditions,
+``c_i = c_i^\mathrm{res}``, where ``c_i^\mathrm{res}`` (mol m⁻³) is the concentration of
+species ``i`` in the reservoir. The composition of the reservoir is required to be
+electroneutral.
 
-where ``\boldsymbol{\nu}_\mathrm{in}`` is the unit normal pointing into the domain. The
-applied current density is positive at the anode, where the current enters the domain, and
-negative at the cathode. In one dimension, the current density is then uniform along the
-column, and the potential of the boundary is part of the solution.
+### Electrode compartments ([`Compartment`](@ref))
 
-### [Electroosmosis](@id electroosmosis)
-
-The electroosmotic water flux per unit bulk area (m s⁻¹) is
-
-```math
-\mathbf{q}_{eo} = -k_{eo} \nabla \phi,
-```
-
-where ``k_{eo}`` (m² V⁻¹ s⁻¹) is the electroosmotic permeability of the medium
-([`PorousMedium`](@ref)). By the Helmholtz–Smoluchowski equation with the porosity and
-tortuosity terms introduced by Casagrande, ``k_{eo} = -\varepsilon \zeta n \tau / \mu``,
-where ``\zeta`` is the zeta potential of the solid and ``\mu`` the viscosity of water
-([Masi et al., 2017](@ref model-references)). For the negative zeta potential of most soils,
-``k_{eo} > 0`` and water flows from the anode to the cathode.
-
-In one dimension, the conservation of the water volume requires a uniform flux. Where the
-field varies along the column, a pressure gradient develops; with equal hydraulic heads at
-both ends, the flux is the mean of ``-k_{eo} \partial\phi/\partial x`` over the column
-([Masi et al., 2017](@ref model-references)):
-
-```math
-q = \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right].
-```
-
-The flux is computed from the boundary potentials at the start of each time step and held
-fixed over the step; under voltage control it is constant. In an electroneutral solution,
-the water flux carries no net charge and does not contribute to the current.
-
-### [Electrode compartments](@id electrode-compartments)
-
-An electrode compartment ([`Compartment`](@ref)) is a well-mixed solution of volume ``V`` in
-contact with one end of the column, of cross-sectional area ``A``. It is flushed with
-deionised water at the volumetric rate ``Q``, and its concentrations change by the fluxes
-exchanged with the column, by the outflow and by water electrolysis:
+Another type of boundary condition for the concentrations is applied where one end of the
+column, of cross-sectional area ``A`` (m²), is in contact with an electrode compartment
+([`Compartment`](@ref)), defined as a well-mixed solution of volume ``V`` (m³). The
+compartment is flushed with deionised water at the volumetric rate ``Q`` (m³ s⁻¹), and its
+concentrations change as a result of the fluxes exchanged with the column, the outflow and
+water electrolysis:
 
 ```math
 V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \mp A J_i - (Q + A q_\mathrm{in}) c_i + R_i,
@@ -251,17 +247,35 @@ In the discrete equations, the compartment is represented by the boundary node, 
 storage ``V/A`` per unit area. The control volume of this node also contains half of the
 adjacent cell of the column, whose pore volume is usually negligible compared with ``V``.
 
+### Operating mode
+
+The system can be operated under either voltage control or current control. Under voltage
+control, the electric potential is prescribed at both boundaries. Under current control, the
+potential is prescribed at one boundary, and a current density ``i_\mathrm{app}`` (A m⁻²)
+is applied at the other one:
+
+```math
+\mathbf{i} \cdot \boldsymbol{\nu}_\mathrm{in} = i_\mathrm{app},
+```
+
+where ``\boldsymbol{\nu}_\mathrm{in}`` is the unit normal vector pointing into the domain.
+The applied current density is positive at the anode, where the current enters the domain,
+and negative at the cathode. In one dimension, the current density is consequently uniform
+along the column, and the potential at the boundary where the current is applied is part of
+the solution.
+
+
 ## [Discretisation](@id discretisation)
 
 The equations are discretised in space by the vertex-centred finite-volume method of
 [VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl): each node is surrounded by a
 control volume, and the fluxes are evaluated on the edges between neighbouring nodes. The
-Nernst–Planck flux from node ``k`` to node ``l`` at distance ``h_{kl}`` is approximated by
-the Scharfetter–Gummel expression ([`sg_flux`](@ref))
+Nernst–Planck flux of species ``i`` from node ``k`` to node ``l`` at distance ``h_{kl}`` is
+approximated by the Scharfetter–Gummel expression ([`sg_flux`](@ref))
 
 ```math
-J_{kl} = \frac{D^*}{h_{kl}} \left[ B(x_{kl})\, c_k - B(-x_{kl})\, c_l \right],
-\qquad x_{kl} = \frac{z F}{R T} \Delta\phi_{kl} - \frac{q_{kl} h_{kl}}{D^*},
+J_{i,kl} = \frac{D_i^*}{h_{kl}} \left[ B(x_{i,kl})\, c_{i,k} - B(-x_{i,kl})\, c_{i,l} \right],
+\qquad x_{i,kl} = \frac{z_i F}{R T} \Delta\phi_{kl} - \frac{q_{kl} h_{kl}}{D_i^*},
 \qquad B(x) = \frac{x}{e^x - 1},
 ```
 
@@ -269,8 +283,6 @@ with ``\Delta\phi_{kl} = \phi_l - \phi_k`` and ``q_{kl}`` the water flux from ``
 The expression is exact for a constant flux, a linear potential and a constant water flux
 along the edge. It reduces to central differences where diffusion dominates and to
 upwinding where electromigration or advection dominates.
-The examples show second-order convergence of the steady-state solutions with respect to the
-grid spacing.
 
 The semi-discrete system is a set of ordinary differential equations for the
 concentrations, coupled with algebraic equations for the potential (which has no storage
@@ -282,10 +294,21 @@ concentrations.
 
 ## [Coupling with geochemical reactions](@id coupling)
 
-Geochemical reactions are computed by
-[PhreeqcRM](https://phreeqc-dev.github.io/phreeqcrm/) in every node and coupled with
-transport by the sequential non-iterative approach. The simulated period is divided into
-coupling steps ``\Delta t_c``, and over each step:
+The characteristic times of the geochemical reactions can span several orders
+of magnitude, and the appropriate description of each reaction therefore 
+depends on their rates relative to those of the transport processes. Reactions that 
+are much faster than transport, such as acid–base and most aqueous complexation reactions, 
+can be described under the local chemical equilibrium assumption. In contrast, reactions whose time
+scales are comparable to or longer than that of transport, as is often the case for mineral
+dissolution and precipitation, are required to be described by kinetic rate laws
+([Masi et al., 2019](@ref model-references)). 
+
+Both equilibrium and kinetic descriptions are supported by SimEK through 
+[PhreeqcRM](https://phreeqc-dev.github.io/phreeqcrm/), which allows both types of reactions 
+to be included in the same simulation. The reactions are evaluated in every node and are
+coupled with transport by the sequential non-iterative approach. The simulated period is
+divided into coupling steps ``\Delta t_c``, and the following operations are performed in
+each step:
 
 1. the transport equations are integrated from ``t`` to ``t + \Delta t_c`` without
    reactions;
@@ -311,12 +334,9 @@ the amounts of the components are conserved by the transfer.
 ## [References](@id model-references)
 
 - Acar, Y.B., Alshawabkeh, A.N., 1993. Principles of electrokinetic remediation. Environ. Sci. Technol. 27, 2638–2647. [https://doi.org/10.1021/es00049a002](https://doi.org/10.1021/es00049a002)
-- Appelo, C.A.J., 2017. Solute transport solved with the Nernst–Planck equation for concrete pores with ‘free’ water and a double layer. Cem. Concr. Res. 101, 102–113. [https://doi.org/10.1016/j.cemconres.2017.08.030](https://doi.org/10.1016/j.cemconres.2017.08.030)
-- Krabbenhøft, K., Krabbenhøft, J., 2008. Application of the Poisson–Nernst–Planck equations to the migration test. Cem. Concr. Res. 38, 77–88. [https://doi.org/10.1016/j.cemconres.2007.08.006](https://doi.org/10.1016/j.cemconres.2007.08.006)
 - Masi, M., 2017. Electrokinetic remediation of heavy metal-contaminated marine sediments: experiments and modelling. PhD dissertation, University of Pisa. ISBN 978-88-90228-92-6. [https://doi.org/10.13131/unipi/etd/01122017-120456](https://doi.org/10.13131/unipi/etd/01122017-120456)
 - Masi, M., Ceccarini, A., Iannelli, R., 2017. Multispecies reactive transport modelling of electrokinetic remediation of harbour sediments. J. Hazard. Mater. 326, 187–196. [https://doi.org/10.1016/j.jhazmat.2016.12.032](https://doi.org/10.1016/j.jhazmat.2016.12.032)
 - Masi, M., Paz-Garcia, J.M., Gomez-Lahoz, C., Villen-Guzman, M., Ceccarini, A., Iannelli, R., 2019. Modeling of electrokinetic remediation combining local chemical equilibrium and chemical reaction kinetics. J. Hazard. Mater. 371, 728–733. [https://doi.org/10.1016/j.jhazmat.2019.03.014](https://doi.org/10.1016/j.jhazmat.2019.03.014)
-- Ogata, A., Banks, R.B., 1961. A solution of the differential equation of longitudinal dispersion in porous media. U.S. Geological Survey Professional Paper 411-A, A1–A7. [https://doi.org/10.3133/pp411A](https://doi.org/10.3133/pp411A)
 - Parkhurst, D.L., Wissmeier, L., 2015. PhreeqcRM: A reaction module for transport simulators based on the geochemical model PHREEQC. Adv. Water Resour. 83, 176–189. [https://doi.org/10.1016/j.advwatres.2015.06.001](https://doi.org/10.1016/j.advwatres.2015.06.001)
 - Reddy, K.R., Cameselle, C., 2009. Electrochemical Remediation Technologies for Polluted Soils, Sediments and Groundwater. John Wiley & Sons, Hoboken, NJ. [https://doi.org/10.1002/9780470523650](https://doi.org/10.1002/9780470523650)
 - Rolle, M., Sprocati, R., Masi, M., Jin, B., Muniruzzaman, M., 2018. Nernst–Planck-based description of transport, Coulombic interactions, and geochemical reactions in porous media: Modeling approach and benchmark experiments. Water Resour. Res. 54, 3176–3195. [https://doi.org/10.1002/2017WR022344](https://doi.org/10.1002/2017WR022344)
