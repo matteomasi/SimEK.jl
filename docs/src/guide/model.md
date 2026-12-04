@@ -62,29 +62,29 @@ soil = PorousMedium(;
 )
 ```
 
-[`Model1D`](@ref) does not take a [`PorousMedium`](@ref) as an argument. The same properties
+### Current limitation and future development
+In the current version of SimEK, [`Model1D`](@ref) does not take a [`PorousMedium`](@ref) as an argument. The same properties
 are passed to it directly as keyword arguments, and the model creates the medium from them.
+In future versions, `Model1D` will accept a [`PorousMedium`](@ref) object directly, simplifying the specification of porous medium properties.
 
 ## Boundary conditions
 
-Each end of the column is a [`Reservoir`](@ref) of fixed composition or an electrode
-[`Compartment`](@ref). The electric condition is a fixed potential (`potential`, V) or an
-applied current density (`current_density`, A m⁻²):
+At each end of the column, the boundary can be represented either by a [`Reservoir`](@ref), which imposes a fixed solution composition (i.e., a reservoir of infinite volume), or by an electrode [`Compartment`](@ref), which represents a finite volume of solution adjacent to the electrode. 
+The electrical boundary condition is specified independently, either as a fixed electric potential (`potential`, V) or as an imposed current density (`current_density`, A m⁻²):
 
-| Control | Left boundary | Right boundary | Formulation of the potential |
+| Operating mode | Left boundary | Right boundary | Formulation of the potential |
 |:--------|:--------------|:---------------|:-----------------------------|
-| Voltage | `potential` | `potential` | any |
-| Current | `current_density` | `potential` | [`Electroneutrality`](@ref) |
-| Current | `potential` | `current_density` | [`Electroneutrality`](@ref) |
+| Voltage-controlled | `potential` | `potential` | any |
+| Current-controlled | `current_density` | `potential` | [`Electroneutrality`](@ref) |
+| Current-controlled | `potential` | `current_density` | [`Electroneutrality`](@ref) |
 
-The current density is positive where the current enters the column (anode) and negative
-where it leaves it (cathode).
+SimEK supports two operating modes, voltage-controlled and current-controlled, corresponding to the two common ways of operating electrokinetic experimental and field systems.
 
-Electrode compartments require the cross-sectional `area` of the column, which converts the
-compartment volume and the flushing rate to quantities per unit area. They can be used under
-current or voltage control. The H⁺ and OH⁻ produced by electrolysis must be among the
-transported species (both of them under voltage control, where the anode follows from the
-direction of the computed current).
+The current density is defined as positive when current enters the column (anode) and negative when it leaves the column (cathode).
+
+Electrode compartments require the column cross-sectional `area`, which is used to convert compartment volumes and flushing rates into quantities per unit cross-sectional area. They can be used under either voltage or current control. The H⁺ and OH⁻ ions produced by electrolysis must be included among the transported species. Under voltage control, both ions must be included because the anode is identified from the direction of the computed current.
+
+An example of setting up a 1D model with electrode compartments under current control is shown below:
 
 ```julia
 model = Model1D(;
@@ -104,11 +104,8 @@ model = Model1D(;
 
 ## Formulation of the potential
 
-[`Electroneutrality`](@ref) (default) determines the potential from the conservation of
-charge in an electroneutral solution; it is also required under current control.
-[`Poisson`](@ref) resolves the charge separation in boundary layers whose thickness is of
-the order of the Debye length. When the Debye length is much smaller than the smallest grid
-spacing ([`debye_ratio`](@ref) much smaller than 1), the layers are not resolved, and the
-two formulations give the same potential; the electroneutral formulation then yields a
-better-conditioned system of equations. [`Laplace`](@ref) computes the potential of a
-medium of uniform conductivity, which does not depend on the concentrations.
+The electric potential can be computed using one of three formulations, depending on the physical assumptions and operating conditions:
+
+- [`Electroneutrality`](@ref) (default) determines the electric potential from charge conservation under the assumption of local electroneutrality.
+- [`Poisson`](@ref) determines the electric potential by solving Poisson's equation, resulting in a fully coupled Nernst–Planck–Poisson model. This formulation accounts for charge separation, particularly in boundary layers with characteristic thicknesses of the order of the Debye length. When the Debye length is much smaller than the minimum grid spacing (i.e. [`debye_ratio`](@ref) ≪ 1), these layers cannot be resolved by the grid, and the Poisson formulation approaches the [`Electroneutrality`](@ref) solution. In this regime, the electroneutrality formulation is preferable because it yields a better-conditioned system of equations.
+- [`Laplace`](@ref) determines the potential assuming a spatially uniform electrical conductivity, so that the potential is independent of the species concentrations. See the [model description](@ref electric-potential) for its application and limitations.
