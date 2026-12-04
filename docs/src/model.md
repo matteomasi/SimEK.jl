@@ -1,21 +1,40 @@
 # Governing equations and numerical methods
 
-This page summarises the equations solved by SimEK and the methods used for their numerical
-solution.
+SimEK simulates the transport and geochemical reactions of multiple chemical species in saturated 
+porous media under the influence of electric fields. It can be applied both to natural groundwater 
+systems, to account for Coulombic interactions in multicomponent ionic transport, and to engineered 
+systems, particularly electrokinetic remediation (EKR) of contaminated soils, sediments and groundwater.
 
-SimEK is a multicomponent reactive transport simulator based on the Nernst–Planck
-formulation of the fluxes of charged species in saturated porous media. The diffusive
-displacement of ions in the pore water depends on the gradient of their electrochemical
-potential ([Rolle et al., 2018](@ref model-references)). A common assumption in groundwater
-applications is to neglect the electrostatic interactions between charged species and to
-describe their displacement by Fickian diffusion. In the Nernst–Planck formulation, the
-Coulombic interactions between ions are instead described explicitly through the electric
-potential, which is computed together with the concentrations. Geochemical reactions are
-computed by PhreeqcRM and coupled with transport by operator splitting. 
+In EKR, a low-intensity electric field is applied by means of electrodes
+installed in the subsurface, in order to mobilise and remove contaminants or to enhance the
+delivery of amendments ([Reddy and Cameselle, 2009](@ref model-references); 
+[Acar and Alshawabkeh, 1993](@ref model-references)). The technique is of particular interest 
+for the treatment of fine-grained matrices, in which the low hydraulic conductivity limits the 
+effectiveness of remediation methods based on water flow ([Masi, 2017](@ref model-references)).
+Applications include the removal of heavy metals, whose desorption is promoted by an acid front, 
+and the delivery of oxidants or of substrates that stimulate the biodegradation of organic 
+contaminants ([Sprocati et al., 2019](@ref model-references)).
 
-The applications range from multicomponent ionic diffusion without an external field to
-electrokinetic transport under an applied electric field, as in electrokinetic remediation
-(see [Electrokinetic remediation](@ref electrokinetic-remediation)).
+Under an applied electric field, solute transport in the pore water occurs mainly by
+diffusion, electromigration and electroosmosis. Water electrolysis at the electrodes
+generates an acidic front at the anode and an alkaline front at the cathode, which can
+strongly affect the geochemistry of the system. Throughout the treatment, a range of
+equilibrium and kinetically controlled geochemical reactions take place, including aqueous
+complexation, precipitation and dissolution, adsorption and desorption, ion exchange and
+oxidation–reduction. Because these processes are interdependent and nonlinear, numerical
+models are required to interpret experiments and to design and optimise remediation systems
+([Masi, 2017](@ref model-references); [Sprocati et al., 2019](@ref model-references)).
+
+In SimEK, the fluxes of the aqueous species are described by the Nernst–Planck equation, and
+the electric potential is computed together with the concentrations. Geochemical reactions
+are computed by PhreeqcRM and coupled with transport by operator splitting. The
+Nernst–Planck equations also describe multicomponent ionic diffusion in the absence of an
+external electric field. In this case, there is no net electric current, and Coulombic
+interactions couple the displacement of ions with different diffusive velocities, so that
+electroneutrality is maintained in the pore water ([Rolle et al., 2018](@ref model-references)).
+
+This page presents the mathematical formulation of the model and its numerical implementation.
+
 
 ## [Multicomponent ionic transport](@id transport)
 
@@ -145,20 +164,6 @@ applied current density is positive at the anode, where the current enters the d
 negative at the cathode. In one dimension, the current density is then uniform along the
 column, and the potential of the boundary is part of the solution.
 
-## [Electrokinetic remediation](@id electrokinetic-remediation)
-
-In electrokinetic remediation applications, an electric field is applied across the porous
-medium by means of electrodes ([Acar and Alshawabkeh, 1993](@ref model-references)). The
-field induces the electromigration of charged species and electroosmosis, i.e. the movement
-of the pore water relative to the solid matrix. Electrophoresis of charged particles is not
-considered, since colloid migration is hindered by the immobile phase of the porous medium.
-Electrolysis reactions at the electrodes generate an acidic front at the anode and an
-alkaline front at the cathode, which can strongly affect the geochemistry of the system, for
-example by favouring or preventing the precipitation and dissolution of minerals
-([Sprocati et al., 2019](@ref model-references)). Electrokinetic remediation uses these
-processes to mobilise and remove contaminants from soils, sediments and groundwater, or to
-enhance the delivery of amendments ([Reddy and Cameselle, 2009](@ref model-references)).
-
 ### [Electroosmosis](@id electroosmosis)
 
 The electroosmotic water flux (Darcy flux, m s⁻¹) is
@@ -282,6 +287,7 @@ the amounts of the components are conserved by the transfer.
 - Acar, Y.B., Alshawabkeh, A.N., 1993. Principles of electrokinetic remediation. Environ. Sci. Technol. 27, 2638–2647. [https://doi.org/10.1021/es00049a002](https://doi.org/10.1021/es00049a002)
 - Appelo, C.A.J., 2017. Solute transport solved with the Nernst–Planck equation for concrete pores with ‘free’ water and a double layer. Cem. Concr. Res. 101, 102–113. [https://doi.org/10.1016/j.cemconres.2017.08.030](https://doi.org/10.1016/j.cemconres.2017.08.030)
 - Krabbenhøft, K., Krabbenhøft, J., 2008. Application of the Poisson–Nernst–Planck equations to the migration test. Cem. Concr. Res. 38, 77–88. [https://doi.org/10.1016/j.cemconres.2007.08.006](https://doi.org/10.1016/j.cemconres.2007.08.006)
+- Masi, M., 2017. Electrokinetic remediation of heavy metal-contaminated marine sediments: experiments and modelling. PhD dissertation, University of Pisa. ISBN 978-88-90228-92-6. [https://doi.org/10.13131/unipi/etd/01122017-120456](https://doi.org/10.13131/unipi/etd/01122017-120456)
 - Masi, M., Ceccarini, A., Iannelli, R., 2017. Multispecies reactive transport modelling of electrokinetic remediation of harbour sediments. J. Hazard. Mater. 326, 187–196. [https://doi.org/10.1016/j.jhazmat.2016.12.032](https://doi.org/10.1016/j.jhazmat.2016.12.032)
 - Masi, M., Paz-Garcia, J.M., Gomez-Lahoz, C., Villen-Guzman, M., Ceccarini, A., Iannelli, R., 2019. Modeling of electrokinetic remediation combining local chemical equilibrium and chemical reaction kinetics. J. Hazard. Mater. 371, 728–733. [https://doi.org/10.1016/j.jhazmat.2019.03.014](https://doi.org/10.1016/j.jhazmat.2019.03.014)
 - Ogata, A., Banks, R.B., 1961. A solution of the differential equation of longitudinal dispersion in porous media. U.S. Geological Survey Professional Paper 411-A, A1–A7. [https://doi.org/10.3133/pp411A](https://doi.org/10.3133/pp411A)
