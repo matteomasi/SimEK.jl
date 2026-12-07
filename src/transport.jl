@@ -23,6 +23,8 @@
 # upstream is refilled with deionised water) and Rᵢ the production by electrolysis. Under
 # current control, Rᵢ follows from the applied current; under voltage control, from the
 # current through the edge next to the compartment (see `electrode_production!`).
+# When an outflow boundary is present, the solutes leave the domain with the water only, J·ν = q_out c,
+# with q_out ≥ 0 the water flux out of the domain; the electric current across the boundary is zero.
 # One of the following equations is solved for the potential:
 #     −∇·((ε_eff / F) ∇φ) = n Σᵢ zᵢ cᵢ          Poisson equation divided by F
 #     ∇·(Σᵢ zᵢ Jᵢ) = 0                         charge conservation divided by F
@@ -60,7 +62,8 @@ struct NPPData
     ε_F::Float64                # ε_eff / F (mol V⁻¹ m⁻¹)
     bvalues::Matrix{Float64}    # boundary values (unknown × boundary region), see TransportProblem
     fixed_potential::Vector{Bool}   # per boundary region: potential (true) or current density (false)
-    compartment::Vector{Bool}       # per boundary region: electrode compartment (true) or reservoir
+    compartment::Vector{Bool}       # per boundary region: electrode compartment
+    outflow::Vector{Bool}           # per boundary region: outflow boundary
     depth::Vector{Float64}          # compartment volume per cross-sectional area V/A (m)
     flushing::Vector{Float64}       # flushing rate per cross-sectional area Q/A (m s⁻¹)
     production::Matrix{Float64}     # production by electrolysis R/A (mol m⁻² s⁻¹), species × region
@@ -202,11 +205,13 @@ end
 # Terms of the boundary region `ireg`. Fixed values (Dirichlet conditions) are imposed by a
 # penalty, as in VoronoiFVM.
 function boundary_terms!(f, u, ireg, d::NPPData)
-    # Water flux into the compartment (region 1 at x = 0, region 2 at x = L)
+    # Water flux out of the domain (region 1 at x = 0, region 2 at x = L)
     q_out = max(ireg == 1 ? -d.q_water[] : d.q_water[], 0.0)
     for i in 1:(d.nspecies)
         if d.compartment[ireg]
             f[i] += (d.flushing[ireg] + q_out) * u[i] - d.production[i, ireg]
+        elseif d.outflow[ireg]
+            f[i] += q_out * u[i]
         else
             f[i] += PENALTY * (u[i] - d.bvalues[i, ireg])
         end
@@ -238,7 +243,7 @@ end
 @doc raw"""
     TransportProblem(grid, species, medium, potential, bvalues, fixed_potential, scales;
                      temperature, depth, flushing, production, electrode_current,
-                     darcy_flux=0.0)
+                     outflow, darcy_flux=0.0)
 
 Assemble the Nernst–Planck system with the equation `potential` for the electric
 potential. `bvalues` is a ``(N+1) \times`` (number of boundary regions) matrix of boundary
@@ -251,6 +256,11 @@ flushing rate `flushing` (``Q/A``, m s⁻¹) and the production `production` (``
 mol m⁻² s⁻¹, species × region); their concentrations are not fixed. In the regions where
 `electrode_current` is true (compartments under voltage control), the production is
 computed from the current instead (see [`electrode_production!`](@ref)).
+
+In the regions where `outflow` is true, the concentrations are not fixed, and the solutes
+leave the domain with the water only, at the rate ``q_\mathrm{out} c_i``, where
+``q_\mathrm{out} \ge 0`` is the water flux out of the domain; the applied current density in
+`bvalues` is zero.
 
 `darcy_flux` (m s⁻¹) is the Darcy flux (pressure-driven flow) in the ``+x`` direction,
 uniform and constant on the one-dimensional grid; the electroosmotic flux is added to it to
@@ -269,6 +279,7 @@ function TransportProblem(
     flushing::AbstractVector=zeros(size(bvalues, 2)),
     production::AbstractMatrix=zeros(length(species), size(bvalues, 2)),
     electrode_current::AbstractVector{Bool}=falses(size(bvalues, 2)),
+    outflow::AbstractVector{Bool}=falses(size(bvalues, 2)),
     darcy_flux::Real=0.0,
 )
     nspecies = length(species)
@@ -285,6 +296,7 @@ function TransportProblem(
         Matrix{Float64}(bvalues),
         Vector{Bool}(fixed_potential),
         depth .> 0,
+        Vector{Bool}(outflow),
         Vector{Float64}(depth),
         Vector{Float64}(flushing),
         Matrix{Float64}(production),
