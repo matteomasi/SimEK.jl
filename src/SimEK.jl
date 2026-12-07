@@ -43,7 +43,7 @@ export debye_length, conductivity, charge_relaxation_time
 export Species, PorousMedium, grid_refined
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
-export BoundaryCondition, Reservoir, Compartment
+export BoundaryCondition, Reservoir, Compartment, Outflow
 export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
 export water_flow, darcy_flow, electroosmotic_flow
 export debye_ratio
