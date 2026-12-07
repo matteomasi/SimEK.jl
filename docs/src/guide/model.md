@@ -107,12 +107,33 @@ The electrical boundary condition is specified independently, either as a fixed 
 | Voltage-controlled | `potential` | `potential` | any |
 | Current-controlled | `current_density` | `potential` | [`Electroneutrality`](@ref) |
 | Current-controlled | `potential` | `current_density` | [`Electroneutrality`](@ref) |
+| No applied current | `potential` | `current_density = 0` | [`Electroneutrality`](@ref), [`Laplace`](@ref) |
+| No applied current | `potential` | [`Outflow`](@ref) | any |
 
-SimEK supports two operating modes, voltage-controlled and current-controlled, corresponding to the two common ways of operating electrokinetic experimental and field systems.
+SimEK supports two operating modes, voltage-controlled and current-controlled, corresponding to the two common ways of operating electrokinetic experimental and field systems. The current density is defined as positive when current enters the column (anode) and negative when it leaves the column (cathode).
 
-The current density is defined as positive when current enters the column (anode) and negative when it leaves the column (cathode).
+To simulate Coulombic interactions between ions in the absence of an externally applied electric field, no current is imposed, and the current density is zero throughout the column. The electric potential is fixed at one boundary, which serves as the reference potential. 
+The following boundary conditions illustrate this configuration, in which an electrolyte diffuses from the left reservoir into the column without an externally applied current:
+
+```julia
+left = Reservoir(Dict("Mg+2" => 10.0, "Cl-" => 20.0); current_density=0.0)
+right = Reservoir(Dict("Mg+2" => 0.1, "Cl-" => 0.2); potential=0.0)
+```
 
 Electrode compartments require the column cross-sectional `area`, which is used to convert compartment volumes and flushing rates into quantities per unit cross-sectional area. They can be used under either voltage or current control. The H⁺ and OH⁻ ions produced by electrolysis must be included among the transported species. Under voltage control, both ions must be included because the anode is identified from the direction of the computed current.
+
+The free outflow from a column can be represented by an `Outflow` boundary condition. 
+Solute concentrations are not prescribed at this boundary; instead, solutes leave the column 
+exclusively by advection, as in a column experiment where the effluent is collected. 
+Since the outflow boundary does not allow electric current to pass, the electric potential must 
+be prescribed at the opposite end of the column, resulting in zero current density throughout 
+the column. The outflow boundary can be placed at either end of the domain, provided that the 
+Darcy flux is directed toward it:
+
+```julia
+left = Reservoir(Dict("Mg+2" => 10.0, "Cl-" => 20.0); potential=0.0, head=4.0e-3)
+right = Outflow()    # head 0
+```
 
 An example of setting up a 1D model with electrode compartments under current control is shown below:
 
