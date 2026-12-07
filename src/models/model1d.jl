@@ -20,8 +20,10 @@ between two boundaries at ``x = 0`` (`left`) and ``x = L`` (`right`), with ``L``
 - `left`, `right`: boundary conditions, [`Reservoir`](@ref), [`Compartment`](@ref) or
   [`Outflow`](@ref). The potential must be fixed at one boundary at least; a current
   density can be applied at the other one with the [`Electroneutrality`](@ref)
-  formulation. An outflow boundary carries no current, so that the current density is zero
-  along the column. The boundaries also prescribe the piezometric heads (`head`, m).
+  formulation. Without applied current, i.e. with a current density of zero or an outflow
+  boundary, the current density is zero along the column; the
+  [`Laplace`](@ref) formulation then gives a uniform potential. 
+  The boundaries also prescribe the piezometric heads (`head`, m).
 - `potential`: formulation of the potential equation: [`Electroneutrality`](@ref)
   (default), [`Poisson`](@ref) or [`Laplace`](@ref).
 - `porosity`, `tortuosity`, `relative_permittivity`, `electroosmotic_permeability`,
@@ -276,11 +278,15 @@ function _check_electric_conditions(potential::PotentialModel, left::BoundaryCon
         fixed_potential(right) ||
         throw(ArgumentError("The potential must be fixed at one boundary at least"))
     fixed_potential(left) && fixed_potential(right) && return nothing
-    # An outflow boundary carries no current: no current is applied
+    # An outflow boundary carries no current
     (left isa Outflow || right isa Outflow) && return nothing
+    # Without applied current, the Laplace formulation gives a uniform potential
+    applied = fixed_potential(left) ? right : left
+    potential isa Laplace && iszero(applied_current_density(applied)) && return nothing
     potential isa Electroneutrality || throw(
         ArgumentError(
-            "An applied current density requires the Electroneutrality formulation, not $(nameof(typeof(potential)))",
+            "An applied current density requires the Electroneutrality formulation, or the Laplace formulation " *
+            "if it is zero, not $(nameof(typeof(potential)))",
         ),
     )
     return nothing
@@ -291,9 +297,13 @@ function _initial_potential(x, left::BoundaryCondition, right::BoundaryCondition
     fixed_potential(left) &&
         fixed_potential(right) &&
         return left.potential .+ (right.potential - left.potential) .* x ./ L
-    # Without current, the initial potential is uniform
-    left isa Outflow && return fill(right.potential, Base.length(x))
-    right isa Outflow && return fill(left.potential, Base.length(x))
+    # Without applied current (zero current density or outflow boundary), the initial
+    # potential is uniform
+    if !fixed_potential(left) && iszero(applied_current_density(left))
+        return fill(right.potential, Base.length(x))
+    elseif !fixed_potential(right) && iszero(applied_current_density(right))
+        return fill(left.potential, Base.length(x))
+    end
     σ = conductivity(c0, z, Deff; T=temperature)
     σ > 0 || throw(ArgumentError("An applied current density requires a conducting initial solution"))
     # A current density applied at the left boundary flows in the +x direction, and one
