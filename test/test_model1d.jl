@@ -155,9 +155,58 @@ end
         exact = c0 .* (exp(Pe) .- exp.(Pe .* x ./ L)) ./ (exp(Pe) - 1)
         @test concentration(model, s.name, 1.0e6) ≈ exact atol = 1.0e-6 * c0
     end
-    # Without electroosmotic permeability, there is no water flux
+    @test water_flow(model, 1.0e6) ≈ q                 # no Darcy flux
+    @test darcy_flow(model, 1.0e6) == 0
+    # Without electroosmotic permeability and head difference, there is no water flow
     @test electroosmotic_flow(small_model(), 0.0) == 0
+    @test water_flow(small_model(), 0.0) == 0
     @test_throws ArgumentError small_model(; electroosmotic_permeability=Inf)
+end
+
+@testset "Darcy flow" begin
+    # Trace species between two reservoirs with different heads: Darcy flux alone, and Darcy
+    # flux against electroosmosis under a uniform field (Laplace formulation). The water
+    # flux is q = [K_h (h(0) − h(L)) + k_eo U] / L, and the steady states are those of the
+    # testset "Electroosmosis", with negative Péclet numbers for flow in the −x direction.
+    L, n, τ, K_h, c0 = 0.01, 0.4, 0.5, 1.0e-7, 0.01
+    trace = [Species("N", 0, 1.0e-9), Species("T+", 1, 1.0e-9), Species("A-", -1, 2.0e-9)]
+    background = Dict("Na+" => 100.0, "Cl-" => 100.0)
+    x = collect(range(0, L; length=21))
+    column(; head, U=0.0, k_eo=0.0, hydraulic_conductivity=K_h) = Model1D(;
+        length=L,
+        grid=x,
+        species=[SPECIES[1:2]; trace],
+        initial=background,
+        left=Reservoir(merge(background, Dict(s.name => c0 for s in trace)); potential=U, head),
+        right=Reservoir(background; potential=0.0, head=0.0),
+        potential=Laplace(),
+        porosity=n,
+        tortuosity=τ,
+        electroosmotic_permeability=k_eo,
+        hydraulic_conductivity,
+    )
+    for (head, U, k_eo) in ((0.02, 0.0, 0.0), (-0.06, 0.2, 2.0e-8))
+        model = column(; head, U, k_eo)
+        q_D, q_eo = K_h * head / L, k_eo * U / L
+        @test water_flow(model, 0.0) ≈ q_D + q_eo
+        @test darcy_flow(model, 0.0) ≈ q_D
+        @test electroosmotic_flow(model, 0.0) ≈ q_eo atol = 1.0e-20
+        run!(model, [1.0e6]; progress=false)
+        @test water_flow(model, 1.0e6) ≈ q_D + q_eo
+        for s in trace
+            v = (q_D + q_eo) / n + τ * s.D * s.z * FARADAY / (GAS_CONSTANT * 298.15) * U / L
+            Pe = v * L / (τ * s.D)
+            exact = c0 .* (exp(Pe) .- exp.(Pe .* x ./ L)) ./ (exp(Pe) - 1)
+            @test concentration(model, s.name, 1.0e6) ≈ exact atol = 1.0e-6 * c0
+        end
+    end
+    @test occursin("Darcy flow", sprint(show, MIME("text/plain"), column(; head=0.02)))
+    # Equal heads give no Darcy flux; different heads require a hydraulic conductivity
+    @test water_flow(column(; head=0.0), 0.0) == 0
+    @test_throws ArgumentError column(; head=0.02, hydraulic_conductivity=0.0)
+    @test_throws ArgumentError column(; head=0.02, hydraulic_conductivity=-1.0e-7)
+    @test_throws ArgumentError column(; head=NaN)
+    @test_throws ArgumentError Compartment(background; volume=1.0e-4, potential=0.0, head=Inf)
 end
 
 @testset "Progress report" begin
@@ -212,8 +261,8 @@ end
 
 @testset "Residual of the transport equations" begin
     # The residual evaluated by SimEK (without derivatives) agrees with the assembly of
-    # VoronoiFVM, for the three formulations, with electroosmosis and for electrode
-    # compartments
+    # VoronoiFVM, for the three formulations, with electroosmosis, with Darcy flow and for
+    # electrode compartments
     c = Dict("Na+" => 10.0, "Cl-" => 10.0, "OH-" => 1.0e-3)
     species = [SPECIES; Species("H+", 1, 9.31e-9)]
     c["H+"] = 1.0e-3
@@ -242,6 +291,28 @@ end
             potential=Electroneutrality(),
             area=1.0e-3,
             electroosmotic_permeability=1.0e-8,
+        ),
+        Model1D(;                                  # Darcy flow from the right reservoir
+            length=0.01,
+            grid=collect(range(0, 0.01; length=21)),
+            species=SPECIES,
+            initial=Dict("Na+" => 10.0, "Cl-" => 10.0),
+            left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); potential=1.0),
+            right=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.0); potential=0.0, head=0.05),
+            hydraulic_conductivity=1.0e-6,
+            electroosmotic_permeability=1.0e-8,
+        ),
+        Model1D(;                                  # compartments with Darcy flow
+            length=0.01,
+            grid=collect(range(0, 0.01; length=21)),
+            species,
+            initial=c,
+            left=Compartment(c; volume=1.0e-4, potential=1.0, head=0.05),
+            right=Compartment(c; volume=1.0e-4, potential=0.0),
+            potential=Electroneutrality(),
+            area=1.0e-3,
+            hydraulic_conductivity=1.0e-6,
+            electroosmotic_permeability=-1.0e-8,
         ),
     ]
     for model in models
