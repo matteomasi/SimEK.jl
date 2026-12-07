@@ -110,7 +110,7 @@ The electrical boundary condition is specified independently, either as a fixed 
 | No applied current | `potential` | `current_density = 0` | [`Electroneutrality`](@ref), [`Laplace`](@ref) |
 | No applied current | `potential` | [`Outflow`](@ref) | any |
 
-SimEK supports two operating modes, voltage-controlled and current-controlled, corresponding to the two common ways of operating electrokinetic experimental and field systems. The current density is defined as positive when current enters the column (anode) and negative when it leaves the column (cathode).
+SimEK supports three operating modes. The voltage-controlled and current-controlled modes correspond to the two common ways of operating electrokinetic experimental and field systems; the third mode describes systems without applied current. The current density is defined as positive when current enters the column (anode) and negative when it leaves the column (cathode).
 
 To simulate Coulombic interactions between ions in the absence of an externally applied electric field, no current is imposed, and the current density is zero throughout the column. The electric potential is fixed at one boundary, which serves as the reference potential. 
 The following boundary conditions illustrate this configuration, in which an electrolyte diffuses from the left reservoir into the column without an externally applied current:
