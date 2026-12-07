@@ -209,6 +209,56 @@ end
     @test_throws ArgumentError Compartment(background; volume=1.0e-4, potential=0.0, head=Inf)
 end
 
+@testset "Outflow boundary" begin
+    # NaCl and a neutral tracer flow from a reservoir into the column and leave it through an
+    # outflow boundary. At steady state, the concentrations are uniform and equal to those of
+    # the reservoir, without a boundary layer at the outlet (Péclet number 50), and no current
+    # flows.
+    L, x = 0.01, collect(range(0, 0.01; length=21))
+    species = [SPECIES[1:2]; Species("N", 0, 1.0e-9)]
+    inflow = Dict("Na+" => 20.0, "Cl-" => 20.0, "N" => 1.0)
+    column(; left=Reservoir(inflow; potential=0.0, head=0.01), right=Outflow(), potential=Electroneutrality()) =
+        Model1D(;
+            length=L,
+            grid=x,
+            species,
+            initial=Dict("Na+" => 10.0, "Cl-" => 10.0),
+            left,
+            right,
+            potential,
+            porosity=0.4,
+            tortuosity=0.5,
+            hydraulic_conductivity=1.0e-6,
+            electroosmotic_permeability=1.0e-9,
+        )
+    model = column()
+    @test occursin("outflow", sprint(show, MIME("text/plain"), model))
+    run!(model, [1.0e3, 1.0e6]; progress=false)
+    for s in species
+        @test concentration(model, s.name, 1.0e6) ≈ fill(inflow[s.name], length(x)) rtol = 1.0e-6
+    end
+    # Zero current during the transient, and a diffusion potential that vanishes at steady state
+    @test maximum(abs, current_density(model, 1.0e3)) < 1.0e-6 * FARADAY * darcy_flow(model, 1.0e3) * 20
+    @test maximum(abs, electric_potential(model, 1.0e3)) > 1.0e-4
+    @test maximum(abs, electric_potential(model, 1.0e6)) < 1.0e-8
+    # Without electrostatic interactions (Laplace formulation), the potential is uniform
+    fick = column(; potential=Laplace())
+    run!(fick, [1.0e3]; progress=false)
+    @test all(iszero, electric_potential(fick, 1.0e3))
+
+    # The outflow boundary may be on the left, with the flow in the −x direction
+    mirrored = column(; left=Outflow(), right=Reservoir(inflow; potential=0.0, head=0.01))
+    run!(mirrored, [1.0e3]; progress=false)
+    @test concentration(mirrored, "N", 1.0e3) ≈ reverse(concentration(model, "N", 1.0e3)) rtol = 1.0e-3
+
+    # Input checks: Darcy flux into the column through the outflow boundary, no fixed potential
+    @test_throws ArgumentError column(; left=Reservoir(inflow; potential=0.0, head=-0.01))
+    @test_throws ArgumentError column(; left=Reservoir(inflow; current_density=0.0, head=0.01))
+    @test_throws ArgumentError Outflow(; head=NaN)
+    # With geochemical reactions, the outflow node has the definitions of the column
+    @test SimEK.node_conditions((solution=1,), 4, (solution=2,), nothing).solution == [2, 1, 1, 1]
+end
+
 @testset "Progress report" begin
     io = IOBuffer()
     p = SimEK.Progress(0.0, 1000.0; io, interval=2.0)
@@ -299,6 +349,16 @@ end
             initial=Dict("Na+" => 10.0, "Cl-" => 10.0),
             left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); potential=1.0),
             right=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.0); potential=0.0, head=0.05),
+            hydraulic_conductivity=1.0e-6,
+            electroosmotic_permeability=1.0e-8,
+        ),
+        Model1D(;                                  # outflow boundary
+            length=0.01,
+            grid=collect(range(0, 0.01; length=21)),
+            species=SPECIES,
+            initial=Dict("Na+" => 10.0, "Cl-" => 10.0),
+            left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); potential=0.0, head=0.05),
+            right=Outflow(),
             hydraulic_conductivity=1.0e-6,
             electroosmotic_permeability=1.0e-8,
         ),
