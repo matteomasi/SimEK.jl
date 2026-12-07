@@ -155,8 +155,51 @@ function _compartment(concentrations, initial, volume, flow, potential, current_
     return Compartment(concentrations, initial, Float64(volume), Float64(flow), electric..., _head(head))
 end
 
+@doc raw"""
+    Outflow(; head=0.0)
+
+Boundary condition at the end (outlet) of the domain, such as the outlet of a column 
+from which the effluent is collected. Unlike a [`Reservoir`](@ref), the solute
+concentrations are not prescribed but determined by the solution within the domain. 
+Solutes are assumed to leave the domain exclusively by advection:
+
+```math
+\mathbf{J}_i \cdot \boldsymbol{\nu} = q_\mathrm{out} c_i,
+```
+
+where ``\boldsymbol{\nu}`` is the outward unit normal vector and ``q_\mathrm{out} \ge 0``
+(m s⁻¹) is the water flux out of the domain. The diffusive and electromigration fluxes
+across the boundary are therefore zero, which corresponds to the outlet condition of
+Danckwerts. If water enters the domain through the boundary, for example by electroosmosis,
+it is assumed to carry no solutes; in the absence of water flow, the boundary is
+impermeable to the solutes.
+
+The electric current across an outflow boundary is assumed to be zero. In one dimension, 
+the current density is consequently zero along the whole domain, and the potential is prescribed 
+at the other boundary, where it serves as the reference.
+
+The piezometric `head` (m) at the boundary is constant. The Darcy flux is required to be
+directed out of the domain, or to vanish.
+
+# Example
+```julia
+Outflow()             # head 0
+Outflow(; head=0.05)
+```
+"""
+struct Outflow <: BoundaryCondition
+    head::Float64
+end
+
+Outflow(; head::Real=0.0) = Outflow(_head(head))
+
 "Whether the potential is fixed at the boundary (voltage control)."
 fixed_potential(b::BoundaryCondition) = b.potential !== nothing
+fixed_potential(::Outflow) = false
+
+# Current density applied at a boundary without fixed potential (A m⁻²)
+applied_current_density(b::BoundaryCondition) = b.current_density
+applied_current_density(::Outflow) = 0.0
 
 # PHREEQC definitions of the boundary node in a model with geochemical reactions
 function phreeqc_definitions(b::Reservoir)
@@ -169,3 +212,6 @@ function phreeqc_definitions(b::Compartment)
         throw(ArgumentError("With geochemical reactions, compartments are given by PHREEQC definitions (`initial`)"))
     return b.initial
 end
+
+# The node of an outflow boundary has the initial definitions of the medium
+phreeqc_definitions(::Outflow) = nothing
