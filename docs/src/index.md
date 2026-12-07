@@ -83,7 +83,7 @@ The following table summarises the main features of SimEK and their implementati
 |:--------|:-------|
 | `Model1D`: Nernst–Planck transport with reservoirs at both ends | implemented |
 | Potential: electroneutrality (default), Poisson, Laplace equation (uniform conductivity) | implemented |
-| Voltage control and current control | implemented |
+| Voltage control, current control, and no applied current (Coulombic interactions) | implemented |
 | Geochemical reactions (PhreeqcRM), sequential non-iterative coupling | implemented |
 | Electrode compartments under current or voltage control | implemented |
 | Electroosmosis (uniform electroosmotic permeability) | implemented |
