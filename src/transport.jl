@@ -9,7 +9,7 @@
 #
 # Equations, per unit bulk volume:
 #     n ∂cᵢ/∂t + ∇·Jᵢ = 0,    Jᵢ = −Dᵢ* (∇cᵢ + zᵢ cᵢ ∇ψ) + q cᵢ,    Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T)
-# with q the electroosmotic water flux (Darcy flux). In one dimension, the water flux is
+# with q the electroosmotic water flux. In one dimension, the water flux is
 # uniform, and it is the mean of −k_eo ∂φ/∂x over the column (Masi et al., 2017, Eq. 8):
 #     q = k_eo (φ(0) − φ(L)) / L
 # At a boundary with an electrode compartment (well-mixed solution of volume V per

@@ -13,7 +13,7 @@ Properties of a water-saturated porous medium:
   permittivity of the medium in the Poisson equation is
   ``\varepsilon_\mathrm{eff} = n \varepsilon_0 \varepsilon_r``;
 - `electroosmotic_permeability` ``k_{eo}`` (m² V⁻¹ s⁻¹), per unit cross-sectional area of
-  the medium, so that the electroosmotic water flux (Darcy flux) is
+  the medium, so that the electroosmotic water flux is
   ``q = -k_{eo} \nabla\phi``. It is positive when the flow is directed from the anode to the
   cathode, as for solids with a negative zeta potential ``\zeta``. By the
   Helmholtz–Smoluchowski equation with the correction of Casagrande,

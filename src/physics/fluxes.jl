@@ -15,7 +15,7 @@ h_{kl} J_{kl} = D \left[ B(x)\, c_k - B(-x)\, c_l \right],
 
 where `D` is the (effective) diffusion coefficient, `z` the charge number,
 ``\Delta\psi = F (\phi_l - \phi_k) / (R T)`` the dimensionless potential difference along
-the edge and `qh` the product of the water flux ``q`` (Darcy flux from ``k`` to ``l``,
+the edge and `qh` the product of the water flux ``q`` (flux from ``k`` to ``l``,
 m s⁻¹) and ``h_{kl}``. The expression reduces to central differences for small ``|x|`` and to
 upwinding for large ``|x|``; for ``D = 0`` the flux is the upwind advective flux. This
 scaling (flux × ``h``) is the convention of VoronoiFVM.jl flux callbacks.
