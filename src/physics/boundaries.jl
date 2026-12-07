@@ -21,7 +21,9 @@ The electric condition is one of the following:
   unit cross-sectional area of the medium (current control). It is positive at the anode,
   where the current flows into the domain, and negative at the cathode. The potential of
   the boundary is then computed. Current control requires the
-  [`Electroneutrality`](@ref) formulation and a fixed potential at the other boundary.
+  [`Electroneutrality`](@ref) formulation and a fixed potential at the other boundary. A
+  current density of zero describes a system without applied current; it is also allowed
+  with the [`Laplace`](@ref) formulation, which then gives a uniform potential.
 
 The piezometric `head` (m) of the reservoir is constant. A Darcy flux (pressure-driven
 flow) results when the heads at the two boundaries differ; it requires a positive hydraulic
