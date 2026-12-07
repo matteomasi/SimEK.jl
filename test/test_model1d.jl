@@ -123,6 +123,51 @@ end
     @test voltage(model, 1000.0) > 0
 end
 
+@testset "No applied current" begin
+    # MgCl₂ diffuses between two reservoirs without applied current. With electroneutrality,
+    # the zero-current condition gives the diffusion potential of a binary electrolyte,
+    # φ(0) − φ(L) = −β (RT/F) ln(c(0)/c(L)), which depends only on the compositions of the
+    # reservoirs. The discrete solution converges to it with second order in the grid spacing.
+    ions = [Species("Mg+2", 2, 0.705e-9), Species("Cl-", -1, 2.03e-9)]
+    mgcl2(c) = Dict("Mg+2" => c, "Cl-" => 2c)
+    cL, cR, T = 1.0, 0.1, 298.15
+    column(potential; left=Reservoir(mgcl2(cL); current_density=0.0), nodes=41) = Model1D(;
+        length=1.0e-3,
+        grid=collect(range(0, 1.0e-3; length=nodes)),
+        species=ions,
+        initial=mgcl2(cR),
+        left,
+        right=Reservoir(mgcl2(cR); potential=0.0),
+        potential,
+        porosity=0.4,
+        tortuosity=0.5,
+        temperature=T,
+    )
+    z, D, ν = [2, -1], [0.705e-9, 2.03e-9], [1, 2]
+    β = sum(z .* ν .* D) / sum(z .^ 2 .* ν .* D)
+    exact = -β * GAS_CONSTANT * T / FARADAY * log(cL / cR)
+    model = column(Electroneutrality())
+    run!(model, [1.0e5]; progress=false)
+    @test voltage(model, 1.0e5) ≈ exact rtol = 2.0e-3
+    coarse = column(Electroneutrality(); nodes=21)
+    run!(coarse, [1.0e5]; progress=false)
+    @test 3.5 < (voltage(coarse, 1.0e5) - exact) / (voltage(model, 1.0e5) - exact) < 4.5
+    # Zero current along the column, relative to the current carried by Cl⁻ alone
+    J = 0.4 * 0.5 * D[2] * 2 * (cL - cR) / 1.0e-3
+    @test maximum(abs, current_density(model, 1.0e5)) < 1.0e-6 * FARADAY * J
+
+    # Laplace formulation: uniform potential, the ions diffuse independently, and the pore
+    # water does not remain electroneutral during the transient
+    fick = column(Laplace())
+    run!(fick, [100.0]; progress=false)
+    @test maximum(abs, electric_potential(fick, 100.0)) < 1.0e-12
+    charge = 2 .* concentration(fick, "Mg+2", 100.0) .- concentration(fick, "Cl-", 100.0)
+    @test maximum(abs, charge) > 1.0e-2 * cL
+    # A non-zero current density with Laplace, or zero current with Poisson, are rejected
+    @test_throws ArgumentError column(Laplace(); left=Reservoir(mgcl2(cL); current_density=1.0))
+    @test_throws ArgumentError column(Poisson())
+end
+
 @testset "Electroosmosis" begin
     # Trace species between two reservoirs (c₀ at x = 0, none at x = L) under a uniform field
     # (Laplace formulation) and the electroosmotic water flux q = k_eo U / L. Each species
