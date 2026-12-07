@@ -67,16 +67,19 @@ the electroosmotic flux ``\mathbf{q}_{eo}``
 ([Sprocati et al., 2019](@ref model-references)):
 
 ```math
-\mathbf{q} = \mathbf{q}_h + \mathbf{q}_{eo},
-\qquad \mathbf{q}_h = -K_h \nabla h,
-\qquad \mathbf{q}_{eo} = -k_{eo} \nabla \phi
+\mathbf{q} = \mathbf{q}_h + \mathbf{q}_{eo}
 ```
 
-where the hydraulic flux is given by Darcy's law, ``K_h`` (m s⁻¹) is the hydraulic
-conductivity, ``h`` (m) the piezometric head and ``k_{eo}`` (m² V⁻¹ s⁻¹) the electroosmotic
-permeability (see [Electroosmosis](@ref electroosmosis)). Hydraulic flow driven by imposed
-head differences is not implemented yet; in the present models, ``\mathbf{q}`` results from
-electroosmosis alone.
+The hydraulic flux is described by Darcy's law:
+
+```math
+\mathbf{q}_h = -K_h \nabla h
+```
+
+where ``K_h`` (m s⁻¹) is the hydraulic conductivity and ``h`` (m) the piezometric head.
+Hydraulic flow driven by imposed head differences is not implemented yet; in the present
+models, ``\mathbf{q}`` results from electroosmosis alone. The electroosmotic flux is
+described in the [Electroosmosis](@ref electroosmosis) section.
 
 !!! note "Tortuosity factor"
     The tortuosity factor defined here multiplies the diffusion coefficient. In some formulations, the effective diffusion
