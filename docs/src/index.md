@@ -88,6 +88,7 @@ The following table summarises the main features of SimEK and their implementati
 | Electrode compartments under current or voltage control | implemented |
 | Electroosmosis (uniform electroosmotic permeability) | implemented |
 | Darcy flow driven by the heads of the boundaries (uniform hydraulic conductivity) | implemented |
+| Outflow boundary (advective outflow, no current) | implemented |
 | `Model2D`, `Model3D` | not implemented |
 
 The package is at a pre-alpha stage; its interface may change.
