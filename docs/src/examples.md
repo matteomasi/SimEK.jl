@@ -18,6 +18,8 @@ solutions or with PHREEQC.
   (`1D_trace_electromigration.jl`): transport of a trace cation by electromigration and
   electroosmosis under a uniform electric field. The concentration profiles are compared
   with the analytical solution of [Ogata and Banks (1961)](@ref examples-references).
+- [Coulombic interactions in a flow-through column](examples/benchmarks/1D/1D_coulombic_interactions.md)
+  (`1D_coulombic_interactions.jl`): A MgCl₂ solution is injected into a column by imposing a hydraulic head gradient. The resulting concentration profiles and breakthrough curves are compared with analytical solutions to illustrate the effects of Coulombic interactions on solute transport.
 - [Binary electrolyte, fixed voltage](examples/benchmarks/1D/1D_binary_fixed_potential.md)
   (`1D_binary_fixed_potential.jl`): steady-state transport of NaCl in a porous column under a
   potential difference of 0.5 V. The concentration and potential profiles are compared with
