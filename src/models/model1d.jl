@@ -17,10 +17,11 @@ between two boundaries at ``x = 0`` (`left`) and ``x = L`` (`right`), with ``L``
 - `species`: vector of [`Species`](@ref).
 - `initial`: uniform initial pore-water concentrations (mol m⁻³), as a dictionary that maps
   species names to concentrations.
-- `left`, `right`: boundary conditions, [`Reservoir`](@ref) or [`Compartment`](@ref). The
-  potential must be fixed at one boundary at least; a current density can be applied at
-  the other one with the [`Electroneutrality`](@ref) formulation. The boundaries also
-  prescribe the piezometric heads (`head`, m).
+- `left`, `right`: boundary conditions, [`Reservoir`](@ref), [`Compartment`](@ref) or
+  [`Outflow`](@ref). The potential must be fixed at one boundary at least; a current
+  density can be applied at the other one with the [`Electroneutrality`](@ref)
+  formulation. An outflow boundary carries no current, so that the current density is zero
+  along the column. The boundaries also prescribe the piezometric heads (`head`, m).
 - `potential`: formulation of the potential equation: [`Electroneutrality`](@ref)
   (default), [`Poisson`](@ref) or [`Laplace`](@ref).
 - `porosity`, `tortuosity`, `relative_permittivity`, `electroosmotic_permeability`,
@@ -40,9 +41,11 @@ q = \frac{K_h}{L} \left[ h(0) - h(L) \right] + \frac{k_{eo}}{L} \left[ \phi(0) -
 
 where ``h(0)`` and ``h(L)`` are the heads of the boundaries. The first term, the Darcy flux,
 is constant; the second, the electroosmotic flux, is the mean of
-``-k_{eo} \partial\phi/\partial x`` over the column (Masi et al., 2017, Eq. 8). Water flows in from one boundary and out at the other; a
-compartment downstream overflows, and a compartment upstream is refilled with deionised
-water, so that their volumes remain constant. Mechanical dispersion is not included.
+``-k_{eo} \partial\phi/\partial x`` over the column (Masi et al., 2017, Eq. 8). Water flows
+in from one boundary and out at the other; a compartment downstream overflows, and a
+compartment upstream is refilled with deionised water, so that their volumes remain
+constant. At an [`Outflow`](@ref) boundary, the solutes leave the column with the water.
+Mechanical dispersion is not included.
 
 The initial and boundary compositions must be electroneutral. The model is run with
 [`run!`](@ref), and the results are obtained with [`concentration`](@ref),
@@ -57,7 +60,9 @@ Reactions are computed by PhreeqcRM in every node (see [`Chemistry`](@ref)) when
   `(solution=1, kinetics=1)`, as for [`Chemistry`](@ref), with one number for all nodes or
   one per node. The amounts of reactants are per litre of pore water.
 - The reservoirs and compartments are given by PHREEQC definitions, e.g.
-  `Reservoir(; solution=2, potential=0.0)`.
+  `Reservoir(; solution=2, potential=0.0)`. Because no composition is prescribed at an
+  [`Outflow`](@ref) boundary, its node is treated as a node of the column, and its initial
+  composition is given by the definitions in `initial`.
 - `species` is optional: by default, all aqueous species except H2O are transported, with
   the diffusion coefficients of the database. A vector of names or of [`Species`](@ref)
   selects the transported species (and their diffusion coefficients); the other species
@@ -115,8 +120,8 @@ function Model1D(;
             throw(ArgumentError("Boundaries given by PHREEQC definitions require a PHREEQC `database` and `input`"))
         coupling = nothing
         c = repeat(concentration_vector(species, initial), 1, Base.length(x))
-        c[:, 1] = concentration_vector(species, left.concentrations)
-        c[:, end] = concentration_vector(species, right.concentrations)
+        left isa Outflow || (c[:, 1] = concentration_vector(species, left.concentrations))
+        right isa Outflow || (c[:, end] = concentration_vector(species, right.concentrations))
     else
         coupling, species, c = _chemistry(x, species, initial, left, right, database, input, threads)
         left, right = (_resolved(b, species, c[:, k]) for (b, k) in ((left, 1), (right, Base.length(x))))
@@ -142,7 +147,7 @@ function Model1D(;
     floor_c = 1.0e-9 * max(maximum(cmax), 1.0)
     scales = vcat(max.(cmax, floor_c), GAS_CONSTANT * temperature / FARADAY)
 
-    electric(b) = fixed_potential(b) ? b.potential : b.current_density
+    electric(b) = fixed_potential(b) ? b.potential : applied_current_density(b)
     bvalues = hcat(vcat(c[:, 1], electric(left)), vcat(c[:, end], electric(right)))
     depth, flushing, production, electrode_current = _compartments(species, left, right, area)
     problem = TransportProblem(
@@ -158,6 +163,7 @@ function Model1D(;
         flushing,
         production,
         electrode_current,
+        outflow=[left isa Outflow, right isa Outflow],
         darcy_flux=q_darcy,
     )
 
@@ -204,6 +210,7 @@ end
 
 _phreeqc_boundary(b::Reservoir) = b.solution !== nothing
 _phreeqc_boundary(b::Compartment) = b.initial !== nothing
+_phreeqc_boundary(::Outflow) = false
 
 # Boundary condition with the initial concentrations computed by PhreeqcRM
 function _resolved(b::Reservoir, species, c)
@@ -216,6 +223,8 @@ function _resolved(b::Compartment, species, c)
     return Compartment(concentrations, b.initial, b.volume, b.flow, b.potential, b.current_density, b.head)
 end
 
+_resolved(b::Outflow, species, c) = b
+
 # Darcy flux (m s⁻¹) in the +x direction, from the heads of the boundaries
 function _darcy_flux(medium::PorousMedium, left::BoundaryCondition, right::BoundaryCondition, L)
     Δh = left.head - right.head
@@ -223,7 +232,10 @@ function _darcy_flux(medium::PorousMedium, left::BoundaryCondition, right::Bound
     Δh == 0 ||
         K_h > 0 ||
         throw(ArgumentError("Different heads at the boundaries require a positive `hydraulic_conductivity`"))
-    return K_h * Δh / L
+    q_D = K_h * Δh / L
+    (left isa Outflow && q_D > 0 || right isa Outflow && q_D < 0) &&
+        throw(ArgumentError("The Darcy flux is directed into the column through the outflow boundary"))
+    return q_D
 end
 
 # Compartment volume and flushing rate per cross-sectional area, and production by water
@@ -251,7 +263,7 @@ function _compartments(species, left, right, area)
             index("H+"), index("OH-")
             electrode_current[k] = true
         else
-            i = boundaries[applied].current_density
+            i = applied_current_density(boundaries[applied])
             anode = i >= 0 ? applied : 3 - applied
             production[index(k == anode ? "H+" : "OH-"), k] = abs(i) / FARADAY
         end
@@ -264,6 +276,8 @@ function _check_electric_conditions(potential::PotentialModel, left::BoundaryCon
         fixed_potential(right) ||
         throw(ArgumentError("The potential must be fixed at one boundary at least"))
     fixed_potential(left) && fixed_potential(right) && return nothing
+    # An outflow boundary carries no current: no current is applied
+    (left isa Outflow || right isa Outflow) && return nothing
     potential isa Electroneutrality || throw(
         ArgumentError(
             "An applied current density requires the Electroneutrality formulation, not $(nameof(typeof(potential)))",
@@ -277,6 +291,9 @@ function _initial_potential(x, left::BoundaryCondition, right::BoundaryCondition
     fixed_potential(left) &&
         fixed_potential(right) &&
         return left.potential .+ (right.potential - left.potential) .* x ./ L
+    # Without current, the initial potential is uniform
+    left isa Outflow && return fill(right.potential, Base.length(x))
+    right isa Outflow && return fill(left.potential, Base.length(x))
     σ = conductivity(c0, z, Deff; T=temperature)
     σ > 0 || throw(ArgumentError("An applied current density requires a conducting initial solution"))
     # A current density applied at the left boundary flows in the +x direction, and one
@@ -333,6 +350,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
         " K",
     )
     function electric(b)
+        b isa Outflow && return "outflow (no current)"
         condition = fixed_potential(b) ? "φ = $(b.potential) V" : "i = $(b.current_density) A/m²"
         return b isa Compartment ? "compartment of $(b.volume) m³, $condition" : condition
     end
