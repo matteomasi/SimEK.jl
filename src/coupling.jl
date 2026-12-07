@@ -43,10 +43,12 @@ function transported_species(chemistry::Chemistry, species)
     return collect(Species, selected), columns
 end
 
-# Definition numbers of the initial conditions at every node: `initial` in the interior, and
-# the definitions of the boundaries (reservoir or compartment) at the boundary nodes
-function node_conditions(initial::NamedTuple, nnodes::Integer, left::NamedTuple, right::NamedTuple)
-    for conditions in (initial, left, right), key in keys(conditions)
+# PHREEQC definition numbers at every node, taken from `initial`, except at a boundary node
+# with its own definitions (reservoir or compartment). An outflow boundary is given as `nothing`.
+function node_conditions(
+    initial::NamedTuple, nnodes::Integer, left::Union{NamedTuple,Nothing}, right::Union{NamedTuple,Nothing}
+)
+    for conditions in (initial, left, right), key in keys(something(conditions, (;)))
         key in INITIAL_KEYS ||
             throw(ArgumentError("Unknown initial condition `$key`; the keys are $(join(INITIAL_KEYS, ", "))"))
     end
@@ -56,7 +58,8 @@ function node_conditions(initial::NamedTuple, nnodes::Integer, left::NamedTuple,
             length(value) == nnodes ||
             throw(ArgumentError("`$key` must be a number or a vector of $nnodes numbers (one per node)"))
         v = collect(Int, value isa Integer ? fill(value, nnodes) : value)
-        v[1], v[end] = get(left, key, -1), get(right, key, -1)
+        left === nothing || (v[1] = get(left, key, -1))
+        right === nothing || (v[end] = get(right, key, -1))
         return v
     end
     return NamedTuple{INITIAL_KEYS}(conditions)
