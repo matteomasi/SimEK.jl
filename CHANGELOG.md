@@ -16,6 +16,10 @@ version 1.0.0, a minor version may contain breaking changes.
   `PorousMedium`). The water flux is the sum of the Darcy flux and of the
   electroosmotic flux.
 - Results `water_flow` and `darcy_flow`.
+- Outflow boundary condition (`Outflow`): the concentrations are computed, and the solutes leave
+  the domain by advection alone; the electric current across the boundary is zero.
+- Benchmark `examples/benchmarks/1D/1D_coulombic_interactions.jl`: Coulombic interactions
+  in a flow-through column (MgCl₂, zero current), compared with analytical solutions.
 
 ### Changed
 
