@@ -42,7 +42,9 @@ better-conditioned system of equations. The solution does not depend on the perm
 The initial and boundary compositions must be electroneutral; electroneutrality is then
 maintained, because the sum of the transport equations weighted by ``z_i`` gives
 ``n \, \partial (\sum_i z_i c_i) / \partial t = -\nabla \cdot \mathbf{i} / F = 0``.
-This formulation also allows a fixed current density to be applied at one boundary.
+This formulation also allows a fixed current density to be applied at one boundary. With a
+current density of zero, the electric field is the diffusion potential that results from
+the Coulombic interactions between ions of different mobilities.
 """
 struct Electroneutrality <: PotentialModel end
 
@@ -60,7 +62,10 @@ for uniform ``\sigma`` to the Laplace equation
 which is solved with the potentials of the boundaries. The potential is not coupled to the
 concentrations. In one dimension, the electric field is uniform,
 ``E = (\phi_\mathrm{left} - \phi_\mathrm{right}) / L``, and constant in time (constant
-field approximation).
+field approximation). If no current is applied, i.e. if the current density applied at one
+boundary is zero or one boundary is an [`Outflow`](@ref), the potential is uniform: the ions
+do not migrate, and each species is transported independently, without Coulombic
+interactions.
 
 Because the potential is decoupled from the concentrations, the transport equations are
 linear and the solution converges robustly. The approximation does not conserve charge:
