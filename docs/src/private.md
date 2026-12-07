@@ -15,7 +15,7 @@ SimEK.solve_potential
 SimEK.solve_potential!
 SimEK.ode_function
 SimEK.residual!
-SimEK.update_darcy!
+SimEK.update_water_flux!
 SimEK.electrode_production!
 SimEK.SOLVERS
 SimEK.PROGRESS_INTERVAL

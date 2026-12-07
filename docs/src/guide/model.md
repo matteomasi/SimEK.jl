@@ -41,24 +41,54 @@ obtained from the PHREEQC database and input, respectively (see [Geochemical rea
 
 ## Porous medium
 
-The porous medium is characterised by `porosity`, `tortuosity`, `relative_permittivity` and 
-`electroosmotic_permeability` (see [`PorousMedium`](@ref)). The effective diffusion coefficient of each species 
+The porous medium is characterised by `porosity`, `tortuosity`, `relative_permittivity`,
+`electroosmotic_permeability` and `hydraulic_conductivity` (see [`PorousMedium`](@ref)). The effective diffusion coefficient of each species 
 is given by ``D_i^* = n \tau D_i``. The `temperature` (K) determines the ``F/(R T)`` factor 
 in the electromigration term.
 
-When `electroosmotic_permeability` ``k_{eo}`` (m² V⁻¹ s⁻¹) is non-zero, electroosmotic flow is described 
-by the uniform pore-water flux ``q = k_{eo} [\phi(0) - \phi(L)] / L``, which is directed from the anode to the 
-cathode for ``k_{eo} > 0`` (see [Electroosmosis](@ref electroosmosis)). The resulting flux can be retrieved
-using [`electroosmotic_flow`](@ref).
+### Water flow
 
-The following example defines a porous medium with electroosmotic flow. Properties that are
-not specified take their default values.
+The water flux ``q`` (m s⁻¹) is the sum of the Darcy flux
+(pressure-driven flow) and of the electroosmotic flux (see
+[Multicomponent transport](@ref transport)). In one dimension, ``q`` is uniform along the
+column:
+
+```math
+q = \frac{K_h}{L} \left[ h(0) - h(L) \right] + \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right],
+```
+
+where ``K_h`` (m s⁻¹) is the `hydraulic_conductivity`, ``h(0)`` and ``h(L)`` (m) are the
+piezometric heads of the boundaries, given by the keyword `head` of [`Reservoir`](@ref) and
+[`Compartment`](@ref) (0 by default), and ``k_{eo}`` (m² V⁻¹ s⁻¹) is the
+`electroosmotic_permeability`. The Darcy flux is constant; the electroosmotic flux is
+directed from the anode to the cathode for ``k_{eo} > 0`` and follows the voltage (see
+[Electroosmosis](@ref electroosmosis)). The fluxes are retrieved with
+[`water_flow`](@ref), [`darcy_flow`](@ref) and [`electroosmotic_flow`](@ref).
+
+A prescribed Darcy flux ``q_D`` is obtained with any head difference
+``h(0) - h(L) = q_D L / K_h``. In the following boundary conditions, the head difference
+of 0.1 m over a column of length 0.1 m gives, with ``K_h = 10^{-6}`` m s⁻¹, a Darcy flux
+of ``10^{-6}`` m s⁻¹ in the ``+x`` direction:
+
+```julia
+left = Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); potential=1.0, head=0.1)
+right = Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); potential=0.0)   # head = 0
+```
+
+Mechanical dispersion is not included: the species are spread by molecular diffusion
+alone. At a downstream reservoir, the concentrations are fixed; where they differ from
+those of the outflowing pore water, a boundary layer of thickness of the order of
+``D_i^* / q`` forms next to the reservoir.
+
+The following example defines a porous medium with electroosmotic and Darcy flow.
+Properties that are not specified take their default values.
 
 ```julia
 soil = PorousMedium(;
     porosity=0.4,
     tortuosity=0.5,
     electroosmotic_permeability=5.0e-9, # m² V⁻¹ s⁻¹
+    hydraulic_conductivity=1.0e-8,      # m s⁻¹
 )
 ```
 

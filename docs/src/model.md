@@ -11,7 +11,8 @@ the different diffusive velocities of the ions (Coulombic interactions).
 
 In EKR, a low-intensity electric field is applied by means of electrodes
 installed in the subsurface, in order to mobilise and remove contaminants or to enhance the
-delivery of amendments ([Acar and Alshawabkeh, 1993](@ref model-references); [Reddy and Cameselle, 2009](@ref model-references); [Sprocati et al., 2021](@ref model-references)). 
+delivery of amendments ([Acar and Alshawabkeh, 1993](@ref model-references); 
+[Reddy and Cameselle, 2009](@ref model-references); [Sprocati et al., 2021](@ref model-references)). 
 Under an applied electric field, solute transport in the pore water occurs mainly by
 diffusion, electromigration and electroosmosis. Water electrolysis at the electrodes
 generates an acidic front at the anode and an alkaline front at the cathode, which can
@@ -27,7 +28,8 @@ electric potential gradients is described by the **Nernst–Planck equation**,
 which accounts for diffusion, electromigration and advection; the advective term includes both 
 electroosmotic flow and pressure-driven flow. Pressure-driven flow is determined by 
 solving the continuity equation in conjunction with **Darcy's law**.
-**Geochemical reactions** are computed by **PhreeqcRM** ([Parkhurst and Wissmeier, 2015](@ref model-references)) and coupled with transport using the **operator-splitting** approach.
+**Geochemical reactions** are computed by **PhreeqcRM** ([Parkhurst and Wissmeier, 2015](@ref model-references)) 
+and coupled with transport using the **operator-splitting** approach.
 
 The Nernst–Planck equations also describe multicomponent ionic diffusion in the absence of an
 external electric field. In this case, there is no net electric current, and Coulombic
@@ -62,24 +64,25 @@ where ``D_i^* = n \tau D_i`` (m² s⁻¹) is the effective diffusion coefficient
 porosity, ``\tau`` (–) the tortuosity factor (``0 < \tau \le 1``) and ``D_i`` (m² s⁻¹) the
 diffusion coefficient in free water.
 
-The water flux ``\mathbf{q}`` (m s⁻¹) is the sum of the hydraulic flux ``\mathbf{q}_h`` and
-the electroosmotic flux ``\mathbf{q}_{eo}``
+The water flux ``\mathbf{q}`` (m s⁻¹) is the sum of the Darcy flux
+``\mathbf{q}_D``, driven by the pressure gradient, and of the electroosmotic flux ``\mathbf{q}_{eo}``
 ([Sprocati et al., 2019](@ref model-references)):
 
 ```math
-\mathbf{q} = \mathbf{q}_h + \mathbf{q}_{eo}
+\mathbf{q} = \mathbf{q}_D + \mathbf{q}_{eo}
 ```
 
-The hydraulic flux is described by Darcy's law:
+The Darcy flux is described by Darcy's law:
 
 ```math
-\mathbf{q}_h = -K_h \nabla h
+\mathbf{q}_D = -K_h \nabla h
 ```
 
 where ``K_h`` (m s⁻¹) is the hydraulic conductivity and ``h`` (m) the piezometric head.
-Hydraulic flow driven by imposed head differences is not implemented yet; in the present
-models, ``\mathbf{q}`` results from electroosmosis alone. The electroosmotic flux is
-described in the [Electroosmosis](@ref electroosmosis) section.
+The electroosmotic flux is described in the [Electroosmosis](@ref electroosmosis) section,
+and the water flux in one dimension in the section
+[Water flux in one dimension](@ref water-flux-1d). Mechanical dispersion is not
+included in the present models.
 
 !!! note "Tortuosity factor"
     The tortuosity factor defined here multiplies the diffusion coefficient. In some formulations, the effective diffusion
@@ -114,18 +117,29 @@ where ``\zeta`` is the zeta potential of the solid and ``\mu`` the viscosity of 
 ([Masi et al., 2017](@ref model-references)). For the negative zeta potential of most soils,
 ``k_{eo} > 0`` and water flows from the anode to the cathode.
 
-In one dimension, the conservation of the water volume requires a uniform flux. Where the
-field varies along the column, a pressure gradient develops; with equal hydraulic heads at
-both ends, the flux is the mean of ``-k_{eo} \partial\phi/\partial x`` over the column
-([Masi et al., 2017](@ref model-references)):
+### [Water flux in one dimension](@id water-flux-1d)
+
+In one dimension, the conservation of the water volume in a saturated porous medium
+requires a uniform water flux, ``\partial q / \partial x = 0``. Where the electric field
+varies along the column, a pressure gradient develops, and the Darcy and electroosmotic
+fluxes are not uniform separately. The integration of
+``q = -K_h \partial h/\partial x - k_{eo} \partial\phi/\partial x`` over the column, for
+uniform ``K_h`` and ``k_{eo}``, gives
 
 ```math
-q = \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right].
+q = \frac{K_h}{L} \left[ h(0) - h(L) \right] + \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right],
 ```
 
-The flux is computed from the boundary potentials at the start of each time step and held
-fixed over the step; under voltage control it is constant. In an electroneutral solution,
-the water flux carries no net charge and does not contribute to the current.
+where ``h(0)`` and ``h(L)`` are the heads prescribed at the boundaries. The first term is
+the Darcy flux due to the imposed head difference, which is constant. The second term is
+the electroosmotic flux, the mean of ``-k_{eo} \partial\phi/\partial x`` over the column;
+for equal heads at both ends, the expression reduces to the one reported by 
+[Masi et al. (2017)](@ref model-references).
+
+The electroosmotic flux is computed from the boundary potentials at the start of each time
+step and held fixed over the step; under voltage control it is constant. In an
+electroneutral solution, the water flux carries no net charge and does not contribute
+to the current.
 
 ## [Electric potential](@id electric-potential)
 
@@ -229,8 +243,8 @@ V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \mp A J_i - (Q + A q_\mathrm{in}) c_i + 
 ```
 
 where ``J_i`` is the flux at the boundary in the ``+x`` direction (upper sign at the left
-boundary, lower sign at the right boundary) and ``q_\mathrm{in} \ge 0`` the electroosmotic
-water flux into the compartment, which overflows. The compartment from which water flows
+boundary, lower sign at the right boundary) and ``q_\mathrm{in} \ge 0`` the water
+flux into the compartment, which overflows. The compartment from which water flows
 into the column is refilled with deionised water. Electrolysis produces H⁺ at the anode and OH⁻
 at the cathode,
 
