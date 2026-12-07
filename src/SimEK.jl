@@ -43,9 +43,9 @@ export debye_length, conductivity, charge_relaxation_time
 export Species, PorousMedium, grid_refined
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
-export BoundaryCondition, Reservoir, Compartment
+export BoundaryCondition, Reservoir, Compartment, Outflow
 export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
-export electroosmotic_flow
+export water_flow, darcy_flow, electroosmotic_flow
 export debye_ratio
 export set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 export Chemistry, aqueous_species, species_concentrations, set_species_concentrations!, component_concentrations

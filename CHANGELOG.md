@@ -8,6 +8,26 @@ version 1.0.0, a minor version may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Darcy flux (pressure-driven flow) in `Model1D`, driven by the piezometric heads of the
+  boundaries (keyword `head` of `Reservoir` and `Compartment`) and the hydraulic
+  conductivity of the medium (keyword `hydraulic_conductivity` of `Model1D` and
+  `PorousMedium`). The water flux is the sum of the Darcy flux and of the
+  electroosmotic flux.
+- Results `water_flow` and `darcy_flow`.
+- Outflow boundary condition (`Outflow`): the concentrations are computed, and the solutes leave
+  the domain by advection alone; the electric current across the boundary is zero.
+- Operation without applied current (current density of zero, or outflow boundary) to simulate 
+  Coulombic interactions in the absence of an externally applied electric field.
+- Benchmark `examples/benchmarks/1D/1D_coulombic_interactions.jl`: Coulombic interactions
+  in a flow-through column (MgCl₂, zero current), compared with analytical solutions.
+
+### Changed
+
+- `electroosmotic_flow` returns the electroosmotic part of the water flux; the total is
+  returned by `water_flow`. Without a head difference, the two are equal.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

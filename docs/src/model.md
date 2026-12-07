@@ -11,7 +11,8 @@ the different diffusive velocities of the ions (Coulombic interactions).
 
 In EKR, a low-intensity electric field is applied by means of electrodes
 installed in the subsurface, in order to mobilise and remove contaminants or to enhance the
-delivery of amendments ([Acar and Alshawabkeh, 1993](@ref model-references); [Reddy and Cameselle, 2009](@ref model-references); [Sprocati et al., 2021](@ref model-references)). 
+delivery of amendments ([Acar and Alshawabkeh, 1993](@ref model-references); 
+[Reddy and Cameselle, 2009](@ref model-references); [Sprocati et al., 2021](@ref model-references)). 
 Under an applied electric field, solute transport in the pore water occurs mainly by
 diffusion, electromigration and electroosmosis. Water electrolysis at the electrodes
 generates an acidic front at the anode and an alkaline front at the cathode, which can
@@ -27,7 +28,8 @@ electric potential gradients is described by the **Nernst–Planck equation**,
 which accounts for diffusion, electromigration and advection; the advective term includes both 
 electroosmotic flow and pressure-driven flow. Pressure-driven flow is determined by 
 solving the continuity equation in conjunction with **Darcy's law**.
-**Geochemical reactions** are computed by **PhreeqcRM** ([Parkhurst and Wissmeier, 2015](@ref model-references)) and coupled with transport using the **operator-splitting** approach.
+**Geochemical reactions** are computed by **PhreeqcRM** ([Parkhurst and Wissmeier, 2015](@ref model-references)) 
+and coupled with transport using the **operator-splitting** approach.
 
 The Nernst–Planck equations also describe multicomponent ionic diffusion in the absence of an
 external electric field. In this case, there is no net electric current, and Coulombic
@@ -62,24 +64,25 @@ where ``D_i^* = n \tau D_i`` (m² s⁻¹) is the effective diffusion coefficient
 porosity, ``\tau`` (–) the tortuosity factor (``0 < \tau \le 1``) and ``D_i`` (m² s⁻¹) the
 diffusion coefficient in free water.
 
-The water flux ``\mathbf{q}`` (m s⁻¹) is the sum of the hydraulic flux ``\mathbf{q}_h`` and
-the electroosmotic flux ``\mathbf{q}_{eo}``
+The water flux ``\mathbf{q}`` (m s⁻¹) is the sum of the Darcy flux
+``\mathbf{q}_D``, driven by the pressure gradient, and of the electroosmotic flux ``\mathbf{q}_{eo}``
 ([Sprocati et al., 2019](@ref model-references)):
 
 ```math
-\mathbf{q} = \mathbf{q}_h + \mathbf{q}_{eo}
+\mathbf{q} = \mathbf{q}_D + \mathbf{q}_{eo}
 ```
 
-The hydraulic flux is described by Darcy's law:
+The Darcy flux is described by Darcy's law:
 
 ```math
-\mathbf{q}_h = -K_h \nabla h
+\mathbf{q}_D = -K_h \nabla h
 ```
 
 where ``K_h`` (m s⁻¹) is the hydraulic conductivity and ``h`` (m) the piezometric head.
-Hydraulic flow driven by imposed head differences is not implemented yet; in the present
-models, ``\mathbf{q}`` results from electroosmosis alone. The electroosmotic flux is
-described in the [Electroosmosis](@ref electroosmosis) section.
+The electroosmotic flux is described in the [Electroosmosis](@ref electroosmosis) section,
+and the water flux in one dimension in the section
+[Water flux in one dimension](@ref water-flux-1d). Mechanical dispersion is not
+included in the present models.
 
 !!! note "Tortuosity factor"
     The tortuosity factor defined here multiplies the diffusion coefficient. In some formulations, the effective diffusion
@@ -114,18 +117,29 @@ where ``\zeta`` is the zeta potential of the solid and ``\mu`` the viscosity of 
 ([Masi et al., 2017](@ref model-references)). For the negative zeta potential of most soils,
 ``k_{eo} > 0`` and water flows from the anode to the cathode.
 
-In one dimension, the conservation of the water volume requires a uniform flux. Where the
-field varies along the column, a pressure gradient develops; with equal hydraulic heads at
-both ends, the flux is the mean of ``-k_{eo} \partial\phi/\partial x`` over the column
-([Masi et al., 2017](@ref model-references)):
+### [Water flux in one dimension](@id water-flux-1d)
+
+In one dimension, the conservation of the water volume in a saturated porous medium
+requires a uniform water flux, ``\partial q / \partial x = 0``. Where the electric field
+varies along the column, a pressure gradient develops, and the Darcy and electroosmotic
+fluxes are not uniform separately. The integration of
+``q = -K_h \partial h/\partial x - k_{eo} \partial\phi/\partial x`` over the column, for
+uniform ``K_h`` and ``k_{eo}``, gives
 
 ```math
-q = \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right].
+q = \frac{K_h}{L} \left[ h(0) - h(L) \right] + \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right],
 ```
 
-The flux is computed from the boundary potentials at the start of each time step and held
-fixed over the step; under voltage control it is constant. In an electroneutral solution,
-the water flux carries no net charge and does not contribute to the current.
+where ``h(0)`` and ``h(L)`` are the heads prescribed at the boundaries. The first term is
+the Darcy flux due to the imposed head difference, which is constant. The second term is
+the electroosmotic flux, the mean of ``-k_{eo} \partial\phi/\partial x`` over the column;
+for equal heads at both ends, the expression reduces to the one reported by 
+[Masi et al. (2017)](@ref model-references).
+
+The electroosmotic flux is computed from the boundary potentials at the start of each time
+step and held fixed over the step; under voltage control it is constant. In an
+electroneutral solution, the water flux carries no net charge and does not contribute
+to the current.
 
 ## [Electric potential](@id electric-potential)
 
@@ -175,7 +189,7 @@ where ``\mathbf{i}`` (A m⁻²) is the current density per unit bulk area of por
 ``\sigma`` (S m⁻¹) the bulk electric conductivity.
 Under this condition, which is generally satisfied at the macroscopic scale, the formulation gives the same potential as the Poisson equation, and it yields a better-conditioned system of equations. In the current-controlled operating mode, the
 applied current density is a boundary condition of the potential equation, and the use of
-this formulation is therefore mandatory (see
+this formulation is therefore mandatory if the current density is not zero (see
 [Boundary conditions](@ref boundary-conditions)).
 
 ### Laplace equation with uniform conductivity ([`Laplace`](@ref))
@@ -192,7 +206,9 @@ equation
 which is solved subject to the potentials prescribed at the boundaries. The potential is
 therefore independent of the concentrations. In one dimension, the electric field,
 ``E = [\phi(0) - \phi(L)] / L``, is uniform and constant in time (constant field
-approximation).
+approximation). Without applied current, the potential is prescribed at one boundary only,
+and the solution is a uniform potential: the species do not migrate, and each one is
+transported independently, without Coulombic interactions.
 
 The decoupling of the electric potential from the species concentrations results in linear
 transport equations and generally improves numerical convergence. However, this formulation
@@ -229,8 +245,8 @@ V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \mp A J_i - (Q + A q_\mathrm{in}) c_i + 
 ```
 
 where ``J_i`` is the flux at the boundary in the ``+x`` direction (upper sign at the left
-boundary, lower sign at the right boundary) and ``q_\mathrm{in} \ge 0`` the electroosmotic
-water flux into the compartment, which overflows. The compartment from which water flows
+boundary, lower sign at the right boundary) and ``q_\mathrm{in} \ge 0`` the water
+flux into the compartment, which overflows. The compartment from which water flows
 into the column is refilled with deionised water. Electrolysis produces H⁺ at the anode and OH⁻
 at the cathode,
 
@@ -250,6 +266,29 @@ In the discrete equations, the compartment is represented by the boundary node, 
 storage ``V/A`` per unit area. The control volume of this node also contains half of the
 adjacent cell of the column, whose pore volume is usually negligible compared with ``V``.
 
+### Outflow boundary condition ([`Outflow`](@ref))
+
+At the end of the domain, e.g., at the outlet of a column from which the effluent is collected, 
+solute concentrations are not prescribed. Instead, solutes are assumed to leave the domain 
+exclusively by advection, with no diffusive or electromigration flux across the boundary.
+
+```math
+\mathbf{J}_i \cdot \boldsymbol{\nu} = q_\mathrm{out} c_i,
+```
+
+where ``\boldsymbol{\nu}`` is the outward unit normal vector and ``q_\mathrm{out} \ge 0``
+the water flux out of the domain. The diffusive and electromigration fluxes across the
+boundary are therefore zero, as in the outlet condition of Danckwerts. A fixed concentration
+at the outlet would instead produce a boundary layer in which the concentration changes from
+that of the pore water to that of the reservoir, over a distance of the order of
+``D_i^* / q``.
+
+The electric current across an outflow boundary is zero. In one dimension, the current density is
+consequently zero along the column, and the potential is prescribed at the other boundary.
+This configuration describes flow-through experiments without an applied electric field, in
+which the potential results from the different mobilities of the ions (diffusion
+potential).
+
 ### Operating mode
 
 The system can be operated under either voltage control or current control. Under voltage
@@ -266,6 +305,13 @@ The applied current density is positive at the anode, where the current enters t
 and negative at the cathode. In one dimension, the current density is consequently uniform
 along the column, and the potential at the boundary where the current is applied is part of
 the solution.
+
+A system without an externally applied current can be represented either as a particular case of 
+current control, with ``i_\mathrm{app} = 0``, or by using an outflow boundary condition. The current
+density is then zero throughout the column, and the electric field arises solely from the diffusion
+potential generated by Coulombic interactions between ions with different mobilities. With the
+[`Laplace`](@ref) formulation (uniform conductivity), the potential is instead uniform, and each
+species is transported independently.
 
 
 ## [Discretisation](@id discretisation)

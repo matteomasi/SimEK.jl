@@ -40,6 +40,7 @@ using SHA
 example_groups = [
     "1D benchmarks" => [
         "benchmarks/1D/1D_trace_electromigration.jl" => "Electromigration and electroosmosis of a trace cation",
+        "benchmarks/1D/1D_coulombic_interactions.jl" => "Coulombic interactions in a flow-through column",
         "benchmarks/1D/1D_binary_fixed_potential.jl" => "Binary electrolyte, fixed voltage",
         "benchmarks/1D/1D_binary_fixed_current.jl" => "Binary electrolyte, fixed current",
         "benchmarks/1D/1D_benchmark_krabbenhoft.jl" => "Krabbenhøft and Krabbenhøft benchmark",

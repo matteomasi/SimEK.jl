@@ -15,6 +15,8 @@ concentration
 electric_potential
 voltage
 current_density
+water_flow
+darcy_flow
 electroosmotic_flow
 amount
 selected_output(::Model1D, ::Real)

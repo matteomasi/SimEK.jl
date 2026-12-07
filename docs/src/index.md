@@ -83,11 +83,12 @@ The following table summarises the main features of SimEK and their implementati
 |:--------|:-------|
 | `Model1D`: Nernst–Planck transport with reservoirs at both ends | implemented |
 | Potential: electroneutrality (default), Poisson, Laplace equation (uniform conductivity) | implemented |
-| Voltage control and current control | implemented |
+| Voltage control, current control, and no applied current (Coulombic interactions) | implemented |
 | Geochemical reactions (PhreeqcRM), sequential non-iterative coupling | implemented |
 | Electrode compartments under current or voltage control | implemented |
 | Electroosmosis (uniform electroosmotic permeability) | implemented |
-| Advection by hydraulic gradients (Darcy flow) | not implemented |
+| Darcy flow driven by the heads of the boundaries (uniform hydraulic conductivity) | implemented |
+| Outflow boundary (advective outflow, no current) | implemented |
 | `Model2D`, `Model3D` | not implemented |
 
 The package is at a pre-alpha stage; its interface may change.
