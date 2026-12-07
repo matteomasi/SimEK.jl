@@ -18,6 +18,8 @@ version 1.0.0, a minor version may contain breaking changes.
 - Results `water_flow` and `darcy_flow`.
 - Outflow boundary condition (`Outflow`): the concentrations are computed, and the solutes leave
   the domain by advection alone; the electric current across the boundary is zero.
+- Operation without applied current (current density of zero, or outflow boundary) to simulate 
+  Coulombic interactions in the absence of an externally applied electric field.
 - Benchmark `examples/benchmarks/1D/1D_coulombic_interactions.jl`: Coulombic interactions
   in a flow-through column (MgCl₂, zero current), compared with analytical solutions.
 
