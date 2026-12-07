@@ -1,23 +1,23 @@
 #=
 # Coulombic interactions in a flow-through column
 
-When an electrolyte is transported through a porous medium without applied current, ions
-with different diffusion coefficients tend to separate. The resulting charge separation
-generates an electric field (diffusion potential), which slows down the faster ions and
-accelerates the slower ones, so that the pore water remains electroneutral. The role of these
-Coulombic interactions in flow-through porous media is discussed by
-[Rolle et al. (2018)](@ref coulombic-references). In this example, the concentrations computed
-with the Nernst–Planck model (NP), which accounts for Coulombic interactions, and with a
-single-species model (SSM), in which each ion is transported independently, are compared with
-analytical solutions, together with the diffusion potential.
+When an electrolyte is transported through a porous medium in the absence of an applied current, 
+ions with different diffusion coefficients tend to migrate at different rates, 
+giving rise to charge separation. The resulting diffusion potential generates an electric field 
+that retards faster ions and accelerates slower ones, thereby maintaining local electroneutrality 
+in the pore water. The role of these Coulombic interactions in solute transport through porous media 
+is discussed by [Rolle et al. (2018)](@ref coulombic-references). 
+In this example, the concentration profiles obtained with the Nernst–Planck model (NP), which accounts 
+for Coulombic interactions, and the single-species model (SSM), which treats each ion independently, 
+are compared with the corresponding analytical solutions. The resulting diffusion potential is also examined.
 
 A column of length ``L`` = 10 cm (porosity ``n`` = 0.4, tortuosity factor ``\tau`` = 0.5,
 hydraulic conductivity ``K_h`` = 10⁻⁵ m/s) initially contains a MgCl₂ solution with
 ``c_b`` = 0.1 mol/m³ of Mg²⁺. A head difference of 0.8 mm drives a Darcy flux
 ``q`` = 8 × 10⁻⁸ m/s, i.e. a pore-water velocity ``v = q/n`` = 2 × 10⁻⁷ m/s. From ``t = 0``,
-a MgCl₂ solution with ``c_0`` = 10 mol/m³ of Mg²⁺ enters the column from a reservoir at
-``x = 0``, and the pore water leaves the column through an [`Outflow`](@ref) boundary at
-``x = L``. The diffusion coefficient of Cl⁻ in water is almost three times that of Mg²⁺.
+a MgCl₂ solution with ``c_0`` = 10 mol/m³ of Mg²⁺ enters the column at ``x = 0``, 
+and the pore water leaves the column at ``x = L``. 
+The diffusion coefficient of Cl⁻ in water is almost three times the coefficient of Mg²⁺.
 
 ## Analytical solutions
 
@@ -26,25 +26,21 @@ coefficient ``D_i``. In the NP model, the concentrations of an electroneutral so
 single binary electrolyte are ``c_i = \nu_i c``, where ``c`` is the concentration of the
 electrolyte and ``\nu_i`` are the stoichiometric coefficients (``\nu_\mathrm{Mg} = 1``,
 ``\nu_\mathrm{Cl} = 2``). The condition of zero current, ``\sum_i z_i J_i = 0``, implies that
-the electrolyte is transported with the diffusion coefficient
+the electrolyte is transported with the following diffusion coefficient:
 
 ```math
 D_e = \frac{(z_1 - z_2) D_1 D_2}{z_1 D_1 - z_2 D_2},
 ```
 
 where the indices 1 and 2 denote the cation and the anion, and that the potential relative
-to the inlet is
+to the inlet is:
 
 ```math
-\phi(x, t) - \phi(0, t) = -\beta \frac{R T}{F} \ln \frac{c(x, t)}{c_0},
-\qquad \beta = \frac{\sum_i z_i \nu_i D_i}{\sum_i z_i^2 \nu_i D_i},
+\phi(x, t) - \phi(0, t) = -\frac{\sum_i z_i \nu_i D_i}{\sum_i z_i^2 \nu_i D_i}
+\frac{R T}{F} \ln \frac{c(x, t)}{c_0},
 ```
 
-where ``R`` is the gas constant, ``T`` the temperature and ``F`` the Faraday constant. The
-dimensionless coefficient ``\beta`` equals ``\sum_i t_i / z_i``, with
-``t_i = z_i^2 \nu_i D_i / \sum_j z_j^2 \nu_j D_j`` the transference number of ion ``i``.
-For MgCl₂, ``\beta \approx -0.385``; it is negative because Cl⁻ diffuses faster than Mg²⁺,
-so that the potential decreases toward the more dilute pore water.
+where ``R`` is the gas constant, ``T`` the temperature and ``F`` the Faraday constant.
 
 In both cases, the concentration in a semi-infinite column is given by the solution of
 [Ogata and Banks (1961)](@ref coulombic-references), with ``D = D_i`` or ``D = D_e``:
@@ -114,26 +110,28 @@ println() #src
 
 # The same column described by the SSM:
 ssm = column(Laplace())
-cases = (("NP", np, :solid), ("SSM", ssm, :dash))
-elapsed = @elapsed for (_, model, _) in cases
+cases = (("NP", np, :solid), ("SSM", ssm, :dot))
+start = time() #src
+for (_, model, _) in cases
     run!(model, times; progress=false)
 end
-@printf("Run time: %.1f s\n\n", elapsed)
+@printf("Run time: %.1f s\n\n", time() - start) #src
 
 # The analytical solutions, with the second term of the Ogata–Banks solution written with
 # the scaled complementary error function to avoid overflow:
 v = darcy_flow(np, times[end]) / porosity                          # pore-water velocity (m/s)
 z, D, ν = [s.z for s in ions], [s.D for s in ions], [1, 2]
 D_e = (z[1] - z[2]) * D[1] * D[2] / (z[1] * D[1] - z[2] * D[2])     # electrolyte (m²/s)
-β = sum(z .* ν .* D) / sum(z .^ 2 .* ν .* D)                       # diffusion potential coefficient
 RT_F = GAS_CONSTANT * 298.15 / FARADAY
+diffusion_potential(c) = -sum(z .* ν .* D) / sum(z .^ 2 .* ν .* D) * RT_F * log(c / c0)   # relative to the inlet (V)
 
 function ogata_banks(x, t, D)
     Dp = tortuosity * D
     a, b = (x - v * t) / (2sqrt(Dp * t)), (x + v * t) / (2sqrt(Dp * t))
     return cb + (c0 - cb) / 2 * (erfc(a) + exp(-a^2) * erfcx(b))
 end
-potential_exact(x, t) = -β * RT_F * log(ogata_banks(x, t, D_e) / c0)
+potential_exact(x, t) = diffusion_potential(ogata_banks(x, t, D_e))
+x = coordinates(np) #hide
 
 @printf(
     "Pore-water velocity v = %.3g m/s, Péclet number of the electrolyte v L/(τ D_e) = %.0f\n",
@@ -141,29 +139,28 @@ potential_exact(x, t) = -β * RT_F * log(ogata_banks(x, t, D_e) / c0)
     v * L / (tortuosity * D_e)
 )
 @printf("Diffusion coefficients: Mg²⁺ %.3g, Cl⁻ %.3g, electrolyte D_e = %.3g m²/s\n", D[1], D[2], D_e)
-@printf("β = %.4f; potential for c = c_b: %.1f mV\n\n", β, -β * RT_F * log(cb / c0) * 1000)
+@printf("Potential for c = c_b: %.1f mV\n\n", diffusion_potential(cb) * 1000)
 #md nothing #hide
 
-# The deviations from the analytical solutions are given relative to the inflow
-# concentration of each ion, and to the largest potential difference.
-x = coordinates(np)
-println("  t (h)   NP: Mg²⁺       Cl⁻          φ   SSM: Mg²⁺        Cl⁻")
-for t in profile_times
-    function deviation(model, k, Dk)
-        c = concentration(model, ions[k].name, t)
-        return maximum(abs.(c .- ν[k] .* ogata_banks.(x, t, Dk))) / (ν[k] * c0)
-    end
-    φ, φ_exact = electric_potential(np, t), potential_exact.(x, t)
-    @printf(
-        "%7.0f   %10.2e %10.2e %10.2e   %10.2e %10.2e\n",
-        t / 3600,
-        deviation(np, 1, D_e),
-        deviation(np, 2, D_e),
-        maximum(abs.(φ .- φ_exact)) / maximum(abs, φ_exact),
-        deviation(ssm, 1, D[1]),
-        deviation(ssm, 2, D[2])
-    )
-end
+# The deviations from the analytical solutions are given relative to the inflow #src
+# concentration of each ion, and to the largest potential difference. #src
+println("  t (h)   NP: Mg²⁺       Cl⁻          φ   SSM: Mg²⁺        Cl⁻") #src
+for t in profile_times #src
+    function deviation(model, k, Dk) #src
+        c = concentration(model, ions[k].name, t) #src
+        return maximum(abs.(c .- ν[k] .* ogata_banks.(x, t, Dk))) / (ν[k] * c0) #src
+    end #src
+    φ, φ_exact = electric_potential(np, t), potential_exact.(x, t) #src
+    @printf( #src
+        "%7.0f   %10.2e %10.2e %10.2e   %10.2e %10.2e\n", #src
+        t / 3600, #src
+        deviation(np, 1, D_e), #src
+        deviation(np, 2, D_e), #src
+        maximum(abs.(φ .- φ_exact)) / maximum(abs, φ_exact), #src
+        deviation(ssm, 1, D[1]), #src
+        deviation(ssm, 2, D[2]) #src
+    ) #src
+end #src
 
 # In the SSM, the pore water does not remain electroneutral:
 t = profile_times[end]
@@ -178,12 +175,11 @@ for (case, model, _) in cases
 end
 #md nothing #hide
 
-# The figure shows (a) the concentration profiles after 48 h computed with the NP model and
-# the SSM, (b) the electric potential at three times and (c) the breakthrough curves, i.e.
-# the concentrations at the outflow boundary, ``c(L, t)``. In the NP model, the relative
-# concentrations of Mg²⁺ and Cl⁻ coincide, and the front spreads with the diffusion
-# coefficient of the electrolyte, which lies between those of the two ions. In the SSM, Cl⁻
-# arrives at the outlet earlier and Mg²⁺ later than the electrolyte in the NP model.
+# The figure shows (a) the concentration profiles after 48 h obtained with the NP model
+# and the SSM, (b) the electric potential at three times, and (c) the breakthrough curves.
+# In the NP model, the normalized concentration profiles of Mg²⁺ and Cl⁻ coincide,
+# whereas in the SSM, the two ions reach the outlet at different times.
+#hide-begin
 colors = ["#0072B2", "#D55E00"]                   # ions (Okabe–Ito palette, colour-blind safe)
 time_colors = ["#000000", "#CC79A7", "#009E73"]   # output times
 marker = (; markerstrokewidth=0, markersize=3.5)
@@ -221,7 +217,8 @@ end
 figure = plot(p1, p2, p3; layout=@layout([a b; c _]), size=(1000, 800), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_coulombic_interactions.png")) #src
 println("\nFigure saved in ", joinpath(output, "1D_coulombic_interactions.png")) #src
-#md figure
+#hide-end
+#md figure #hide
 
 #=
 ## [References](@id coulombic-references)
