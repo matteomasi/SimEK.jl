@@ -8,6 +8,20 @@ version 1.0.0, a minor version may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Darcy flux (pressure-driven flow) in `Model1D`, driven by the piezometric heads of the
+  boundaries (keyword `head` of `Reservoir` and `Compartment`) and the hydraulic
+  conductivity of the medium (keyword `hydraulic_conductivity` of `Model1D` and
+  `PorousMedium`). The water flux is the sum of the Darcy flux and of the
+  electroosmotic flux.
+- Results `water_flow` and `darcy_flow`.
+
+### Changed
+
+- `electroosmotic_flow` returns the electroosmotic part of the water flux; the total is
+  returned by `water_flow`. Without a head difference, the two are equal.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added
