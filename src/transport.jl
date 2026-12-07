@@ -9,14 +9,17 @@
 #
 # Equations, per unit bulk volume:
 #     n ∂cᵢ/∂t + ∇·Jᵢ = 0,    Jᵢ = −Dᵢ* (∇cᵢ + zᵢ cᵢ ∇ψ) + q cᵢ,    Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T)
-# with q the electroosmotic water flux. In one dimension, the water flux is
-# uniform, and it is the mean of −k_eo ∂φ/∂x over the column (Masi et al., 2017, Eq. 8):
-#     q = k_eo (φ(0) − φ(L)) / L
+# with q the water flux, the sum of the Darcy flux −K_h ∇h (pressure-driven flow) and of
+# the electroosmotic flux −k_eo ∇φ. In one dimension, the water flux is uniform, and its
+# integration over the column gives
+#     q = [K_h (h(0) − h(L)) + k_eo (φ(0) − φ(L))] / L
+# The Darcy flux is constant; the electroosmotic flux is the mean of −k_eo ∂φ/∂x over the
+# column (Masi et al., 2017, Eq. 8).
 # At a boundary with an electrode compartment (well-mixed solution of volume V per
 # cross-sectional area A), the boundary node represents the compartment:
 #     (V/A) ∂cᵢ/∂t + Jᵢ·ν + (Q/A + q_out) cᵢ = Rᵢ / A
 # with ν the outward normal of the compartment toward the column, Q the flushing rate, q_out
-# the electroosmotic water flux into the compartment (which overflows; the compartment
+# the water flux into the compartment (which overflows; the compartment
 # upstream is refilled with deionised water) and Rᵢ the production by electrolysis. Under
 # current control, Rᵢ follows from the applied current; under voltage control, from the
 # current through the edge next to the compartment (see `electrode_production!`).
@@ -62,40 +65,45 @@ struct NPPData
     flushing::Vector{Float64}       # flushing rate per cross-sectional area Q/A (m s⁻¹)
     production::Matrix{Float64}     # production by electrolysis R/A (mol m⁻² s⁻¹), species × region
     keo_L::Float64                  # electroosmotic permeability / column length (m V⁻¹ s⁻¹)
-    darcy::Base.RefValue{Float64}   # electroosmotic water flux q (m s⁻¹), see `update_darcy!`
+    q_darcy::Float64                # Darcy flux K_h (h(0) − h(L)) / L (m s⁻¹)
+    q_water::Base.RefValue{Float64} # water flux q (m s⁻¹), see `update_water_flux!`
     electrode_current::Vector{Bool} # per region: production from the current of the adjacent edge
     h_boundary::Vector{Float64}     # length of the edge next to each boundary region (m)
     iH::Int                         # indices of H+ and OH- (0 if absent)
     iOH::Int
 end
 
-# Water flux q from the boundary potentials of the state `u` (unknowns × nodes)
-darcy_flux(d::NPPData, u::AbstractMatrix) = d.keo_L * (u[end, 1] - u[end, end])
+# Electroosmotic flux from the boundary potentials of the state `u` (unknowns × nodes)
+electroosmotic_flux(d::NPPData, u::AbstractMatrix) = d.keo_L * (u[end, 1] - u[end, end])
+
+# Water flux q: sum of the Darcy flux and of the electroosmotic flux
+water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy + electroosmotic_flux(d, u)
 
 """
-    update_darcy!(data, u)
+    update_water_flux!(data, u)
 
-Set the electroosmotic water flux of the callback data to its value for the state `u`
-(unknowns × nodes, or the corresponding vector). The flux depends on the potentials of the
-two boundary nodes; it is held fixed over each time step and updated after it (see
-[`solve_transport`](@ref)).
+Set the water flux of the callback data (sum of the Darcy flux and of the
+electroosmotic flux) to its value for the state `u` (unknowns × nodes, or the corresponding
+vector). The Darcy flux is constant; the electroosmotic flux depends on the potentials of
+the two boundary nodes. The water flux is held fixed over each time step and updated
+after it (see [`solve_transport`](@ref)).
 """
-function update_darcy!(d::NPPData, u::AbstractVector)
-    d.darcy[] = darcy_flux(d, reshape(u, d.nspecies + 1, :))
+function update_water_flux!(d::NPPData, u::AbstractVector)
+    d.q_water[] = water_flux(d, reshape(u, d.nspecies + 1, :))
     return d
 end
 
-update_darcy!(d::NPPData, u::AbstractMatrix) = update_darcy!(d, vec(u))
+update_water_flux!(d::NPPData, u::AbstractMatrix) = update_water_flux!(d, vec(u))
 
 # Product of the water flux and the edge vector from node k to node l (VoronoiFVM edge, or
 # the edge length on the one-dimensional grid of `residual!`)
-edge_darcy(edge::VoronoiFVM.Edge, d::NPPData) = VoronoiFVM.project(edge, (d.darcy[],))
-edge_darcy(h::Real, d::NPPData) = d.darcy[] * h
+edge_water_flux(edge::VoronoiFVM.Edge, d::NPPData) = VoronoiFVM.project(edge, (d.q_water[],))
+edge_water_flux(h::Real, d::NPPData) = d.q_water[] * h
 
 function npp_flux!(f, u, edge, d::NPPData)
     iφ = d.nspecies + 1
     Δψ = d.f_RT * (u[iφ, 2] - u[iφ, 1])
-    qh = edge_darcy(edge, d)
+    qh = edge_water_flux(edge, d)
     charge_flux = zero(Δψ)
     for i in 1:(d.nspecies)
         f[i] = sg_flux(d.Deff[i], d.z[i], u[i, 1], u[i, 2], Δψ, qh)
@@ -156,7 +164,7 @@ function electrode_production!(f, u, d::NPPData)
         uk(s) = u[(k - 1) * n + s]
         ul(s) = u[(l - 1) * n + s]
         Δψ = d.f_RT * (ul(n) - uk(n))
-        qh = d.darcy[] * h
+        qh = d.q_water[] * h
         current = sum(d.z[s] * sg_flux(d.Deff[s], d.z[s], uk(s), ul(s), Δψ, qh) for s in 1:(d.nspecies)) / h
         # Current from the electrode into the column (mol m⁻² s⁻¹ of charge)
         i = ireg == 1 ? current : -current
@@ -195,7 +203,7 @@ end
 # penalty, as in VoronoiFVM.
 function boundary_terms!(f, u, ireg, d::NPPData)
     # Water flux into the compartment (region 1 at x = 0, region 2 at x = L)
-    q_out = max(ireg == 1 ? -d.darcy[] : d.darcy[], 0.0)
+    q_out = max(ireg == 1 ? -d.q_water[] : d.q_water[], 0.0)
     for i in 1:(d.nspecies)
         if d.compartment[ireg]
             f[i] += (d.flushing[ireg] + q_out) * u[i] - d.production[i, ireg]
@@ -229,7 +237,8 @@ end
 
 @doc raw"""
     TransportProblem(grid, species, medium, potential, bvalues, fixed_potential, scales;
-                     temperature, depth, flushing, production)
+                     temperature, depth, flushing, production, electrode_current,
+                     darcy_flux=0.0)
 
 Assemble the Nernst–Planck system with the equation `potential` for the electric
 potential. `bvalues` is a ``(N+1) \times`` (number of boundary regions) matrix of boundary
@@ -242,6 +251,10 @@ flushing rate `flushing` (``Q/A``, m s⁻¹) and the production `production` (``
 mol m⁻² s⁻¹, species × region); their concentrations are not fixed. In the regions where
 `electrode_current` is true (compartments under voltage control), the production is
 computed from the current instead (see [`electrode_production!`](@ref)).
+
+`darcy_flux` (m s⁻¹) is the Darcy flux (pressure-driven flow) in the ``+x`` direction,
+uniform and constant on the one-dimensional grid; the electroosmotic flux is added to it to
+give the water flux.
 """
 function TransportProblem(
     grid::ExtendableGrid,
@@ -256,6 +269,7 @@ function TransportProblem(
     flushing::AbstractVector=zeros(size(bvalues, 2)),
     production::AbstractMatrix=zeros(length(species), size(bvalues, 2)),
     electrode_current::AbstractVector{Bool}=falses(size(bvalues, 2)),
+    darcy_flux::Real=0.0,
 )
     nspecies = length(species)
     x = vec(grid[ExtendableGrids.Coordinates])
@@ -275,7 +289,8 @@ function TransportProblem(
         Vector{Float64}(flushing),
         Matrix{Float64}(production),
         medium.electroosmotic_permeability / (x[end] - x[1]),
-        Ref(0.0),
+        Float64(darcy_flux),
+        Ref(Float64(darcy_flux)),
         Vector{Bool}(electrode_current),
         [x[2] - x[1], x[end] - x[end - 1]],
         index("H+"),
@@ -323,13 +338,13 @@ function show_progress!(p::Progress, t; final=false)
     return nothing
 end
 
-# Callback after each accepted time step: progress report and update of the water flux. The
-# water flux is held fixed over each step; under current control, it changes with the
+# Callback after each accepted time step: progress report and update of the water flux.
+# The water flux is held fixed over each step; under current control, it changes with the
 # potential of the boundary.
-function step_callback(p::Progress, data::NPPData; progress::Bool, darcy::Bool)
+function step_callback(p::Progress, data::NPPData; progress::Bool, water_update::Bool)
     function affect!(integrator)
         progress && show_progress!(p, integrator.t)
-        darcy && update_darcy!(data, integrator.u)
+        water_update && update_water_flux!(data, integrator.u)
         SciMLBase.u_modified!(integrator, false)
         return nothing
     end
@@ -438,7 +453,7 @@ Poisson formulation, where the potential is left as computed by the time integra
 function solve_potential!(u, problem::TransportProblem, f, state, t; maxiters=50)
     # With the Poisson formulation, the potential is set by charge imbalances far below the
     # tolerances, which this solution would amplify.
-    update_darcy!(problem.data, u)
+    update_water_flux!(problem.data, u)
     problem.data.formulation == POISSON && return u
     nunknowns = problem.data.nspecies + 1
     scale = problem.scales[end]
@@ -484,10 +499,11 @@ The method does not guarantee non-negative concentrations. Undershoots smaller t
 absolute tolerance are accepted; time steps that produce larger negative concentrations
 are rejected and repeated with a smaller step.
 
-The electroosmotic water flux is held fixed over each time step and computed from the
-potentials of the boundaries at its start (see [`update_darcy!`](@ref)). It is exact under
-voltage control; under current control, the error is of first order in the time step,
-which is small where the voltage changes slowly compared with the time step.
+The water flux is held fixed over each time step, with the electroosmotic flux computed
+from the potentials of the boundaries at the start of the step (see
+[`update_water_flux!`](@ref)). It is exact under voltage control; under current control,
+the error of the electroosmotic flux is of first order in the time step, which is small where the voltage changes slowly
+compared with the time step.
 
 With `progress=true`, the progress and elapsed time are printed at intervals of
 [`PROGRESS_INTERVAL`](@ref) seconds.
@@ -504,12 +520,12 @@ function solve_transport(
     algorithm = time_integrator(solver)
     t = collect(Float64, times)
     nunknowns, nnodes = size(u0)
-    update_darcy!(problem.data, u0)
+    update_water_flux!(problem.data, u0)
     state, f = ode_function(problem, u0, t[1])
     u_start = solve_potential!(vec(Matrix{Float64}(u0)), problem, f, state, t[1])
-    update_darcy!(problem.data, u_start)
+    update_water_flux!(problem.data, u_start)
     # The water flux changes only if the potential of a boundary is not fixed
-    darcy = problem.data.keo_L != 0 && !all(problem.data.fixed_potential)
+    water_update = problem.data.keo_L != 0 && !all(problem.data.fixed_potential)
     prob = SciMLBase.ODEProblem(f, u_start, (t[1], t[end]), state)
     atol = repeat(problem.scales .* abstol, nnodes)
     atol[nunknowns:nunknowns:end] .= Inf   # potential excluded from the error control
@@ -525,7 +541,7 @@ function solve_transport(
         isoutofdomain=outofdomain,
         saveat=t,
         tstops=t,
-        callback=progress || darcy ? step_callback(report, problem.data; progress, darcy) : nothing,
+        callback=progress || water_update ? step_callback(report, problem.data; progress, water_update) : nothing,
         # The initial potential is computed above; the default check would compare
         # the residuals of the Dirichlet rows (penalty method) with the tolerances.
         initializealg=SciMLBase.NoInit(),

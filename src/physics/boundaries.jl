@@ -1,13 +1,13 @@
-# Boundary conditions at the ends of the domain (electrodes).
+# Boundary conditions at the ends of the domain (electrodes and hydraulic heads).
 
 "Boundary condition for the concentrations and the electric potential."
 abstract type BoundaryCondition end
 
 """
-    Reservoir(concentrations; potential)
-    Reservoir(concentrations; current_density)
-    Reservoir(; solution, potential)
-    Reservoir(; solution, current_density)
+    Reservoir(concentrations; potential, head=0.0)
+    Reservoir(concentrations; current_density, head=0.0)
+    Reservoir(; solution, potential, head=0.0)
+    Reservoir(; solution, current_density, head=0.0)
 
 Boundary in contact with a well-mixed reservoir of fixed composition. The concentrations
 are Dirichlet conditions; `concentrations` maps species names to concentrations
@@ -23,10 +23,14 @@ The electric condition is one of the following:
   the boundary is then computed. Current control requires the
   [`Electroneutrality`](@ref) formulation and a fixed potential at the other boundary.
 
+The piezometric `head` (m) of the reservoir is constant. A Darcy flux (pressure-driven
+flow) results when the heads at the two boundaries differ; it requires a positive hydraulic
+conductivity of the medium (see the section Water flow of [`Model1D`](@ref)).
+
 # Examples
 ```julia
 Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); potential=3.0)
-Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); current_density=5.0)
+Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); current_density=5.0, head=0.1)
 Reservoir(; solution=2, potential=3.0)
 ```
 """
@@ -35,22 +39,36 @@ struct Reservoir <: BoundaryCondition
     solution::Union{Int,Nothing}
     potential::Union{Float64,Nothing}
     current_density::Union{Float64,Nothing}
+    head::Float64
 end
 
 function Reservoir(
-    concentrations::AbstractDict; potential::Union{Real,Nothing}=nothing, current_density::Union{Real,Nothing}=nothing
+    concentrations::AbstractDict;
+    potential::Union{Real,Nothing}=nothing,
+    current_density::Union{Real,Nothing}=nothing,
+    head::Real=0.0,
 )
-    return _reservoir(Dict(String(k) => Float64(v) for (k, v) in concentrations), nothing, potential, current_density)
+    c = Dict(String(k) => Float64(v) for (k, v) in concentrations)
+    return _reservoir(c, nothing, potential, current_density, head)
 end
 
 function Reservoir(;
-    solution::Integer, potential::Union{Real,Nothing}=nothing, current_density::Union{Real,Nothing}=nothing
+    solution::Integer,
+    potential::Union{Real,Nothing}=nothing,
+    current_density::Union{Real,Nothing}=nothing,
+    head::Real=0.0,
 )
-    return _reservoir(Dict{String,Float64}(), Int(solution), potential, current_density)
+    return _reservoir(Dict{String,Float64}(), Int(solution), potential, current_density, head)
 end
 
-function _reservoir(concentrations, solution, potential, current_density)
-    return Reservoir(concentrations, solution, _electric_condition("Reservoir", potential, current_density)...)
+function _reservoir(concentrations, solution, potential, current_density, head)
+    electric = _electric_condition("Reservoir", potential, current_density)
+    return Reservoir(concentrations, solution, electric..., _head(head))
+end
+
+function _head(head)
+    isfinite(head) || throw(ArgumentError("The hydraulic head must be finite, got $head"))
+    return Float64(head)
 end
 
 function _electric_condition(type, potential, current_density)
@@ -61,10 +79,10 @@ function _electric_condition(type, potential, current_density)
 end
 
 @doc raw"""
-    Compartment(concentrations; volume, flow=0.0, current_density)
-    Compartment(concentrations; volume, flow=0.0, potential)
-    Compartment(; initial, volume, flow=0.0, current_density)
-    Compartment(; initial, volume, flow=0.0, potential)
+    Compartment(concentrations; volume, flow=0.0, current_density, head=0.0)
+    Compartment(concentrations; volume, flow=0.0, potential, head=0.0)
+    Compartment(; initial, volume, flow=0.0, current_density, head=0.0)
+    Compartment(; initial, volume, flow=0.0, potential, head=0.0)
 
 Electrode compartment at the boundary: a well-mixed solution of `volume` ``V`` (m³) in
 contact with the end of the column, flushed with deionised water at the rate `flow` ``Q``
@@ -72,12 +90,15 @@ contact with the end of the column, flushed with deionised water at the rate `fl
 fluxes from and into the column, by the outflow and by water electrolysis at the electrode:
 
 ```math
-V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \mp A J_i - Q c_i + R_i,
+V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \mp A J_i - (Q + A q_\mathrm{in}) c_i + R_i,
 ```
 
-with ``A`` the cross-sectional area of the column (the `area` of the model) and ``J_i`` the
+with ``A`` the cross-sectional area of the column (the `area` of the model), ``J_i`` the
 flux at the boundary in the ``+x`` direction (``-`` at the left, ``+`` at the right
-boundary). Electrolysis produces H⁺ at the anode
+boundary) and ``q_\mathrm{in} \ge 0`` the water flux from the column into the compartment,
+which overflows. A compartment from which water flows into the column is refilled with
+deionised water, so that its volume and its piezometric `head` (m) remain constant.
+Electrolysis produces H⁺ at the anode
 (``\mathrm{2\,H_2O \to O_2 + 4\,H^+ + 4\,e^-}``) and OH⁻ at the cathode
 (``\mathrm{2\,H_2O + 2\,e^- \to H_2 + 2\,OH^-}``), at the rate ``R_i = I / F``, where ``I``
 is the current; the gases are assumed to escape.
@@ -101,6 +122,7 @@ struct Compartment <: BoundaryCondition
     flow::Float64
     potential::Union{Float64,Nothing}
     current_density::Union{Float64,Nothing}
+    head::Float64
 end
 
 function Compartment(
@@ -109,9 +131,10 @@ function Compartment(
     flow::Real=0.0,
     potential::Union{Real,Nothing}=nothing,
     current_density::Union{Real,Nothing}=nothing,
+    head::Real=0.0,
 )
     c = Dict(String(k) => Float64(v) for (k, v) in concentrations)
-    return _compartment(c, nothing, volume, flow, potential, current_density)
+    return _compartment(c, nothing, volume, flow, potential, current_density, head)
 end
 
 function Compartment(;
@@ -120,15 +143,16 @@ function Compartment(;
     flow::Real=0.0,
     potential::Union{Real,Nothing}=nothing,
     current_density::Union{Real,Nothing}=nothing,
+    head::Real=0.0,
 )
-    return _compartment(Dict{String,Float64}(), initial, volume, flow, potential, current_density)
+    return _compartment(Dict{String,Float64}(), initial, volume, flow, potential, current_density, head)
 end
 
-function _compartment(concentrations, initial, volume, flow, potential, current_density)
+function _compartment(concentrations, initial, volume, flow, potential, current_density, head)
     volume > 0 || throw(ArgumentError("The volume of a compartment must be positive"))
     flow >= 0 || throw(ArgumentError("The flushing rate of a compartment must be non-negative"))
     electric = _electric_condition("Compartment", potential, current_density)
-    return Compartment(concentrations, initial, Float64(volume), Float64(flow), electric...)
+    return Compartment(concentrations, initial, Float64(volume), Float64(flow), electric..., _head(head))
 end
 
 "Whether the potential is fixed at the boundary (voltage control)."
