@@ -34,11 +34,14 @@ SimEK is in a pre-alpha stage; currently, only `Model1D` is implemented. It incl
 
 - the electric potential described by charge conservation in an electroneutral solution (`Electroneutrality()`, default), by the Poisson equation (`Poisson()`) or by the Laplace equation for a medium of uniform conductivity (`Laplace()`);
 - boundaries in contact with reservoirs of fixed composition (`Reservoir`) or with well-mixed electrode compartments in which water electrolysis takes place (`Compartment`);
-- controlled voltage, or controlled current;
-- electroosmosis with uniform electroosmotic permeability;
+- outflow boundary conditions (`Outflow`);
+- voltage control, current control, and no applied voltage/current (Coulombic interactions only);
+- electroosmosis (with uniform electroosmotic permeability);
+- Darcy flow (pressure-driven flow), with uniform hydraulic conductivity;
+- longitudinal mechanical dispersion with uniform dispersivity;
 - geochemical reactions computed by PhreeqcRM at every node and coupled with transport by the sequential non-iterative approach.
 
-Advection by hydraulic gradients (Darcy flow), `Model2D` and `Model3D` are not implemented yet.
+`Model2D` and `Model3D` are not implemented yet.
 
 ## Getting started
 
