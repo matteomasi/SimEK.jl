@@ -81,8 +81,9 @@ The Darcy flux is described by Darcy's law:
 where ``K_h`` (m s⁻¹) is the hydraulic conductivity and ``h`` (m) the piezometric head.
 The electroosmotic flux is described in the [Electroosmosis](@ref electroosmosis) section,
 and the water flux in one dimension in the section
-[Water flux in one dimension](@ref water-flux-1d). Mechanical dispersion is not
-included in the present models.
+[Water flux in one dimension](@ref water-flux-1d). Mechanical dispersion, which is added to
+this flux when a dispersivity greater than 0 is set, is described in the section
+[Mechanical dispersion](@ref dispersion).
 
 !!! note "Tortuosity factor"
     The tortuosity factor defined here multiplies the diffusion coefficient. In some formulations, the effective diffusion
@@ -101,6 +102,28 @@ n \frac{\partial c_i}{\partial t} + \nabla \cdot \mathbf{J}_i = n r_i,
 where ``r_i`` (mol m⁻³ s⁻¹) is the reactive source/sink term per unit volume of pore water.
 The reactive term is not integrated together with transport; it is evaluated by PhreeqcRM in
 a separate step (see [Coupling with geochemical reactions](@ref coupling)).
+
+### [Mechanical dispersion](@id dispersion)
+
+Mechanical dispersion arises from variations in pore-water velocity at the pore scale, 
+which cause solutes to spread, preferentially along the direction of flow. 
+
+In one dimension, mechanical dispersion is parameterised by the longitudinal dispersivity 
+``\alpha_L`` (m), and the mechanical dispersion coefficient per unit bulk area is ``\alpha_L |q|``. 
+This coefficient is added to the effective diffusion coefficient in the concentration-gradient term 
+of the Nernst–Planck equation, but not in the electromigration term.
+
+Mechanical dispersion arises from pore-scale variations in water velocity and transports 
+dissolved ions with the pore water, without directly contributing to their electromigration mobility. 
+Electromigration, in contrast, describes the motion of ions relative to the water under an electric field. 
+The ionic mobilities are related to the molecular diffusion coefficients through the Nernst–Einstein relation. 
+Consequently, the electric conductivity ``\sigma`` (see [Electric potential](@ref electric-potential)) 
+is independent of the water flux.
+
+Because mechanical dispersion acts on each dissolved species, differences in their dispersive fluxes 
+can give rise to an electric current. This current is balanced by the diffusion potential, which couples 
+the dispersive transport of the ions through Coulombic interactions.
+
 
 ### [Electroosmosis](@id electroosmosis)
 
@@ -186,7 +209,10 @@ charge:
 ```
 
 where ``\mathbf{i}`` (A m⁻²) is the current density per unit bulk area of porous medium and
-``\sigma`` (S m⁻¹) the bulk electric conductivity.
+``\sigma`` (S m⁻¹) the bulk electric conductivity. The advective and mechanical dispersion
+fluxes do not contribute to the current density, because they are proportional to
+``\sum_i z_i c_i`` and to ``\nabla \sum_i z_i c_i``, respectively, which vanish in an
+electroneutral solution.
 Under this condition, which is generally satisfied at the macroscopic scale, the formulation gives the same potential as the Poisson equation, and it yields a better-conditioned system of equations. In the current-controlled operating mode, the
 applied current density is a boundary condition of the potential equation, and the use of
 this formulation is therefore mandatory if the current density is not zero (see
@@ -323,15 +349,20 @@ Nernst–Planck flux of species ``i`` from node ``k`` to node ``l`` at distance 
 approximated by the Scharfetter–Gummel expression ([`sg_flux`](@ref))
 
 ```math
-J_{i,kl} = \frac{D_i^*}{h_{kl}} \left[ B(x_{i,kl})\, c_{i,k} - B(-x_{i,kl})\, c_{i,l} \right],
-\qquad x_{i,kl} = \frac{z_i F}{R T} \Delta\phi_{kl} - \frac{q_{kl} h_{kl}}{D_i^*},
+J_{i,kl} = \frac{D_{h,i}}{h_{kl}} \left[ B(x_{i,kl})\, c_{i,k} - B(-x_{i,kl})\, c_{i,l} \right],
+\qquad x_{i,kl} = \frac{D_i^*}{D_{h,i}} \frac{z_i F}{R T} \Delta\phi_{kl} - \frac{q_{kl} h_{kl}}{D_{h,i}},
 \qquad B(x) = \frac{x}{e^x - 1},
 ```
 
-with ``\Delta\phi_{kl} = \phi_l - \phi_k`` and ``q_{kl}`` the water flux from ``k`` to ``l``.
-The expression is exact for a constant flux, a linear potential and a constant water flux
-along the edge. It reduces to central differences where diffusion dominates and to
+with ``D_{h,i} = D_i^* + \alpha_L |q|`` the hydrodynamic dispersion coefficient,
+``\Delta\phi_{kl} = \phi_l - \phi_k`` and ``q_{kl}`` the water flux from ``k`` to ``l``
+([`SimEK.species_edge_flux`](@ref)). The factor ``D_i^* / D_{h,i}`` in ``x_{i,kl}``
+ensures that the electromigration term contains the effective diffusion coefficient only;
+without mechanical dispersion, ``D_{h,i} = D_i^*``. The expression is exact for a constant
+flux, a linear potential and a constant water flux along the edge. It reduces to central differences where diffusion dominates and to
 upwinding where electromigration or advection dominates.
+
+### [Time integration](@id time-integration)
 
 The semi-discrete system is a set of ordinary differential equations for the
 concentrations, coupled with algebraic equations for the potential (which has no storage
@@ -340,6 +371,29 @@ method `Rodas5P` or by the variable-order backward differentiation formulas `FBD
 [OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl) (see [`run!`](@ref)). The
 potential is excluded from the error control, because its accuracy follows from that of the
 concentrations.
+
+Both methods are implicit and are therefore suited to the stiff system comprising the
+transport equations and the electric potential equation. They both use the
+[UMFPACK](https://github.com/JuliaSparse/SparseArrays.jl) direct solver to factorise the
+Jacobian and employ the same error tolerances.
+
+`Rodas5P` is a Rosenbrock method, i.e. a one-step, linearly implicit method. At each time
+step, it solves a fixed number of linear systems involving the Jacobian evaluated at the
+current solution, without performing Newton iterations. Since the method requires only the
+solution at the current time, the step size can be adapted at every step, allowing it to
+track sharp fronts moving by electromigration. However, the Jacobian must be recomputed and
+factorised at each step. The direct solution of the linear systems ensures that the mass
+balance of each species is satisfied to within round-off error.
+
+`FBDF` is a multistep method in which the solution at each new time is computed from the
+solutions at several previous times. Both the method order (1–5) and the step size are
+adapted to the solution. At each step, a nonlinear system is solved by Newton iteration. The
+Jacobian is reused across iterations and time steps as long as convergence remains
+sufficiently rapid. This allows the method to take long steps at low computational cost when
+the solution varies slowly. Rapid changes, such as the passage of a sharp front, cause the
+method to reduce both its order and step size. Since Newton iteration terminates when the
+residual falls below a prescribed tolerance, species mass balances are satisfied only to
+within this tolerance, with relative errors typically of the order of `reltol`.
 
 ## [Coupling with geochemical reactions](@id coupling)
 
