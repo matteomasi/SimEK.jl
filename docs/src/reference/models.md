@@ -15,6 +15,7 @@ concentration
 electric_potential
 voltage
 current_density
+species_flux
 water_flow
 darcy_flow
 electroosmotic_flow
