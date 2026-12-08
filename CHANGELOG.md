@@ -10,12 +10,14 @@ version 1.0.0, a minor version may contain breaking changes.
 
 ### Added
 
-- Darcy flux (pressure-driven flow) in `Model1D`, driven by the piezometric heads of the
-  boundaries (keyword `head` of `Reservoir` and `Compartment`) and the hydraulic
-  conductivity of the medium (keyword `hydraulic_conductivity` of `Model1D` and
-  `PorousMedium`). The water flux is the sum of the Darcy flux and of the
-  electroosmotic flux.
-- Results `water_flow` and `darcy_flow`.
+- Darcy flux (pressure-driven flow) in `Model1D`, with the piezometric heads applied at the
+  boundaries (keyword `head` of `Reservoir` and `Compartment`) and uniform hydraulic
+  conductivity (keyword `hydraulic_conductivity` of `Model1D` and `PorousMedium`).
+- `water_flow` and `darcy_flow` functions for retrieving the total water flux and its Darcy component, respectively.
+- `species_flux` function for retrieving the individual fluxes of each species (Darcy flow, 
+  electroosmosis, electromigration, and diffusion).
+- Longitudinal mechanical dispersion in `Model1D` (keyword `dispersivity` of `Model1D` and
+  `PorousMedium`). 
 - Outflow boundary condition (`Outflow`): the concentrations are computed, and the solutes leave
   the domain by advection alone; the electric current across the boundary is zero.
 - Operation without applied current (current density of zero, or outflow boundary) to simulate 
