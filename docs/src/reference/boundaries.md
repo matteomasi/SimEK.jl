@@ -22,4 +22,5 @@ Outflow
 
 ```@docs
 sg_flux
+SimEK.species_edge_flux
 ```
