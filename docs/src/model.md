@@ -27,8 +27,8 @@ In SimEK, the transport of chemical species under the effect of chemical and
 electric potential gradients is described by the **Nernst–Planck equation**,
 which accounts for diffusion, electromigration and advection; the advective term includes both 
 electroosmotic flow and pressure-driven flow. Pressure-driven flow is determined by 
-solving the continuity equation in conjunction with **Darcy's law**.
-**Geochemical reactions** are computed by **PhreeqcRM** ([Parkhurst and Wissmeier, 2015](@ref model-references)) 
+solving the continuity equation in conjunction with **Darcy's law**. 
+Geochemical reactions are computed by **PhreeqcRM** ([Parkhurst and Wissmeier, 2015](@ref model-references)) 
 and coupled with transport using the **operator-splitting** approach.
 
 The Nernst–Planck equations also describe multicomponent ionic diffusion in the absence of an
@@ -114,7 +114,8 @@ This coefficient is added to the effective diffusion coefficient in the concentr
 of the Nernst–Planck equation, but not in the electromigration term.
 
 Mechanical dispersion arises from pore-scale variations in water velocity and transports 
-dissolved ions with the pore water, without directly contributing to their electromigration mobility. 
+dissolved ions with the pore water, without directly contributing to their electromigration mobility 
+(see constitutive equations in [Revil et al., 2011](@ref model-references)). 
 Electromigration, in contrast, describes the motion of ions relative to the water under an electric field. 
 The ionic mobilities are related to the molecular diffusion coefficients through the Nernst–Einstein relation. 
 Consequently, the electric conductivity ``\sigma`` (see [Electric potential](@ref electric-potential)) 
@@ -442,6 +443,7 @@ the amounts of the components are conserved by the transfer.
 - Masi, M., Paz-Garcia, J.M., Gomez-Lahoz, C., Villen-Guzman, M., Ceccarini, A., Iannelli, R., 2019. Modeling of electrokinetic remediation combining local chemical equilibrium and chemical reaction kinetics. J. Hazard. Mater. 371, 728–733. [https://doi.org/10.1016/j.jhazmat.2019.03.014](https://doi.org/10.1016/j.jhazmat.2019.03.014)
 - Parkhurst, D.L., Wissmeier, L., 2015. PhreeqcRM: A reaction module for transport simulators based on the geochemical model PHREEQC. Adv. Water Resour. 83, 176–189. [https://doi.org/10.1016/j.advwatres.2015.06.001](https://doi.org/10.1016/j.advwatres.2015.06.001)
 - Reddy, K.R., Cameselle, C., 2009. Electrochemical Remediation Technologies for Polluted Soils, Sediments and Groundwater. John Wiley & Sons, Hoboken, NJ. [https://doi.org/10.1002/9780470523650](https://doi.org/10.1002/9780470523650)
+- Revil, A., Woodruff, W.F., Lu, N., 2011. Constitutive equations for coupled flows in clay materials. Water Resour. Res. 47, W05548. [https://doi.org/10.1029/2010WR010002](https://doi.org/10.1029/2010WR010002)
 - Rolle, M., Sprocati, R., Masi, M., Jin, B., Muniruzzaman, M., 2018. Nernst–Planck-based description of transport, Coulombic interactions, and geochemical reactions in porous media: Modeling approach and benchmark experiments. Water Resour. Res. 54, 3176–3195. [https://doi.org/10.1002/2017WR022344](https://doi.org/10.1002/2017WR022344)
 - Sprocati, R., Masi, M., Muniruzzaman, M., Rolle, M., 2019. Modeling electrokinetic transport and biogeochemical reactions in porous media: A multidimensional Nernst–Planck–Poisson approach with PHREEQC coupling. Adv. Water Resour. 127, 134–147. [https://doi.org/10.1016/j.advwatres.2019.03.011](https://doi.org/10.1016/j.advwatres.2019.03.011)
 - Sprocati, R., Gallo, A., Sethi, R., Rolle, M., 2021. Electrokinetic delivery of reactants: Pore water chemistry controls transport, mixing, and degradation. Environ. Sci. Technol. 55, 719–729. [https://doi.org/10.1021/acs.est.0c06054](https://doi.org/10.1021/acs.est.0c06054)
