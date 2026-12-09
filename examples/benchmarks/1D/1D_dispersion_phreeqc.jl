@@ -4,7 +4,7 @@
 Mechanical dispersion arises from pore-scale variations in water velocity and is represented 
 as a contribution to solute spreading along the flow direction. Since it transports dissolved 
 species with the pore water, it does not directly contribute to electromigration. 
-In SimEK, the mechanical dispersion coefficient ``\alpha_L |q|``, where ``\alpha_L`` is the longitudinal 
+In SimEK `Model1D`, the mechanical dispersion coefficient ``\alpha_L |q|``, where ``\alpha_L`` is the longitudinal 
 dispersivity (m) and ``q`` is the water flux (m/s), is added to the effective diffusion coefficient 
 in the concentration-gradient term only (see [Mechanical dispersion](@ref dispersion)).
 
@@ -42,8 +42,9 @@ computes the diffusive fluxes from the activity gradients, whereas SimEK uses th
 concentration gradients; the ionic strength of the inflow is therefore kept low
 (3 × 10⁻³ mol/kgw).
 
-The PhreeqcRM library must be set (see [Installation](../../../guide/installation.md)). The
-example script can be run from the repository root:
+The PhreeqcRM library must be set (see [Installation](../../../guide/installation.md)). 
+
+The benchmark script can be run from the repository root:
 
 ```console
 julia --project=examples examples/benchmarks/1D/1D_dispersion_phreeqc.jl
@@ -121,11 +122,13 @@ println() #src
 Δt = 5000.0                            # time step of PHREEQC (s)
 times = collect(2:2:200) .* Δt
 t_p = 60Δt                             # time of the profiles (s)
-for (α, model) in zip(dispersivities, models)
+for (α, model) in zip(dispersivities, models) #src
     @printf("Dispersivity α_L = %.0f mm\n", α * 1000) #src
     run!(model, times; coupling_step=Δt) #src
-    #md run!(model, times; coupling_step=Δt, progress=false)
-end
+end #src
+#md for model in models
+#md     run!(model, times; coupling_step=Δt, progress=false)
+#md end
 #md nothing #hide
 
 # The reference solution of PHREEQC (Ampere) contains the profiles at ``t_p`` = 3 × 10⁵ s
