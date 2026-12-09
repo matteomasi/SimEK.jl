@@ -155,6 +155,17 @@ end
     # Zero current along the column, relative to the current carried by Cl⁻ alone
     J = 0.4 * 0.5 * D[2] * 2 * (cL - cR) / 1.0e-3
     @test maximum(abs, current_density(model, 1.0e5)) < 1.0e-6 * FARADAY * J
+    # Flux components at steady state: the flux of each ion is uniform and equal to that of
+    # the electrolyte, −D_e ∇c_i, of which the diffusive part is −D_i ∇c_i, so that
+    # J_diffusion / J = D_i / D_e and the electromigration flux carries the rest
+    D_e = (z[1] - z[2]) * D[1] * D[2] / (z[1] * D[1] - z[2] * D[2])
+    for (k, s) in enumerate(ions)
+        flux = species_flux(model, s.name, 1.0e5)
+        @test maximum(abs, flux.total .- flux.total[1]) < 1.0e-10 * abs(flux.total[1])
+        @test maximum(abs, flux.diffusion ./ flux.total .- D[k] / D_e) < 1.0e-2
+        @test maximum(abs, flux.electromigration ./ flux.total .- (1 - D[k] / D_e)) < 1.0e-2
+        @test all(iszero, flux.darcy) && all(iszero, flux.electroosmosis)
+    end
 
     # Laplace formulation: uniform potential, the ions diffuse independently, and the pore
     # water does not remain electroneutral during the transient
@@ -166,6 +177,43 @@ end
     # A non-zero current density with Laplace, or zero current with Poisson, are rejected
     @test_throws ArgumentError column(Laplace(); left=Reservoir(mgcl2(cL); current_density=1.0))
     @test_throws ArgumentError column(Poisson())
+end
+
+@testset "Components of the species fluxes" begin
+    # Uniform NaCl with an applied voltage, Darcy flow and electroosmosis: the concentrations
+    # remain uniform, the electric field is uniform, and the diffusive flux vanishes
+    electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
+    n, τ, L, U, T = 0.4, 0.5, 0.01, 0.5, 298.15
+    model = Model1D(;
+        length=L,
+        grid=collect(range(0, L; length=11)),
+        species=SPECIES,
+        initial=electrolyte,
+        left=Reservoir(electrolyte; potential=U, head=0.01),
+        right=Reservoir(electrolyte; potential=0.0),
+        porosity=n,
+        tortuosity=τ,
+        hydraulic_conductivity=1.0e-6,
+        electroosmotic_permeability=1.0e-9,
+        temperature=T,
+    )
+    run!(model, [100.0]; progress=false)
+    q_D, q_eo = darcy_flow(model, 100.0), electroosmotic_flow(model, 100.0)
+    @test q_D > 0 && q_eo > 0
+    for s in SPECIES[1:2]
+        flux = species_flux(model, s.name, 100.0)
+        @test length(flux.total) == length(coordinates(model)) - 1
+        @test all(flux.darcy .≈ q_D * 10.0)
+        @test all(flux.electroosmosis .≈ q_eo * 10.0)
+        @test flux.electromigration ≈ fill(n * τ * s.D * s.z * FARADAY / (GAS_CONSTANT * T) * 10.0 * U / L, 10) rtol =
+            1.0e-6
+        @test maximum(abs, flux.diffusion) < 1.0e-8 * maximum(abs, flux.total)
+        @test flux.total ≈ flux.darcy .+ flux.electroosmosis .+ flux.electromigration .+ flux.diffusion
+    end
+    # The current density is the charge flux of the species
+    charge = sum(s.z .* species_flux(model, s.name, 100.0).total for s in SPECIES)
+    @test current_density(model, 100.0) ≈ FARADAY .* charge
+    @test_throws ArgumentError species_flux(model, "K+", 100.0)
 end
 
 @testset "Electroosmosis" begin
@@ -252,6 +300,95 @@ end
     @test_throws ArgumentError column(; head=0.02, hydraulic_conductivity=-1.0e-7)
     @test_throws ArgumentError column(; head=NaN)
     @test_throws ArgumentError Compartment(background; volume=1.0e-4, potential=0.0, head=Inf)
+end
+
+@testset "Mechanical dispersion" begin
+    # Trace species between two reservoirs with Darcy flux q and a uniform field (Laplace
+    # formulation). Mechanical dispersion adds α_L v (v = q/n) to the pore diffusion
+    # coefficient τ D in the term of the concentration gradient, but not in the electromigration
+    # term. Each species therefore moves with the velocity v + τ D z F E / (R T) and spreads
+    # with the coefficient τ D + α_L v; the steady state of the testset "Darcy flow" holds with
+    # the Péclet number based on that coefficient.
+    L, n, τ, K_h, c0, U, α_L = 0.01, 0.4, 0.5, 1.0e-7, 0.01, 0.2, 2.0e-3
+    trace = [Species("N", 0, 1.0e-9), Species("T+", 1, 1.0e-9), Species("A-", -1, 2.0e-9)]
+    background = Dict("Na+" => 100.0, "Cl-" => 100.0)
+    x = collect(range(0, L; length=21))
+    column(; dispersivity=α_L) = Model1D(;
+        length=L,
+        grid=x,
+        species=[SPECIES[1:2]; trace],
+        initial=background,
+        left=Reservoir(merge(background, Dict(s.name => c0 for s in trace)); potential=U, head=0.02),
+        right=Reservoir(background; potential=0.0),
+        potential=Laplace(),
+        porosity=n,
+        tortuosity=τ,
+        hydraulic_conductivity=K_h,
+        dispersivity,
+    )
+    model = column()
+    @test occursin("mechanical dispersion", sprint(show, MIME("text/plain"), model))
+    run!(model, [1.0e6]; progress=false)
+    q = water_flow(model, 1.0e6)
+    for s in trace
+        v = q / n + τ * s.D * s.z * FARADAY / (GAS_CONSTANT * 298.15) * U / L
+        Pe = v * L / (τ * s.D + α_L * q / n)
+        exact = c0 .* (exp(Pe) .- exp.(Pe .* x ./ L)) ./ (exp(Pe) - 1)
+        @test concentration(model, s.name, 1.0e6) ≈ exact atol = 1.0e-6 * c0
+        # Flux components: the dispersive flux is −α_L q Δc/h, and the components sum to the total
+        flux = species_flux(model, s.name, 1.0e6)
+        @test flux.dispersion ≈ -α_L * q .* diff(exact) ./ diff(x) rtol = 1.0e-4
+        @test flux.total ≈
+            flux.darcy .+ flux.electroosmosis .+ flux.electromigration .+ flux.dispersion .+ flux.diffusion
+    end
+
+    # Mechanical dispersion does not change the conductivity: in a uniform electrolyte with
+    # Darcy flow, the current density remains i = σ U / L, with σ from the effective diffusion
+    # coefficients
+    electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
+    σ = conductivity([10.0, 10.0], [1, -1], n * τ .* [1.33e-9, 2.03e-9])
+    uniform = Model1D(;
+        length=L,
+        grid=x,
+        species=SPECIES[1:2],
+        initial=electrolyte,
+        left=Reservoir(electrolyte; potential=U, head=0.02),
+        right=Reservoir(electrolyte; potential=0.0),
+        porosity=n,
+        tortuosity=τ,
+        hydraulic_conductivity=K_h,
+        dispersivity=0.1,
+    )
+    run!(uniform, [100.0]; progress=false)
+    @test all(current_density(uniform, 100.0) .≈ σ * U / L)
+
+    # Without applied current, the diffusion potential of a binary electrolyte does not depend
+    # on the dispersion: the dispersive fluxes carry the charge α_L |q| ∇(Σ zᵢ cᵢ) = 0, and
+    # φ(0) − φ(L) = −β (RT/F) ln(c(0)/c(L)) with β = Σ zᵢ νᵢ Dᵢ / Σ zᵢ² νᵢ Dᵢ
+    ions = [Species("Mg+2", 2, 0.705e-9), Species("Cl-", -1, 2.03e-9)]
+    mgcl2(c) = Dict("Mg+2" => c, "Cl-" => 2c)
+    flowing(dispersivity) = Model1D(;
+        length=1.0e-3,
+        grid=collect(range(0, 1.0e-3; length=41)),
+        species=ions,
+        initial=mgcl2(0.1),
+        left=Reservoir(mgcl2(1.0); current_density=0.0, head=1.0e-3),
+        right=Reservoir(mgcl2(0.1); potential=0.0),
+        porosity=n,
+        tortuosity=τ,
+        hydraulic_conductivity=1.0e-7,
+        dispersivity,
+    )
+    z, D, ν = [2, -1], [0.705e-9, 2.03e-9], [1, 2]
+    β = sum(z .* ν .* D) / sum(z .^ 2 .* ν .* D)
+    exact = -β * GAS_CONSTANT * 298.15 / FARADAY * log(10.0)
+    dispersed = flowing(1.0e-3)
+    run!(dispersed, [1.0e5]; progress=false)
+    @test voltage(dispersed, 1.0e5) ≈ exact rtol = 2.0e-3
+
+    # Input checks
+    @test_throws ArgumentError column(; dispersivity=-1.0e-3)
+    @test_throws ArgumentError PorousMedium(; dispersivity=Inf)
 end
 
 @testset "Outflow boundary" begin
@@ -406,6 +543,17 @@ end
             right=Outflow(),
             hydraulic_conductivity=1.0e-6,
             electroosmotic_permeability=1.0e-8,
+        ),
+        Model1D(;                                  # Darcy flow with mechanical dispersion
+            length=0.01,
+            grid=collect(range(0, 0.01; length=21)),
+            species=SPECIES,
+            initial=Dict("Na+" => 10.0, "Cl-" => 10.0),
+            left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); potential=1.0, head=0.05),
+            right=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.0); potential=0.0),
+            hydraulic_conductivity=1.0e-6,
+            electroosmotic_permeability=1.0e-8,
+            dispersivity=1.0e-3,
         ),
         Model1D(;                                  # compartments with Darcy flow
             length=0.01,

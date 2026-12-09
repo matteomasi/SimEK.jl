@@ -52,9 +52,6 @@ In both cases, the concentration in a semi-infinite column is given by the solut
 \operatorname{erfc}\left( \frac{x + v t}{2 \sqrt{\tau D t}} \right) \right].
 ```
 
-The profiles are compared up to 48 h, while the column can be regarded as semi-infinite;
-the breakthrough curves at the outlet are not compared with this solution.
-
 In SimEK, the NP model is computed with the [`Electroneutrality`](@ref) formulation and
 the SSM with the [`Laplace`](@ref) formulation (uniform conductivity). The potential is fixed
 at the inlet; because no current crosses the outflow boundary, the current density is zero
@@ -175,46 +172,108 @@ for (case, model, _) in cases
 end
 #md nothing #hide
 
-# The figure shows (a) the concentration profiles after 48 h obtained with the NP model
-# and the SSM, (b) the electric potential at three times, and (c) the breakthrough curves.
-# In the NP model, the normalized concentration profiles of Mg²⁺ and Cl⁻ coincide,
-# whereas in the SSM, the two ions reach the outlet at different times.
+# The figure shows (a) the breakthrough curves, (b) the electric potential and (d) the
+# current density at three times, (c) the concentration profiles after 48 h, and the
+# diffusive and electromigration fluxes of (e) Mg²⁺ and (f) Cl⁻ after 48 h, computed with
+# [`species_flux`](@ref). In the NP model, the normalized concentration profiles of Mg²⁺
+# and Cl⁻ coincide,the current density is zero throughout the column, and the
+# electromigration flux accelerates Mg²⁺ and retards Cl⁻. 
+# In the SSM, the potential is uniform and the electromigration flux is therefore zero. 
+# Each ion therefore diffuses independently according to its own diffusion coefficient, 
+# and the two ions reach the outlet at different times. 
+# The resulting current density is not uniform, indicating that
+# charge conservation is not satisfied. The advective flux, ``q \bar{c}``, is not shown.
+
 #hide-begin
 colors = ["#0072B2", "#D55E00"]                   # ions (Okabe–Ito palette, colour-blind safe)
+light_colors = ["#56B4E9", "#E69F00"]             # ions, electromigration fluxes
 time_colors = ["#000000", "#CC79A7", "#009E73"]   # output times
 marker = (; markerstrokewidth=0, markersize=3.5)
 points = 1:16:length(x)
-# (a) Concentrations; the analytical solutions are drawn first, below the lines
-p1 = plot(;
-    title=@sprintf("(a) Concentration, t = %.0f h", t / 3600), xlabel="x (cm)", ylabel="c/cᵢₙ", legend=:topright
-)
-for k in eachindex(ions), (case, _, _) in cases
-    Dk = case == "NP" ? D_e : D[k]
-    scatter!(p1, x[points] .* 100, ogata_banks.(x[points], t, Dk) ./ c0; color=colors[k], label="", marker...)
+xm = (x[1:(end - 1)] .+ x[2:end]) ./ 2           # midpoints between the nodes (fluxes)
+time_label(tk) = @sprintf("t = %.0f h", tk / 3600)
+# Vertical range with space for a legend above the curves
+function headroom(curves, f)
+    return (lo=minimum(minimum, curves); hi=maximum(maximum, curves); (lo - 0.05(hi - lo), hi + f * (hi - lo)))
 end
+
+# (a) Breakthrough curves
+breakthrough(model, name) = [concentration(model, name, tk)[end] for tk in times]
+p1 = plot(; title="(a) Outlet, x = L", xlabel="t (d)", ylabel="c/cᵢₙ", legend=:bottomright)
 for (k, s) in enumerate(ions), (case, model, style) in cases
-    c = concentration(model, s.name, t) ./ (ν[k] * c0)
-    plot!(p1, x .* 100, c; color=colors[k], linestyle=style, label="SimEK, $(labels[s.name]), $case")
+    c = breakthrough(model, s.name) ./ (ν[k] * c0)
+    plot!(p1, times ./ 86400, c; color=colors[k], linestyle=style, label="SimEK, $(labels[s.name]), $case")
 end
-scatter!(p1, [NaN], [NaN]; color=:gray, label="analytical", marker...)
-# (b) Electric potential in the NP model
-p2 = plot(; title="(b) Electric potential, NP", xlabel="x (cm)", ylabel="φ (mV)", legend=:topright)
+
+# (b) Electric potential
+φ_np = [electric_potential(np, tk) .* 1000 for tk in profile_times]
+p2 = plot(;
+    title="(b) Electric potential", xlabel="x (cm)", ylabel="φ (mV)", ylims=headroom(φ_np, 0.7), legend=:topright
+)
 for (k, tk) in enumerate(profile_times)
     scatter!(p2, x[points] .* 100, potential_exact.(x[points], tk) .* 1000; color=time_colors[k], label="", marker...)
 end
 for (k, tk) in enumerate(profile_times)
-    label = @sprintf("SimEK, t = %.0f h", tk / 3600)
-    plot!(p2, x .* 100, electric_potential(np, tk) .* 1000; color=time_colors[k], label)
+    plot!(p2, x .* 100, φ_np[k]; color=time_colors[k], label="SimEK, NP, $(time_label(tk))")
+end
+for (k, tk) in enumerate(profile_times)
+    label = k == 1 ? "SimEK, SSM" : ""
+    plot!(p2, x .* 100, electric_potential(ssm, tk) .* 1000; color=:black, linestyle=:dot, label)
 end
 scatter!(p2, [NaN], [NaN]; color=:gray, label="analytical", marker...)
-# (c) Breakthrough curves
-breakthrough(model, name) = [concentration(model, name, tk)[end] for tk in times]
-p3 = plot(; title="(c) Outlet, x = L", xlabel="t (d)", ylabel="c/cᵢₙ", legend=:bottomright)
-for (k, s) in enumerate(ions), (case, model, style) in cases
-    c = breakthrough(model, s.name) ./ (ν[k] * c0)
-    plot!(p3, times ./ 86400, c; color=colors[k], linestyle=style, label="SimEK, $(labels[s.name]), $case")
+
+# (c) Concentrations
+p3 = plot(; title="(c) Concentration, $(time_label(t))", xlabel="x (cm)", ylabel="c/cᵢₙ", legend=:topright)
+for k in eachindex(ions), (case, _, _) in cases
+    Dk = case == "NP" ? D_e : D[k]
+    scatter!(p3, x[points] .* 100, ogata_banks.(x[points], t, Dk) ./ c0; color=colors[k], label="", marker...)
 end
-figure = plot(p1, p2, p3; layout=@layout([a b; c _]), size=(1000, 800), margin=5Plots.mm)
+for (k, s) in enumerate(ions), (case, model, style) in cases
+    c = concentration(model, s.name, t) ./ (ν[k] * c0)
+    plot!(p3, x .* 100, c; color=colors[k], linestyle=style, label="SimEK, $(labels[s.name]), $case")
+end
+scatter!(p3, [NaN], [NaN]; color=:gray, label="analytical", marker...)
+
+# (d) Current density
+i_ssm = [current_density(ssm, tk) .* 1000 for tk in profile_times]
+p4 = plot(;
+    title="(d) Current density", xlabel="x (cm)", ylabel="i (mA m⁻²)", ylims=headroom(i_ssm, 0.7), legend=:topright
+)
+for (k, tk) in enumerate(profile_times)
+    label = k == 1 ? "SimEK, NP" : ""
+    plot!(p4, xm .* 100, current_density(np, tk) .* 1000; color=:black, label)
+end
+for (k, tk) in enumerate(profile_times)
+    plot!(p4, xm .* 100, i_ssm[k]; color=time_colors[k], linestyle=:dot, label="SimEK, SSM, $(time_label(tk))")
+end
+
+# (e, f) Diffusive and electromigration fluxes of each ion
+function flux_panel(k, title)
+    name = ions[k].name
+    np_flux, ssm_flux = species_flux(np, name, t), species_flux(ssm, name, t)
+    curves = [np_flux.diffusion, np_flux.electromigration, ssm_flux.diffusion] .* 1e9
+    p = plot(;
+        title="$title $(labels[name]) fluxes, $(time_label(t))",
+        xlabel="x (cm)",
+        ylabel="J (nmol m⁻² s⁻¹)",
+        ylims=headroom([curves; [[0.0]]], 0.7),
+        legend=:topright,
+    )
+    plot!(p, xm .* 100, curves[1]; color=colors[k], label="SimEK, diffusion, NP")
+    plot!(p, xm .* 100, curves[2]; color=light_colors[k], label="SimEK, electromigration, NP")
+    plot!(p, xm .* 100, curves[3]; color=colors[k], linestyle=:dot, label="SimEK, diffusion, SSM")
+    plot!(
+        p,
+        xm .* 100,
+        ssm_flux.electromigration .* 1e9;
+        color=light_colors[k],
+        linestyle=:dot,
+        label="SimEK, electromigration, SSM",
+    )
+    return p
+end
+p5, p6 = flux_panel(1, "(e)"), flux_panel(2, "(f)")
+figure = plot(p1, p2, p3, p4, p5, p6; layout=(3, 2), size=(1000, 1200), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_coulombic_interactions.png")) #src
 println("\nFigure saved in ", joinpath(output, "1D_coulombic_interactions.png")) #src
 #hide-end

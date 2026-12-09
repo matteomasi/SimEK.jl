@@ -8,9 +8,12 @@
 # - electric potential φ (V), stored as unknowns 1...N and N+1.
 #
 # Equations, per unit bulk volume:
-#     n ∂cᵢ/∂t + ∇·Jᵢ = 0,    Jᵢ = −Dᵢ* (∇cᵢ + zᵢ cᵢ ∇ψ) + q cᵢ,    Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T)
-# with q the water flux, the sum of the Darcy flux −K_h ∇h (pressure-driven flow) and of
-# the electroosmotic flux −k_eo ∇φ. In one dimension, the water flux is uniform, and its
+#     n ∂cᵢ/∂t + ∇·Jᵢ = 0,    Jᵢ = −(Dᵢ* + α_L |q|) ∇cᵢ − Dᵢ* zᵢ cᵢ ∇ψ + q cᵢ,
+#     Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T)
+# where q is the water flux, i.e., the sum of the Darcy flux −K_h ∇h (pressure-driven flow) and of
+# the electroosmotic flux −k_eo ∇φ, and α_L the longitudinal dispersivity. The mechanical
+# dispersion α_L |q| acts on the concentration gradient only.
+# In one dimension, the water flux is uniform, and its
 # integration over the column gives
 #     q = [K_h (h(0) − h(L)) + k_eo (φ(0) − φ(L))] / L
 # The Darcy flux is constant; the electroosmotic flux is the mean of −k_eo ∂φ/∂x over the
@@ -57,6 +60,7 @@ struct NPPData
     formulation::Int            # POISSON, ELECTRONEUTRALITY or LAPLACE
     porosity::Float64
     Deff::Vector{Float64}       # n τ D (m² s⁻¹)
+    dispersivity::Float64       # longitudinal dispersivity α_L (m)
     z::Vector{Float64}
     f_RT::Float64               # F / (R T) (V⁻¹)
     ε_F::Float64                # ε_eff / F (mol V⁻¹ m⁻¹)
@@ -103,13 +107,38 @@ update_water_flux!(d::NPPData, u::AbstractMatrix) = update_water_flux!(d, vec(u)
 edge_water_flux(edge::VoronoiFVM.Edge, d::NPPData) = VoronoiFVM.project(edge, (d.q_water[],))
 edge_water_flux(h::Real, d::NPPData) = d.q_water[] * h
 
+@doc raw"""
+    species_edge_flux(data, i, c_k, c_l, Δψ, qh, q)
+
+Nernst–Planck flux of species `i` from node ``k`` to node ``l``, multiplied by the edge
+length ``h``, for the concentrations `c_k` and `c_l`, the dimensionless potential difference
+`Δψ`, the product `qh` of the water flux and the edge length, and the water flux `q`
+(m s⁻¹). The flux is
+
+```math
+J_i = -(D_i^* + \alpha_L |q|) \nabla c_i - D_i^* z_i c_i \nabla\psi + q c_i .
+```
+
+The mechanical dispersion coefficient ``\alpha_L |q|`` is added to the effective diffusion
+coefficient in the term of the concentration gradient, but not in the electromigration term.
+The flux is computed by [`sg_flux`](@ref) with the hydrodynamic dispersion coefficient
+``D_h = D_i^* + \alpha_L |q|`` and the reduced charge number ``z_i D_i^* / D_h``, so that
+the drift velocity of electromigration, ``D_i^* z_i \nabla\psi``, is preserved. Without
+dispersion, ``D_h = D_i^*`` and the reduced charge number equals ``z_i``.
+"""
+@inline function species_edge_flux(d::NPPData, i, c_k, c_l, Δψ, qh, q)
+    Dh = d.Deff[i] + d.dispersivity * abs(q)
+    z = iszero(Dh) ? d.z[i] : d.z[i] * d.Deff[i] / Dh
+    return sg_flux(Dh, z, c_k, c_l, Δψ, qh)
+end
+
 function npp_flux!(f, u, edge, d::NPPData)
     iφ = d.nspecies + 1
     Δψ = d.f_RT * (u[iφ, 2] - u[iφ, 1])
     qh = edge_water_flux(edge, d)
     charge_flux = zero(Δψ)
     for i in 1:(d.nspecies)
-        f[i] = sg_flux(d.Deff[i], d.z[i], u[i, 1], u[i, 2], Δψ, qh)
+        f[i] = species_edge_flux(d, i, u[i, 1], u[i, 2], Δψ, qh, d.q_water[])
         charge_flux += d.z[i] * f[i]
     end
     if d.formulation == POISSON
@@ -168,7 +197,7 @@ function electrode_production!(f, u, d::NPPData)
         ul(s) = u[(l - 1) * n + s]
         Δψ = d.f_RT * (ul(n) - uk(n))
         qh = d.q_water[] * h
-        current = sum(d.z[s] * sg_flux(d.Deff[s], d.z[s], uk(s), ul(s), Δψ, qh) for s in 1:(d.nspecies)) / h
+        current = sum(d.z[s] * species_edge_flux(d, s, uk(s), ul(s), Δψ, qh, d.q_water[]) for s in 1:(d.nspecies)) / h
         # Current from the electrode into the column (mol m⁻² s⁻¹ of charge)
         i = ireg == 1 ? current : -current
         node = ireg == 1 ? k : l
@@ -290,6 +319,7 @@ function TransportProblem(
         formulation_code(potential),
         medium.porosity,
         [effective_diffusion(medium, s) for s in species],
+        medium.dispersivity,
         [Float64(s.z) for s in species],
         FARADAY / (GAS_CONSTANT * temperature),
         effective_permittivity(medium) / FARADAY,

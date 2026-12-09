@@ -3,8 +3,8 @@
 @doc raw"""
     Model1D(; length, grid, species, initial, left, right, potential=Electroneutrality(),
             porosity=1.0, tortuosity=1.0, relative_permittivity=WATER_RELATIVE_PERMITTIVITY,
-            electroosmotic_permeability=0.0, hydraulic_conductivity=0.0, temperature=298.15, area=nothing,
-            database=nothing, input=nothing, threads=1)
+            electroosmotic_permeability=0.0, hydraulic_conductivity=0.0, dispersivity=0.0,
+            temperature=298.15, area=nothing, database=nothing, input=nothing, threads=1)
 
 One-dimensional model of electrokinetic transport in a water-saturated porous medium
 between two boundaries at ``x = 0`` (`left`) and ``x = L`` (`right`), with ``L`` = `length`
@@ -27,7 +27,8 @@ between two boundaries at ``x = 0`` (`left`) and ``x = L`` (`right`), with ``L``
 - `potential`: formulation of the potential equation: [`Electroneutrality`](@ref)
   (default), [`Poisson`](@ref) or [`Laplace`](@ref).
 - `porosity`, `tortuosity`, `relative_permittivity`, `electroosmotic_permeability`,
-  `hydraulic_conductivity`: properties of the medium (see [`PorousMedium`](@ref)).
+  `hydraulic_conductivity`, `dispersivity`: properties of the medium (see
+  [`PorousMedium`](@ref)).
 - `temperature`: temperature (K).
 - `area`: cross-sectional area of the column (m²), required with electrode compartments.
 
@@ -47,7 +48,12 @@ is constant; the second, the electroosmotic flux, is the mean of
 in from one boundary and out at the other; a compartment downstream overflows, and a
 compartment upstream is refilled with deionised water, so that their volumes remain
 constant. At an [`Outflow`](@ref) boundary, the solutes leave the column with the water.
-Mechanical dispersion is not included.
+
+Mechanical dispersion is described by the longitudinal dispersivity ``\alpha_L`` (m,
+`dispersivity`): the mechanical dispersion coefficient ``\alpha_L |q|`` is added to the
+effective diffusion coefficient in the term of the concentration gradient, but not in the
+electromigration term (see [Mechanical dispersion](@ref dispersion)). With the default
+value ``\alpha_L = 0``, mechanical dispersion is not included.
 
 The initial and boundary compositions must be electroneutral. The model is run with
 [`run!`](@ref), and the results are obtained with [`concentration`](@ref),
@@ -100,6 +106,7 @@ function Model1D(;
     relative_permittivity::Real=WATER_RELATIVE_PERMITTIVITY,
     electroosmotic_permeability::Real=0.0,
     hydraulic_conductivity::Real=0.0,
+    dispersivity::Real=0.0,
     temperature::Real=298.15,
     area::Union{Real,Nothing}=nothing,
     database::Union{AbstractString,Nothing}=nothing,
@@ -108,7 +115,7 @@ function Model1D(;
 )
     x = _coordinates(length, grid)
     medium = PorousMedium(;
-        porosity, tortuosity, relative_permittivity, electroosmotic_permeability, hydraulic_conductivity
+        porosity, tortuosity, relative_permittivity, electroosmotic_permeability, hydraulic_conductivity, dispersivity
     )
     _check_electric_conditions(potential, left, right)
     q_darcy = _darcy_flux(medium, left, right, x[end])
@@ -380,6 +387,8 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
         q_D,
         " m/s",
     )
+    α_L = m.medium.dispersivity
+    α_L == 0 || println(io, "  mechanical dispersion: α_L = ", α_L, " m")
     m.chemistry === nothing ||
         println(io, "  reactions: PhreeqcRM, ", Base.length(m.chemistry.chemistry.components), " components")
     return print(
@@ -568,10 +577,66 @@ function current_density(model::Model1D, t::Real)
         h = model.x[k + 1] - model.x[k]
         Δψ = d.f_RT * (u[iφ, k + 1] - u[iφ, k])
         for s in 1:(d.nspecies)
-            i[k] += d.z[s] * sg_flux(d.Deff[s], d.z[s], u[s, k], u[s, k + 1], Δψ, q * h) / h
+            i[k] += d.z[s] * species_edge_flux(d, s, u[s, k], u[s, k + 1], Δψ, q * h, q) / h
         end
     end
     return FARADAY .* i
+end
+
+@doc raw"""
+    species_flux(model, name, t) -> NamedTuple
+
+Flux of species `name` (mol m⁻² s⁻¹, per unit cross-sectional area of the porous medium) in the
+``+x`` direction at output time `t` (s), and the individual flux components. The values refer to the
+midpoints between neighbouring nodes, as for [`current_density`](@ref). The named tuple
+contains the following vectors:
+
+- `total`: the total flux ``J`` of the transport equations;
+- `darcy`: the advective flux by Darcy flow, ``q_D \bar{c}``;
+- `electroosmosis`: the advective flux by electroosmosis, ``q_{eo} \bar{c}``;
+- `electromigration`: the electromigration flux,
+  ``J_\mathrm{em} = -D^* z (F / R T) \, \bar{c} \, \Delta\phi / h``;
+- `dispersion`: the flux by mechanical dispersion,
+  ``J_\mathrm{md} = -\alpha_L |q| \, \Delta c / h``;
+- `diffusion`: the diffusive flux,
+  ``J - q_D \bar{c} - q_{eo} \bar{c} - J_\mathrm{em} - J_\mathrm{md}``,
+
+where ``\bar{c}`` is the mean of the concentrations at the two nodes, ``\Delta c`` and
+``\Delta\phi`` the differences of the concentration and of the potential between them, ``h``
+their distance, ``D^*`` the effective diffusion coefficient, ``z`` the charge number of the
+species, ``\alpha_L`` the dispersivity and ``q = q_D + q_{eo}`` the water flux. The diffusive
+flux is computed as the residual between the total flux and the other components, ensuring
+that their sum exactly matches the flux used in the mass balance.
+
+The total flux is computed using the Scharfetter–Gummel scheme, which combines advection,
+electromigration, diffusion and mechanical dispersion into a single flux approximation rather
+than treating them separately. Consequently, the diffusive flux reported by `species_flux` is
+computed as the residual after subtracting the advective, electromigration and mechanical
+dispersion contributions from the total flux. It therefore also accounts for the discretisation errors arising from the separate 
+approximations of these contributions.
+"""
+function species_flux(model::Model1D, name::AbstractString, t::Real)
+    s = findfirst(sp -> sp.name == name, model.species)
+    s === nothing && throw(ArgumentError("Unknown species \"$name\""))
+    u = model.results[_time_index(model, t)]
+    d = model.problem.data
+    iφ = d.nspecies + 1
+    q_eo = electroosmotic_flux(d, u)
+    q = d.q_darcy + q_eo
+    n = Base.length(model.x) - 1
+    total, darcy, electroosmosis, electromigration, dispersion = (zeros(n) for _ in 1:5)
+    for k in 1:n
+        h = model.x[k + 1] - model.x[k]
+        c = (u[s, k] + u[s, k + 1]) / 2
+        Δφ = u[iφ, k + 1] - u[iφ, k]
+        total[k] = species_edge_flux(d, s, u[s, k], u[s, k + 1], d.f_RT * Δφ, q * h, q) / h
+        darcy[k] = d.q_darcy * c
+        electroosmosis[k] = q_eo * c
+        electromigration[k] = -d.Deff[s] * d.z[s] * d.f_RT * c * Δφ / h
+        dispersion[k] = -d.dispersivity * abs(q) * (u[s, k + 1] - u[s, k]) / h
+    end
+    diffusion = total .- darcy .- electroosmosis .- electromigration .- dispersion
+    return (; total, darcy, electroosmosis, electromigration, dispersion, diffusion)
 end
 
 @doc raw"""

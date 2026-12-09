@@ -45,6 +45,7 @@ example_groups = [
         "benchmarks/1D/1D_binary_fixed_current.jl" => "Binary electrolyte, fixed current",
         "benchmarks/1D/1D_benchmark_krabbenhoft.jl" => "Krabbenhøft and Krabbenhøft benchmark",
         "benchmarks/1D/1D_benchmark_phreeqc.jl" => "PHREEQC Ampere benchmark",
+        "benchmarks/1D/1D_dispersion_phreeqc.jl" => "Mechanical dispersion: PHREEQC benchmark",
     ],
     "Other examples" => ["misc/1D_compartments_fixed_voltage.jl" => "1D setup with electrode compartments and controlled voltage"],
 ]

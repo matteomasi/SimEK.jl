@@ -42,7 +42,7 @@ obtained from the PHREEQC database and input, respectively (see [Geochemical rea
 ## Porous medium
 
 The porous medium is characterised by `porosity`, `tortuosity`, `relative_permittivity`,
-`electroosmotic_permeability` and `hydraulic_conductivity` (see [`PorousMedium`](@ref)). The effective diffusion coefficient of each species 
+`electroosmotic_permeability`, `hydraulic_conductivity` and `dispersivity` (see [`PorousMedium`](@ref)). The effective diffusion coefficient of each species 
 is given by ``D_i^* = n \tau D_i``. The `temperature` (K) determines the ``F/(R T)`` factor 
 in the electromigration term.
 
@@ -75,13 +75,23 @@ left = Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); potential=1.0, head=0.1)
 right = Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); potential=0.0)   # head = 0
 ```
 
-Mechanical dispersion is not included: the species are spread by molecular diffusion
-alone. At a downstream reservoir, the concentrations are fixed; where they differ from
-those of the outflowing pore water, a boundary layer of thickness of the order of
-``D_i^* / q`` forms next to the reservoir.
+### Mechanical dispersion
 
-The following example defines a porous medium with electroosmotic and Darcy flow.
-Properties that are not specified take their default values.
+Mechanical dispersion is enabled by setting a positive longitudinal dispersivity, `\alpha_L` 
+(m, `dispersivity`). With the default value of 0, species diffusion is due to molecular 
+diffusion alone. The mechanical dispersion coefficient, `\alpha_L |q|`, is added to the 
+effective diffusion coefficient in the concentration-gradient term only; it does not affect 
+ionic mobilities or electrical conductivity (see [Mechanical dispersion]\(@ref dispersion)). 
+The mechanical dispersion flux is returned by `species_flux` as the `dispersion` component.
+
+If a downstream reservoir (`Reservoir`) is used as the outflow boundary condition, 
+concentrations are fixed. If they differ from those in the outflowing pore water, 
+a boundary layer forms next to the reservoir, with a characteristic thickness 
+of the order of `\( (D_i^\* + \alpha_L |q|)/|q| \)`. 
+Using an `Outflow` boundary avoids this boundary layer.
+
+The following example defines a porous medium with electroosmotic and Darcy flow, 
+as well as mechanical dispersion. Unspecified properties retain their default values.
 
 ```julia
 soil = PorousMedium(;
@@ -89,6 +99,7 @@ soil = PorousMedium(;
     tortuosity=0.5,
     electroosmotic_permeability=5.0e-9, # m² V⁻¹ s⁻¹
     hydraulic_conductivity=1.0e-8,      # m s⁻¹
+    dispersivity=1.0e-3,                # m
 )
 ```
 
