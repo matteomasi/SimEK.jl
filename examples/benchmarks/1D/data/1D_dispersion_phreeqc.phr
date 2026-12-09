@@ -1,0 +1,101 @@
+# PHREEQC Ampere reference solution for examples/benchmarks/1D/1D_dispersion_phreeqc.jl.
+#
+# Run from this folder with the database minteq.v4.dat of PhreeqcRM:
+#     phreeqc 1D_dispersion_phreeqc.phr 1D_dispersion_phreeqc.out <path>/minteq.v4.dat
+# Output, for the dispersivities 1 mm and 10 mm:
+#     1D_dispersion_phreeqc_profiles_1mm.tsv, 1D_dispersion_phreeqc_profiles_10mm.tsv:
+#         all cells after 60 shifts (3e5 s, 0.6 pore volumes);
+#     1D_dispersion_phreeqc_outlet_1mm.tsv, 1D_dispersion_phreeqc_outlet_10mm.tsv:
+#         last cell after each shift.
+#
+# Column: 0.1 m, 100 cells of 1 mm, porosity 0.4, tortuosity factor 0.5. Darcy flux 8e-8 m/s,
+# pore-water velocity v = 2e-7 m/s; the time step of 5000 s is the time in which the water
+# flows through one cell (one shift). The pore diffusion coefficient tau * Dw = 0.5 Dw is
+# given by the porosity exponent ln(0.5) / ln(0.4) = 0.7565 of -multi_d, so that the
+# effective coefficient is n * tau * Dw. The inflow (solution 0) has a constant composition
+# (boundary condition "constant"); at the outlet the solutes leave by advection ("flux").
+# The dispersive mixing of PHREEQC acts on whole solutions, with the same factor for all
+# species, whereas the multicomponent diffusion (-multi_d) is computed with Dw.
+# Solution 200 keeps the initial composition of the column for the second run.
+
+SOLUTION_SPECIES
+H+ = H+;  log_k 0;  -dw 9.31e-9
+Mg+2 = Mg+2;  log_k 0;  -dw 0.705e-9
+Cl- = Cl-;  log_k 0;  -dw 2.03e-9
+H2O = OH- + H+;  log_k -13.997;  delta_h 55.81 kJ;  -gamma 3.5 0;  -dw 5.27e-9
+
+SOLUTION 0  inflow
+pH 7;  Mg 1;  Cl 2 charge
+SOLUTION 1-100  initial pore water
+pH 7;  Mg 0.01;  Cl 0.02 charge
+SOLUTION 200  copy of the initial pore water
+pH 7;  Mg 0.01;  Cl 0.02 charge
+END
+
+# Run 1: dispersivity 1 mm. Each output writes its own lines (-new_line false): the
+# profiles after 60 shifts, and the last cell after each shift.
+SELECTED_OUTPUT 1
+-file 1D_dispersion_phreeqc_profiles_1mm.tsv
+-reset false
+-new_line false
+USER_PUNCH 1
+10 if abs(total_time - 3e5) > 1 then end
+20 t$ = chr$(9)
+30 if cell_no = 0 then punch "x_m" + t$ + "pH" + t$ + "Mg" + t$ + "MgOH" + t$ + "Cl" + t$ + "H" + t$ + "OH" + eol$
+40 a$ = str_e$(dist, 12, 5) + t$ + str_e$(-la("H+"), 12, 5) + t$ + str_e$(mol("Mg+2") * 1e3, 12, 5)
+50 a$ = a$ + t$ + str_e$(mol("MgOH+") * 1e3, 12, 5) + t$ + str_e$(mol("Cl-") * 1e3, 12, 5)
+60 punch a$ + t$ + str_e$(mol("H+") * 1e3, 12, 5) + t$ + str_e$(mol("OH-") * 1e3, 12, 5) + eol$
+SELECTED_OUTPUT 2
+-file 1D_dispersion_phreeqc_outlet_1mm.tsv
+-reset false
+-new_line false
+USER_PUNCH 2
+10 if cell_no <> 100 then end
+20 t$ = chr$(9)
+30 if total_time = 0 then punch "time_s" + t$ + "Mg" + t$ + "Cl" + eol$
+40 punch str_e$(total_time, 12, 5) + t$ + str_e$(mol("Mg+2") * 1e3, 12, 5) + t$ + str_e$(mol("Cl-") * 1e3, 12, 5) + eol$
+
+TRANSPORT
+-cells 100
+-lengths 100*0.001
+-shifts 200
+-time_step 5000
+-initial_time 0
+-flow_direction forward
+-boundary_conditions constant flux
+-dispersivities 100*0.001
+-multi_d true 1e-9 0.4 0.0 0.7565 false
+-punch_cells 0-100
+-punch_frequency 1
+-print_frequency 200
+END
+
+# Run 2: dispersivity 10 mm, from the initial pore water. COPY is performed at the end of a
+# simulation and requires no calculation, so that nothing is written to the output files.
+COPY solution 200 1-100
+END
+SELECTED_OUTPUT 1
+-file 1D_dispersion_phreeqc_profiles_10mm.tsv
+-reset false
+-new_line false
+USER_PUNCH 1
+10 if abs(total_time - 3e5) > 1 then end
+20 t$ = chr$(9)
+30 if cell_no = 0 then punch "x_m" + t$ + "pH" + t$ + "Mg" + t$ + "MgOH" + t$ + "Cl" + t$ + "H" + t$ + "OH" + eol$
+40 a$ = str_e$(dist, 12, 5) + t$ + str_e$(-la("H+"), 12, 5) + t$ + str_e$(mol("Mg+2") * 1e3, 12, 5)
+50 a$ = a$ + t$ + str_e$(mol("MgOH+") * 1e3, 12, 5) + t$ + str_e$(mol("Cl-") * 1e3, 12, 5)
+60 punch a$ + t$ + str_e$(mol("H+") * 1e3, 12, 5) + t$ + str_e$(mol("OH-") * 1e3, 12, 5) + eol$
+SELECTED_OUTPUT 2
+-file 1D_dispersion_phreeqc_outlet_10mm.tsv
+-reset false
+-new_line false
+USER_PUNCH 2
+10 if cell_no <> 100 then end
+20 t$ = chr$(9)
+30 if total_time = 0 then punch "time_s" + t$ + "Mg" + t$ + "Cl" + eol$
+40 punch str_e$(total_time, 12, 5) + t$ + str_e$(mol("Mg+2") * 1e3, 12, 5) + t$ + str_e$(mol("Cl-") * 1e3, 12, 5) + eol$
+
+TRANSPORT
+-initial_time 0
+-dispersivities 100*0.01
+END

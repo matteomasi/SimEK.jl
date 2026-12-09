@@ -36,6 +36,10 @@ solutions or with PHREEQC.
   generated at the anode promotes the desorption of nickel from the porous medium. The
   results are compared with the Nernst–Planck module of PHREEQC
   ([Appelo, 2017](@ref examples-references)).
+- [Mechanical dispersion: PHREEQC benchmark](examples/benchmarks/1D/1D_dispersion_phreeqc.md)
+  (`1D_dispersion_phreeqc.jl`): this benchmark verifies the implementation of mechanical dispersion 
+  by simulating the injection of a MgCl₂ solution into a column, with no applied current, 
+  for two values of the longitudinal dispersivity (1 mm and 10 mm).
 
 ## Examples
 
