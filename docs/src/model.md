@@ -81,8 +81,9 @@ The Darcy flux is described by Darcy's law:
 where ``K_h`` (m s⁻¹) is the hydraulic conductivity and ``h`` (m) the piezometric head.
 The electroosmotic flux is described in the [Electroosmosis](@ref electroosmosis) section,
 and the water flux in one dimension in the section
-[Water flux in one dimension](@ref water-flux-1d). Mechanical dispersion, which is added to
-this flux when a dispersivity greater than 0 is set, is described in the section
+[Water flux in one dimension](@ref water-flux-1d). When a mechanical dispersion model is
+assigned to the porous medium (keyword `dispersion` of [`PorousMedium`](@ref)), the flux
+``\mathbf{J}_i`` also includes mechanical dispersion, which is described in the section
 [Mechanical dispersion](@ref dispersion).
 
 !!! note "Tortuosity factor"
@@ -108,14 +109,41 @@ a separate step (see [Coupling with geochemical reactions](@ref coupling)).
 Mechanical dispersion arises from variations in pore-water velocity at the pore scale, 
 which cause solutes to spread, preferentially along the direction of flow. 
 
-In one dimension, mechanical dispersion is parameterised by the longitudinal dispersivity 
-``\alpha_L`` (m), and the mechanical dispersion coefficient per unit bulk area is ``\alpha_L |q|``. 
-This coefficient is added to the effective diffusion coefficient in the concentration-gradient term 
-of the Nernst–Planck equation, but not in the electromigration term.
+Two dispersion models are available:
 
-Mechanical dispersion arises from pore-scale variations in water velocity and transports 
-dissolved ions with the pore water, without directly contributing to their electromigration mobility 
-(see constitutive equations in [Revil et al., 2011](@ref model-references)). 
+- [`Dispersivity`](@ref) uses the longitudinal and transverse dispersivities ``\alpha_L``
+  and ``\alpha_T`` (m). The longitudinal and transverse mechanical dispersion coefficients
+  per unit bulk area (m² s⁻¹) are the same for all species:
+
+  ```math
+  D_D^L = \alpha_L |\mathbf{q}|, \qquad D_D^T = \alpha_T |\mathbf{q}|.
+  ```
+
+- [`CompoundSpecific`](@ref) implements a compound-specific dispersion model (see
+  [Rolle et al. (2018)](@ref model-references)), in which the transverse coefficient depends
+  on the aqueous diffusion coefficient of each species. The coefficients of species ``i``
+  per unit bulk area (m² s⁻¹) are
+
+  ```math
+  D_D^L = \frac{|\mathbf{q}| \, d}{2}, \qquad
+  D_{D,i}^T = n D_i \left( \frac{Pe_i^2}{Pe_i + 2 + 4 \delta^2} \right)^\beta, \qquad
+  Pe_i = \frac{v d}{D_i},
+  ```
+
+  where ``d`` (m) is the mean grain diameter, ``v = |\mathbf{q}|/n`` (m s⁻¹) the seepage
+  velocity and ``Pe_i`` (–) the grain Péclet number. The parameter ``\delta`` (–) is the
+  ratio of the length of a pore channel to its hydraulic radius, and ``\beta`` (–) is an
+  empirical exponent that accounts for incomplete mixing in the pore channels. Rolle et al.
+  (2018) write these coefficients per unit volume of pore water; in SimEK, they are
+  multiplied by the porosity, so that they apply per unit bulk area.
+
+In one dimension, only the longitudinal coefficient ``D_D^L`` is used. This coefficient is
+added to the effective diffusion coefficient in the concentration-gradient term of the
+Nernst–Planck equation, but not in the electromigration term.
+
+Mechanical dispersion transports the dissolved ions with the pore water and does not
+contribute directly to their electromigration mobility (see the constitutive equations in
+[Revil et al., 2011](@ref model-references)).
 Electromigration, in contrast, describes the motion of ions relative to the water under an electric field. 
 The ionic mobilities are related to the molecular diffusion coefficients through the Nernst–Einstein relation. 
 Consequently, the electric conductivity ``\sigma`` (see [Electric potential](@ref electric-potential)) 
@@ -306,9 +334,9 @@ exclusively by advection, with no diffusive or electromigration flux across the 
 where ``\boldsymbol{\nu}`` is the outward unit normal vector and ``q_\mathrm{out} \ge 0``
 the water flux out of the domain. The diffusive and electromigration fluxes across the
 boundary are therefore zero, as in the outlet condition of Danckwerts. A fixed concentration
-at the outlet would instead produce a boundary layer in which the concentration changes from
-that of the pore water to that of the reservoir, over a distance of the order of
-``D_i^* / q``.
+at the outlet would instead produce a boundary layer, with a thickness of the order of
+``D_i^* / q``, across which the concentration changes from the pore-water concentration to
+the reservoir concentration.
 
 The electric current across an outflow boundary is zero. In one dimension, the current density is
 consequently zero along the column, and the potential is prescribed at the other boundary.
@@ -355,7 +383,7 @@ J_{i,kl} = \frac{D_{h,i}}{h_{kl}} \left[ B(x_{i,kl})\, c_{i,k} - B(-x_{i,kl})\, 
 \qquad B(x) = \frac{x}{e^x - 1},
 ```
 
-with ``D_{h,i} = D_i^* + \alpha_L |q|`` the hydrodynamic dispersion coefficient,
+where ``D_{h,i} = D_i^* + D_D^L`` is the hydrodynamic dispersion coefficient,
 ``\Delta\phi_{kl} = \phi_l - \phi_k`` and ``q_{kl}`` the water flux from ``k`` to ``l``
 ([`SimEK.species_edge_flux`](@ref)). The factor ``D_i^* / D_{h,i}`` in ``x_{i,kl}``
 ensures that the electromigration term contains the effective diffusion coefficient only;
@@ -370,8 +398,8 @@ concentrations, coupled with algebraic equations for the potential (which has no
 term). It is integrated in time with adaptive steps and error control, by the Rosenbrock
 method `Rodas5P` or by the variable-order backward differentiation formulas `FBDF` of
 [OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl) (see [`run!`](@ref)). The
-potential is excluded from the error control, because its accuracy follows from that of the
-concentrations.
+potential is excluded from the error control, because its accuracy is determined by the
+accuracy of the concentrations.
 
 Both methods are implicit and are therefore suited to the stiff system comprising the
 transport equations and the electric potential equation. They both use the
@@ -400,10 +428,10 @@ within this tolerance, with relative errors typically of the order of `reltol`.
 
 The characteristic times of the geochemical reactions can span several orders
 of magnitude, and the appropriate description of each reaction therefore 
-depends on their rates relative to those of the transport processes. Reactions that 
+depends on its rate relative to the rates of the transport processes. Reactions that 
 are much faster than transport, such as acid–base and most aqueous complexation reactions, 
 can be described under the local chemical equilibrium assumption. In contrast, reactions whose time
-scales are comparable to or longer than that of transport, as is often the case for mineral
+scales are comparable to or longer than the time scale of transport, as is often the case for mineral
 dissolution and precipitation, are required to be described by kinetic rate laws
 ([Masi et al., 2019](@ref model-references)). 
 
@@ -418,7 +446,8 @@ each step:
    reactions;
 2. the concentrations of the transported species are passed to PhreeqcRM, which integrates
    the kinetic reactions over ``\Delta t_c`` and establishes equilibrium in every node;
-3. the concentrations after the reactions replace those of the transported species.
+3. the concentrations of the transported species are replaced by the concentrations
+   computed by PhreeqcRM after the reactions.
 
 Minerals, exchangers, surfaces and other reactants remain in the PhreeqcRM cells and are
 not transported. The nodes of reservoirs keep their composition; the nodes of electrode
@@ -428,7 +457,7 @@ potential is computed again for the concentrations after the reactions.
 
 The splitting error decreases in proportion to ``\Delta t_c``. It is largest at sharp
 reaction fronts, such as an acid front advancing in a carbonate medium, and the coupling
-step is chosen by comparing the results with those of a shorter step.
+step is chosen by comparing the results with the results obtained with a shorter step.
 
 Each PhreeqcRM cell contains 1 L of pore water; the amounts of minerals and other reactants
 in the PHREEQC input are therefore per litre of pore water. Concentrations are exchanged as
