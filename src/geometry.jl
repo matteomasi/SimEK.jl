@@ -39,7 +39,7 @@ abstract type Geometry end
 @doc raw"""
     Geometry1D(; area=nothing)
 
-Create the geometry of a one-dimensional model, a column along the ``x`` axis. The geometry
+Create the geometry for `Model1D` which consists of a column along the ``x`` axis. The geometry
 is created without domains, which are then added with [`add_domain!`](@ref).
 
 The first domain defines the extent of the column. Its two ends are the boundaries of the
@@ -162,13 +162,13 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", geometry::Geometry1D)
     area = geometry.area === nothing ? "not given" : "$(geometry.area) m²"
-    print(io, "Geometry of a one-dimensional model (column along x)")
+    print(io, "Model1D geometry")
     print(io, "\n  Cross-sectional area: ", area)
     if isempty(geometry.domains)
         print(io, "\n  No domains")
         return nothing
     end
-    print(io, "\n  Domains, in the order of definition:")
+    print(io, "\n  Domains:")
     width = maximum(length(repr(name)) for (name, _) in geometry.domains)
     for (name, shape) in geometry.domains
         print(io, "\n    ", rpad(repr(name), width), "  ", shape)
