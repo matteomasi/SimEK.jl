@@ -35,6 +35,10 @@ SimEK.concentration_vector
 SimEK.charge_imbalance
 SimEK.effective_diffusion
 SimEK.effective_permittivity
+SimEK.DispersionModel
+SimEK.longitudinal_dispersivity
+SimEK.longitudinal_dispersion
+SimEK.transverse_dispersion
 ```
 
 ## Boundaries and coupling
