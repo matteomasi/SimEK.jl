@@ -6,7 +6,7 @@ acid front is generated at the anode, which desorbs nickel from the surface of a
 medium. PhreeqcRM computes the surface complexation and the aqueous speciation. The case is
 based on the benchmark of [Sprocati et al. (2019)](@ref phreeqc-benchmark-references), with
 different parameter values. It is solved here in one dimension, and the results are compared
-with those of the Nernst–Planck module of PHREEQC version "Ampere"
+with the results of the Nernst–Planck module of PHREEQC version "Ampere"
 ([Appelo, 2017](@ref phreeqc-benchmark-references)), which can be found at:
 [https://www.hydrochemistry.eu/exmpls/electro_dif.html](https://www.hydrochemistry.eu/exmpls/electro_dif.html).
 
