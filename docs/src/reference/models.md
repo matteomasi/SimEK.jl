@@ -9,7 +9,7 @@ run!
 ## Results
 
 ```@docs
-coordinates
+coordinates(::Model1D)
 output_times
 concentration
 electric_potential
