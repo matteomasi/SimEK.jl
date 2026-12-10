@@ -61,8 +61,8 @@ Nernst–Planck equation ([Rolle et al., 2018](@ref model-references)):
 ```
 
 where ``D_i^* = n \tau D_i`` (m² s⁻¹) is the effective diffusion coefficient, ``n`` (–) the
-porosity, ``\tau`` (–) the tortuosity factor (``0 < \tau \le 1``) and ``D_i`` (m² s⁻¹) the
-diffusion coefficient in free water.
+porosity, ``\tau`` (–) the tortuosity factor (``0 < \tau \le 1``) and ``D_i`` (m² s⁻¹) the 
+aqueous diffusion coefficient.
 
 The water flux ``\mathbf{q}`` (m s⁻¹) is the sum of the Darcy flux
 ``\mathbf{q}_D``, driven by the pressure gradient, and of the electroosmotic flux ``\mathbf{q}_{eo}``
@@ -133,9 +133,8 @@ Two dispersion models are available:
   where ``d`` (m) is the mean grain diameter, ``v = |\mathbf{q}|/n`` (m s⁻¹) the seepage
   velocity and ``Pe_i`` (–) the grain Péclet number. The parameter ``\delta`` (–) is the
   ratio of the length of a pore channel to its hydraulic radius, and ``\beta`` (–) is an
-  empirical exponent that accounts for incomplete mixing in the pore channels. Rolle et al.
-  (2018) write these coefficients per unit volume of pore water; in SimEK, they are
-  multiplied by the porosity, so that they apply per unit bulk area.
+  empirical exponent that accounts for incomplete mixing in the pore channels. In SimEK, 
+  the coefficients are multiplied by the porosity, so that they apply per unit bulk area.
 
 In one dimension, only the longitudinal coefficient ``D_D^L`` is used. This coefficient is
 added to the effective diffusion coefficient in the concentration-gradient term of the
