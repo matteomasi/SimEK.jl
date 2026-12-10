@@ -38,10 +38,9 @@
 """
     PROGRESS_INTERVAL
 
-Minimum wall-clock time (s) between two updates of the progress line shown during a run
-when `progress=true`. The default is 0.5 s; 
-It can be changed by setting the variable: 
-`SimEK.PROGRESS_INTERVAL[] = 5.0`.
+Minimum wall-clock time (s) between two successive updates of the progress line, which is
+shown during a run when `progress=true`. The default value is 0.5 s; it can be changed by
+assignment, for example `SimEK.PROGRESS_INTERVAL[] = 5.0`.
 """
 const PROGRESS_INTERVAL = Ref(0.5)
 
@@ -54,7 +53,7 @@ formulation_code(::Poisson) = POISSON
 formulation_code(::Electroneutrality) = ELECTRONEUTRALITY
 formulation_code(::Laplace) = LAPLACE
 
-"Parameters passed to the VoronoiFVM callbacks."
+"Parameters of the transport problem that are passed to the VoronoiFVM callback functions."
 struct NPPData
     nspecies::Int
     formulation::Int            # POISSON, ELECTRONEUTRALITY or LAPLACE
@@ -89,11 +88,11 @@ water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy + electroosmotic_flux(d, u
 """
     update_water_flux!(data, u)
 
-Set the water flux of the callback data (sum of the Darcy flux and of the
-electroosmotic flux) to its value for the state `u` (unknowns × nodes, or the corresponding
-vector). The Darcy flux is constant; the electroosmotic flux depends on the potentials of
-the two boundary nodes. The water flux is held fixed over each time step and updated
-after it (see [`solve_transport`](@ref)).
+Update the water flux stored in the callback data for the state `u`, given as a matrix with
+one row per unknown and one column per node, or as the corresponding vector. The water flux
+is the sum of the Darcy flux, which is constant, and of the electroosmotic flux, which is
+computed from the potentials of the two boundary nodes. The water flux is held constant
+over each time step and updated at the end of the step (see [`solve_transport`](@ref)).
 """
 function update_water_flux!(d::NPPData, u::AbstractVector)
     d.q_water[] = water_flux(d, reshape(u, d.nspecies + 1, :))
@@ -110,21 +109,23 @@ edge_water_flux(h::Real, d::NPPData) = d.q_water[] * h
 @doc raw"""
     species_edge_flux(data, i, c_k, c_l, Δψ, qh, q)
 
-Nernst–Planck flux of species `i` from node ``k`` to node ``l``, multiplied by the edge
-length ``h``, for the concentrations `c_k` and `c_l`, the dimensionless potential difference
-`Δψ`, the product `qh` of the water flux and the edge length, and the water flux `q`
-(m s⁻¹). The flux is
+Compute the Nernst–Planck flux of species `i` from node ``k`` to node ``l``, multiplied by
+the edge length ``h``. The arguments are the concentrations `c_k` and `c_l` (mol m⁻³), the
+difference `Δψ` of the dimensionless potential ``\psi = F \phi / (R T)``, the product `qh`
+of the water flux and the edge length (m² s⁻¹), and the water flux `q` (m s⁻¹). The flux
+is given by
 
 ```math
-J_i = -(D_i^* + \alpha_L |q|) \nabla c_i - D_i^* z_i c_i \nabla\psi + q c_i .
+J_i = -(D_i^* + \alpha_L |q|) \nabla c_i - D_i^* z_i c_i \nabla\psi + q c_i
 ```
 
-The mechanical dispersion coefficient ``\alpha_L |q|`` is added to the effective diffusion
-coefficient in the term of the concentration gradient, but not in the electromigration term.
-The flux is computed by [`sg_flux`](@ref) with the hydrodynamic dispersion coefficient
+where ``\alpha_L`` (m) is the longitudinal dispersivity. The mechanical dispersion
+coefficient ``\alpha_L |q|`` is added to the effective diffusion coefficient in the
+concentration-gradient term only, and not in the electromigration term. The flux is
+computed by [`sg_flux`](@ref) with the hydrodynamic dispersion coefficient
 ``D_h = D_i^* + \alpha_L |q|`` and the reduced charge number ``z_i D_i^* / D_h``, so that
-the drift velocity of electromigration, ``D_i^* z_i \nabla\psi``, is preserved. Without
-dispersion, ``D_h = D_i^*`` and the reduced charge number equals ``z_i``.
+the electromigration term is unchanged. Without mechanical dispersion, ``D_h = D_i^*``, and
+the reduced charge number is equal to ``z_i``.
 """
 @inline function species_edge_flux(d::NPPData, i, c_k, c_l, Δψ, qh, q)
     Dh = d.Deff[i] + d.dispersivity * abs(q)
@@ -180,11 +181,12 @@ npp_bcondition!(f, u, bnode, d::NPPData) = boundary_terms!(f, u, bnode.region, d
 @doc raw"""
     electrode_production!(f, u, data)
 
-Production of H⁺ (anode) or OH⁻ (cathode) by water electrolysis in the electrode
-compartments under voltage control, added to the residual vector `f` for the state vector
-`u`. The electrode current equals the ionic current through the edge next to the compartment
-node, ``i = F \sum_i z_i J_i``, so that the compartment remains electroneutral; it is positive
-at the anode, where it flows into the column.
+Add to the residual vector `f` the production of H⁺ at the anode and of OH⁻ at the
+cathode by water electrolysis, for the electrode compartments under voltage control and the
+state vector `u`. The electrode current density is set equal to the ionic current density
+through the edge adjacent to the compartment node, ``i = F \sum_j z_j J_j``, so that the
+compartment remains electroneutral. The current density is positive at the anode, where
+the current enters the column.
 """
 function electrode_production!(f, u, d::NPPData)
     n = d.nspecies + 1
@@ -258,9 +260,10 @@ end
 const PENALTY = VoronoiFVM.Dirichlet(Float64)
 
 """
-Nernst–Planck–Poisson problem on a grid: VoronoiFVM system, parameters, characteristic
-scales of the unknowns (used for the error tolerances of the time integration), and node
-coordinates of the one-dimensional grid.
+Transport problem on a one-dimensional grid. The structure contains the VoronoiFVM system,
+the parameters passed to the callback functions, the characteristic scale of each unknown,
+which defines the absolute error tolerances of the time integration, and the node
+coordinates of the grid.
 """
 struct TransportProblem
     system::VoronoiFVM.System
@@ -274,26 +277,31 @@ end
                      temperature, depth, flushing, production, electrode_current,
                      outflow, darcy_flux=0.0)
 
-Assemble the Nernst–Planck system with the equation `potential` for the electric
-potential. `bvalues` is a ``(N+1) \times`` (number of boundary regions) matrix of boundary
-values: Dirichlet values of the concentrations, and either the potential (V) or the current
-density applied at the boundary (A m⁻²), as indicated by the vector `fixed_potential`.
-`scales` contains the characteristic scale of each unknown.
+Assemble the Nernst–Planck system of the `species` in the porous `medium`, with the
+formulation `potential` of the potential equation. The boundary values are given by
+`bvalues`, a matrix with one row per unknown (the ``N`` concentrations and the potential)
+and one column per boundary region. Each column contains the prescribed concentrations
+and, as indicated by the vector `fixed_potential`, either the potential (V) or the current
+density applied at the boundary (A m⁻²). The vector `scales` contains the characteristic
+scale of each unknown.
 
-Boundary regions with a positive `depth` (``V/A``, m) are electrode compartments, with the
-flushing rate `flushing` (``Q/A``, m s⁻¹) and the production `production` (``R/A``,
-mol m⁻² s⁻¹, species × region); their concentrations are not fixed. In the regions where
-`electrode_current` is true (compartments under voltage control), the production is
-computed from the current instead (see [`electrode_production!`](@ref)).
+The boundary regions with a positive `depth` ``V/A`` (m), where ``V`` (m³) is the volume
+of the compartment and ``A`` (m²) the cross-sectional area, represent electrode
+compartments, and their concentrations are not prescribed. In these regions, `flushing` is
+the flushing rate per unit area ``Q/A`` (m s⁻¹), and `production` is the production by
+electrolysis per unit area ``R/A`` (mol m⁻² s⁻¹), given as a matrix with one row per
+species and one column per region. In the regions where `electrode_current` is true, which
+correspond to compartments under voltage control, the production is instead computed from
+the current (see [`electrode_production!`](@ref)).
 
-In the regions where `outflow` is true, the concentrations are not fixed, and the solutes
-leave the domain with the water only, at the rate ``q_\mathrm{out} c_i``, where
-``q_\mathrm{out} \ge 0`` is the water flux out of the domain; the applied current density in
-`bvalues` is zero.
+In the regions where `outflow` is true, the concentrations are not prescribed, and the
+solutes leave the domain with the water at the rate ``q_\mathrm{out} c_i``, where
+``q_\mathrm{out} \ge 0`` (m s⁻¹) is the water flux out of the domain. The applied current
+density in `bvalues` is zero in these regions.
 
-`darcy_flux` (m s⁻¹) is the Darcy flux (pressure-driven flow) in the ``+x`` direction,
-uniform and constant on the one-dimensional grid; the electroosmotic flux is added to it to
-give the water flux.
+The Darcy flux `darcy_flux` (m s⁻¹), positive in the ``+x`` direction, is uniform and
+constant on the one-dimensional grid. The water flux is obtained by adding the
+electroosmotic flux to the Darcy flux.
 """
 function TransportProblem(
     grid::ExtendableGrid,
@@ -407,8 +415,9 @@ end
 """
     ode_function(problem, u0, t0) -> (state, f)
 
-VoronoiFVM system state and ODE function (right-hand side, Jacobian and mass matrix) of
-the semi-discrete transport problem.
+Create the VoronoiFVM system state and the ODE function of the semi-discrete transport
+problem. The ODE function provides the right-hand side, the Jacobian and the mass matrix;
+the sparsity pattern of the Jacobian is determined from the state `u0` at time `t0`.
 """
 function ode_function(problem::TransportProblem, u0::AbstractMatrix, t0)
     nunknowns = size(u0, 1)
@@ -438,10 +447,12 @@ ResidualWorkspace(n) = ResidualWorkspace(zeros(n, 2), zeros(n))
 @doc raw"""
     residual!(r, u, problem, workspace)
 
-Residual of the semi-discrete equations without the storage terms, as assembled by
-VoronoiFVM, for the state vector `u` (unknowns × nodes, column-major), on the
-one-dimensional grid of the problem: edge fluxes times ``1/h``, reactions times the Voronoi
-volumes of the nodes, and boundary terms. Unlike VoronoiFVM, no derivatives are computed.
+Compute the residual `r` of the semi-discrete equations, excluding the storage terms, for
+the state vector `u` on the one-dimensional grid of the problem. The state vector contains
+the unknowns of each node in turn. The residual is assembled as in VoronoiFVM: the edge
+fluxes are divided by the edge length ``h``, the reaction terms are multiplied by the
+Voronoi volumes of the nodes, and the boundary terms are added. Unlike VoronoiFVM, the
+function does not compute derivatives.
 """
 function residual!(r, u, problem::TransportProblem, w::ResidualWorkspace)
     d, x = problem.data, problem.x
@@ -476,8 +487,8 @@ end
 """
     solve_potential(problem, u0, t0=0.0) -> Matrix{Float64}
 
-Copy of the state `u0` (unknowns × nodes) with the potential computed by
-[`solve_potential!`](@ref).
+Return a copy of the state `u0` (one row per unknown, one column per node) in which the
+potential is computed by [`solve_potential!`](@ref) at time `t0`.
 """
 function solve_potential(problem::TransportProblem, u0::AbstractMatrix, t0=0.0)
     state, f = ode_function(problem, u0, t0)
@@ -488,9 +499,9 @@ end
 """
     solve_potential!(u, problem, f, state, t) -> u
 
-Solve the potential equation for the concentrations in the state vector `u` (Newton
-iteration), and replace the potential in `u` by the solution. Not applied with the
-Poisson formulation, where the potential is left as computed by the time integration.
+Solve the potential equation by Newton iteration for the concentrations in the state vector
+`u`, and replace the potential in `u` by the solution. With the Poisson formulation, the
+equation is not solved, and the potential computed by the time integration is retained.
 """
 function solve_potential!(u, problem::TransportProblem, f, state, t; maxiters=50)
     # With the Poisson formulation, the potential is set by charge imbalances far below the
@@ -519,36 +530,40 @@ end
     solve_transport(problem, u0, times; solver=:Rodas5P, reltol=1e-4, abstol=1e-6, progress=false)
         -> Vector{Matrix{Float64}}
 
-Integrate the transport problem from the state `u0` (unknowns × nodes) at `times[1]` and
-return the states at all `times` (the first one being `u0`).
+Integrate the transport problem from the state `u0` (one row per unknown, one column per
+node) at `times[1]`, and return the states at all `times`, the first of which corresponds
+to `u0`.
 
-The semi-discrete system is a differential-algebraic system in mass-matrix form (the
-equation of the potential has no storage term). It is integrated by the method `solver` of
-OrdinaryDiffEq.jl (one of [`SOLVERS`](@ref)), with adaptive time steps and error control;
-the time steps end exactly at `times`. The error tolerances are `reltol` (relative) and
-`abstol` times the largest concentration of each species (absolute).
+The semi-discrete system is a differential-algebraic system in mass-matrix form, because
+the potential equation has no storage term. It is integrated by the method `solver` of
+OrdinaryDiffEq.jl (one of [`SOLVERS`](@ref)) with adaptive time steps and error control,
+and the time steps are set to end exactly at `times`. The relative error tolerance is
+`reltol`, and the absolute tolerance of each species is `abstol` multiplied by its
+largest concentration.
 
-The potential is excluded from the error control. It is an algebraic variable, determined
-at each instant by the concentrations, so its accuracy follows from theirs. With the
-Poisson formulation, where the Debye length is not resolved, the potential responds to
-charge on the time scale ``\varepsilon / \sigma`` (of the order of ``10^{-9}`` s), and including it in the error
-estimate would force time steps of that size after any perturbation. With the other
-formulations, the time integration solves the potential equation only approximately, and
-the current density is sensitive to the remaining error; the potential of the initial and
-the returned states is therefore computed by [`solve_potential!`](@ref).
+The potential is excluded from the error control. As an algebraic variable, it is
+determined at each instant by the concentrations, and its accuracy therefore depends on
+theirs. With the Poisson formulation, where the Debye length is much smaller than the grid
+spacing, the potential responds to charge imbalances on the time scale
+``\varepsilon / \sigma`` (see [`charge_relaxation_time`](@ref)), of the order of
+``10^{-9}`` s. The inclusion of the potential in the error estimate would therefore force
+time steps of this size after any perturbation. With the other formulations, the potential
+equation is solved only approximately by the time integration, and the current density is
+sensitive to the remaining error. The potential of the initial and returned states is
+therefore computed by [`solve_potential!`](@ref).
 
-The method does not guarantee non-negative concentrations. Undershoots smaller than the
-absolute tolerance are accepted; time steps that produce larger negative concentrations
-are rejected and repeated with a smaller step.
+The time integration does not guarantee non-negative concentrations. Negative values whose
+magnitude is smaller than the absolute tolerance are accepted, whereas time steps that
+produce larger negative concentrations are rejected and repeated with a smaller step.
 
-The water flux is held fixed over each time step, with the electroosmotic flux computed
-from the potentials of the boundaries at the start of the step (see
-[`update_water_flux!`](@ref)). It is exact under voltage control; under current control,
-the error of the electroosmotic flux is of first order in the time step, which is small where the voltage changes slowly
-compared with the time step.
+The water flux is held constant over each time step, and the electroosmotic flux is
+computed from the boundary potentials at the start of the step (see
+[`update_water_flux!`](@ref)). Under voltage control, this procedure is exact. Under
+current control, the error of the electroosmotic flux is of first order in the time step,
+and it is small where the voltage changes slowly over a time step.
 
-With `progress=true`, the progress and elapsed time are printed at intervals of
-[`PROGRESS_INTERVAL`](@ref) seconds.
+With `progress=true`, the simulated fraction of the period and the elapsed time are
+printed at intervals of [`PROGRESS_INTERVAL`](@ref) seconds.
 """
 function solve_transport(
     problem::TransportProblem,

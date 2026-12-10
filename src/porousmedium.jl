@@ -4,7 +4,8 @@
     PorousMedium(; porosity=1.0, tortuosity=1.0, relative_permittivity=WATER_RELATIVE_PERMITTIVITY,
                  electroosmotic_permeability=0.0, hydraulic_conductivity=0.0, dispersivity=0.0)
 
-Properties of a water-saturated porous medium:
+Collect the transport and electrical properties of the water-saturated porous medium. The
+properties are specified by the following keyword arguments:
 
 - `porosity` ``n`` (–);
 - `tortuosity` factor ``\tau`` (–), with ``0 < \tau \le 1``, so that the effective

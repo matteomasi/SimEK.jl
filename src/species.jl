@@ -3,9 +3,10 @@
 @doc raw"""
     Species(name, z, D)
 
-Aqueous species with charge number `z` and diffusion coefficient `D` in free water
-(m² s⁻¹). The effective diffusion coefficient in the porous medium is ``n \tau D`` (see
-[`PorousMedium`](@ref)).
+Define an aqueous species by its `name`, its charge number ``z`` (–, `z`) and its
+diffusion coefficient in free water ``D`` (m² s⁻¹, `D`). In the porous medium, the
+effective diffusion coefficient is given by ``D^* = n \tau D``, where ``n`` is the porosity
+and ``\tau`` the tortuosity factor (see [`PorousMedium`](@ref)).
 
 # Example
 ```julia
@@ -28,9 +29,10 @@ Base.show(io::IO, s::Species) = print(io, "Species(\"", s.name, "\", z = ", s.z,
 """
     concentration_vector(species, concentrations) -> Vector{Float64}
 
-Concentrations (mol m⁻³) of `species`, in the same order, from a dictionary that maps species
-names to concentrations. Species missing from the dictionary have zero concentration; names
-that do not correspond to any species raise an error.
+Convert a dictionary that maps species names to concentrations (mol m⁻³) into a vector of
+concentrations, with one entry for each element of `species`. Species that are not listed
+in the dictionary are assumed to be absent. An error is raised if the dictionary contains a
+name that does not correspond to any species, or a negative concentration.
 """
 function concentration_vector(species::AbstractVector{Species}, concentrations::AbstractDict)
     names = [s.name for s in species]
@@ -45,8 +47,15 @@ end
 @doc raw"""
     charge_imbalance(species, c) -> Float64
 
-Relative charge imbalance ``\left|\sum_i z_i c_i\right| / \sum_i |z_i| c_i`` of a solution
-(zero for an electroneutral solution and for a solution without ions).
+Calculate the relative charge imbalance of a solution with concentrations ``c_i`` (`c`) of
+the `species`, of charge numbers ``z_i``:
+
+```math
+\frac{\left|\sum_i z_i c_i\right|}{\sum_i |z_i| c_i}
+```
+
+The charge imbalance is zero for an electroneutral solution and for a solution without
+ions.
 """
 function charge_imbalance(species::AbstractVector{Species}, c::AbstractVector)
     total = sum(abs(s.z) * ci for (s, ci) in zip(species, c))
