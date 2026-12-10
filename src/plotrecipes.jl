@@ -1,10 +1,13 @@
-# Plot recipes for geometries and grids. The recipes are defined with RecipesBase.jl and are
-# used by Plots.jl, so that `plot(geometry)` and `plot(grid)` work without a dependency of
-# SimEK on Plots.jl.
+# Plots of the model geometry and of the computational grid.
 #
-# In one dimension, the domains are drawn as a band of unit height along the x axis, coloured
-# by domain name in the order of definition, and the boundaries as markers at mid-height. The
-# grid plot adds the nodes as ticks below the band.
+# The plots are defined as "recipes" of RecipesBase.jl, the interface through which Plots.jl
+# draws types defined by other packages. `plot(geometry)` and `plot(grid)` therefore work when
+# Plots.jl is loaded, although SimEK does not depend on Plots.jl.
+#
+# In one dimension, the domains are drawn as a band of unit height along the x axis, with one
+# colour per domain name, and the boundaries as markers at mid-height. The domains are drawn
+# in the order of definition, so that a domain defined later covers the earlier ones. The plot
+# of the grid also shows the nodes, as ticks below the band.
 
 @recipe function f(geometry::Geometry1D)
     isempty(geometry.domains) && throw(ArgumentError("The geometry contains no domains"))
@@ -16,7 +19,6 @@
     grid --> false
     legend --> :outerright
     for (i, (name, shape)) in enumerate(geometry.domains)
-        # Shapes are drawn in the order of definition, so that later domains cover earlier ones
         first_shape = findfirst(p -> first(p) == name, geometry.domains) == i
         @series begin
             seriestype := :shape
@@ -48,7 +50,7 @@ end
     ylims --> (-0.5, 1.5)
     grid --> false
     legend --> :outerright
-    # Cells of each domain, drawn as one rectangle per run of consecutive cells
+    # Cells of each domain, drawn as one rectangle per group of consecutive cells
     runs = _region_runs(regions)
     for (k, name) in enumerate(g.domains)
         xs, ys = Float64[], Float64[]
@@ -85,7 +87,8 @@ end
     end
 end
 
-# Runs of consecutive cells with the same region number, as tuples (region, first cell, last cell)
+# Groups of consecutive cells that belong to the same domain, as tuples (number of the domain,
+# first cell, last cell)
 function _region_runs(regions)
     runs = Tuple{Int,Int,Int}[]
     i = 1
