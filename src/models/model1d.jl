@@ -28,8 +28,9 @@ water-saturated porous medium. The domain consists of a column of length ``L`` (
 - `potential`: formulation of the potential equation: [`Electroneutrality`](@ref)
   (default), [`Poisson`](@ref) or [`Laplace`](@ref).
 - `porosity`, `tortuosity`, `relative_permittivity`, `electroosmotic_permeability`,
-  `hydraulic_conductivity`, `dispersivity`: properties of the medium (see
-  [`PorousMedium`](@ref)).
+  `hydraulic_conductivity`: properties of the medium (see [`PorousMedium`](@ref)).
+- `dispersivity`: longitudinal dispersivity ``\alpha_L`` (m) of a
+  [`Dispersivity`](@ref) model.
 - `temperature`: temperature (K).
 - `area`: cross-sectional area of the column (m²), required with electrode compartments.
 
@@ -117,8 +118,9 @@ function Model1D(;
     threads::Integer=1,
 )
     x = _coordinates(length, grid)
+    dispersion = iszero(dispersivity) ? nothing : Dispersivity(; longitudinal=dispersivity)
     medium = PorousMedium(;
-        porosity, tortuosity, relative_permittivity, electroosmotic_permeability, hydraulic_conductivity, dispersivity
+        porosity, tortuosity, relative_permittivity, electroosmotic_permeability, hydraulic_conductivity, dispersion
     )
     _check_electric_conditions(potential, left, right)
     q_darcy = _darcy_flux(medium, left, right, x[end])
@@ -394,8 +396,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
         q_D,
         " m/s",
     )
-    α_L = m.medium.dispersivity
-    α_L == 0 || println(io, "  mechanical dispersion: α_L = ", α_L, " m")
+    m.medium.dispersion === nothing || println(io, "  mechanical dispersion: ", _summary(m.medium.dispersion))
     m.chemistry === nothing ||
         println(io, "  reactions: PhreeqcRM, ", Base.length(m.chemistry.chemistry.components), " components")
     return print(
@@ -608,14 +609,16 @@ contains the following vectors:
 - `electromigration`: the electromigration flux,
   ``J_\mathrm{em} = -D^* z (F / R T) \, \bar{c} \, \Delta\phi / h``;
 - `dispersion`: the flux by mechanical dispersion,
-  ``J_\mathrm{md} = -\alpha_L |q| \, \Delta c / h``;
+  ``J_D = -D_D^L \, \Delta c / h``;
 - `diffusion`: the diffusive flux,
-  ``J - q_D \bar{c} - q_{eo} \bar{c} - J_\mathrm{em} - J_\mathrm{md}``,
+  ``J - q_D \bar{c} - q_{eo} \bar{c} - J_\mathrm{em} - J_D``,
 
 where ``\bar{c}`` is the mean of the concentrations at the two nodes, ``\Delta c`` and
 ``\Delta\phi`` the differences of the concentration and of the potential between them, ``h``
 their distance, ``D^*`` the effective diffusion coefficient, ``z`` the charge number of the
-species, ``\alpha_L`` the dispersivity and ``q = q_D + q_{eo}`` the water flux. The diffusive
+species, ``D_D^L = \alpha_L |q|`` the longitudinal mechanical dispersion coefficient (see
+[`Dispersivity`](@ref) and [`CompoundSpecific`](@ref)) and ``q = q_D + q_{eo}`` the water
+flux. The diffusive
 flux is computed as the residual between the total flux and the other components, ensuring
 that their sum exactly matches the flux used in the mass balance.
 
