@@ -8,11 +8,13 @@
 # - electric potential φ (V), stored as unknowns 1...N and N+1.
 #
 # Equations, per unit bulk volume:
-#     n ∂cᵢ/∂t + ∇·Jᵢ = 0,    Jᵢ = −(Dᵢ* + α_L |q|) ∇cᵢ − Dᵢ* zᵢ cᵢ ∇ψ + q cᵢ,
-#     Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T)
+#     n ∂cᵢ/∂t + ∇·Jᵢ = 0,    Jᵢ = −(Dᵢ* + D_D^L) ∇cᵢ − Dᵢ* zᵢ cᵢ ∇ψ + q cᵢ,
+#     Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T),  D_D^L = α_L |q|
 # where q is the water flux, i.e., the sum of the Darcy flux −K_h ∇h (pressure-driven flow) and of
-# the electroosmotic flux −k_eo ∇φ, and α_L the longitudinal dispersivity. The mechanical
-# dispersion α_L |q| acts on the concentration gradient only.
+# the electroosmotic flux −k_eo ∇φ, and D_D^L the longitudinal mechanical dispersion coefficient.
+# Both dispersion models give a coefficient proportional to |q|: α_L is the longitudinal
+# dispersivity of `Dispersivity` and half the grain diameter of `CompoundSpecific`. The
+# mechanical dispersion acts on the concentration gradient only.
 # In one dimension, the water flux is uniform, and its
 # integration over the column gives
 #     q = [K_h (h(0) − h(L)) + k_eo (φ(0) − φ(L))] / L
@@ -59,7 +61,7 @@ struct NPPData
     formulation::Int            # POISSON, ELECTRONEUTRALITY or LAPLACE
     porosity::Float64
     Deff::Vector{Float64}       # n τ D (m² s⁻¹)
-    dispersivity::Float64       # longitudinal dispersivity α_L (m)
+    dispersivity::Float64       # α_L (m), with D_D^L = α_L |q| (see `longitudinal_dispersivity`)
     z::Vector{Float64}
     f_RT::Float64               # F / (R T) (V⁻¹)
     ε_F::Float64                # ε_eff / F (mol V⁻¹ m⁻¹)
@@ -116,16 +118,17 @@ of the water flux and the edge length (m² s⁻¹), and the water flux `q` (m s�
 is given by
 
 ```math
-J_i = -(D_i^* + \alpha_L |q|) \nabla c_i - D_i^* z_i c_i \nabla\psi + q c_i
+J_i = -(D_i^* + D_D^L) \nabla c_i - D_i^* z_i c_i \nabla\psi + q c_i,
 ```
 
-where ``\alpha_L`` (m) is the longitudinal dispersivity. The mechanical dispersion
-coefficient ``\alpha_L |q|`` is added to the effective diffusion coefficient in the
-concentration-gradient term only, and not in the electromigration term. The flux is
-computed by [`sg_flux`](@ref) with the hydrodynamic dispersion coefficient
-``D_h = D_i^* + \alpha_L |q|`` and the reduced charge number ``z_i D_i^* / D_h``, so that
-the electromigration term is unchanged. Without mechanical dispersion, ``D_h = D_i^*``, and
-the reduced charge number is equal to ``z_i``.
+where ``D_D^L = \alpha_L |q|`` (m² s⁻¹) is the longitudinal mechanical dispersion
+coefficient, and ``\alpha_L`` (m) is given by [`longitudinal_dispersivity`](@ref) for the
+dispersion model of the medium. The mechanical dispersion coefficient is added to the
+effective diffusion coefficient in the concentration-gradient term only, and not in the
+electromigration term. The flux is computed by [`sg_flux`](@ref) with the hydrodynamic
+dispersion coefficient ``D_h = D_i^* + D_D^L`` and the reduced charge number
+``z_i D_i^* / D_h``, so that the electromigration term is unchanged. Without mechanical
+dispersion, ``D_h = D_i^*``, and the reduced charge number is equal to ``z_i``.
 """
 @inline function species_edge_flux(d::NPPData, i, c_k, c_l, Δψ, qh, q)
     Dh = d.Deff[i] + d.dispersivity * abs(q)
@@ -327,7 +330,7 @@ function TransportProblem(
         formulation_code(potential),
         medium.porosity,
         [effective_diffusion(medium, s) for s in species],
-        medium.dispersivity,
+        longitudinal_dispersivity(medium.dispersion),
         [Float64(s.z) for s in species],
         FARADAY / (GAS_CONSTANT * temperature),
         effective_permittivity(medium) / FARADAY,
