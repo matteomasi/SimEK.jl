@@ -388,7 +388,7 @@ end
 
     # Input checks
     @test_throws ArgumentError column(; dispersivity=-1.0e-3)
-    @test_throws ArgumentError PorousMedium(; dispersivity=Inf)
+    @test_throws ArgumentError Dispersivity(; longitudinal=Inf)
 end
 
 @testset "Outflow boundary" begin
