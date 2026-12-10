@@ -9,13 +9,16 @@ abstract type BoundaryCondition end
     Reservoir(; solution, potential, head=0.0)
     Reservoir(; solution, current_density, head=0.0)
 
-Boundary in contact with a well-mixed reservoir of fixed composition. The concentrations
-are Dirichlet conditions; `concentrations` maps species names to concentrations
-(mol m⁻³), and species not listed have zero concentration. The composition must be
-electroneutral. In a model with geochemical reactions, the composition is instead given by
-the number of a `solution` defined in the PHREEQC input.
+Create a boundary condition for an end of the domain that is in contact with a well-mixed
+reservoir of constant composition. The concentrations of the reservoir are prescribed at
+the boundary as Dirichlet conditions. They are given by `concentrations`, a dictionary
+that maps species names to concentrations (mol m⁻³); species that are not listed are
+assumed to be absent. The composition of the reservoir is required to be electroneutral.
+In a model with geochemical reactions, the composition is instead defined by the number of
+a `solution` in the PHREEQC input.
 
-The electric condition is one of the following:
+The boundary condition for the electric potential is specified using one of the
+following keyword arguments:
 - `potential`: fixed electric potential (V), a Dirichlet condition (voltage control);
 - `current_density`: fixed electric current density (A m⁻²) applied at the boundary, per
   unit cross-sectional area of the medium (current control). It is positive at the anode,
@@ -86,10 +89,12 @@ end
     Compartment(; initial, volume, flow=0.0, current_density, head=0.0)
     Compartment(; initial, volume, flow=0.0, potential, head=0.0)
 
-Electrode compartment at the boundary: a well-mixed solution of `volume` ``V`` (m³) in
-contact with the end of the column, flushed with deionised water at the rate `flow` ``Q``
-(m³ s⁻¹; the same volume flows out). The concentrations in the compartment change by the
-fluxes from and into the column, by the outflow and by water electrolysis at the electrode:
+Create a boundary condition for an end of the column that is in contact with an electrode
+compartment, defined as a well-mixed solution of volume ``V`` (m³, `volume`). The
+compartment can be optionally flushed with deionised water at the volumetric rate ``Q`` (m³ s⁻¹, `flow`),
+and an equal volume of solution flows out. The concentrations in the compartment change as
+a result of the fluxes exchanged with the column, the outflow and water electrolysis at the
+electrode:
 
 ```math
 V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \mp A J_i - (Q + A q_\mathrm{in}) c_i + R_i,
@@ -110,12 +115,15 @@ geochemical reactions, by the numbers of PHREEQC definitions, e.g.
 `initial=(solution=2, equilibrium_phases=2)`; with geochemical reactions, the solution of
 the compartment reacts at every coupling step, like the pore water.
 
-The electric condition is given as for a [`Reservoir`](@ref). Under current control, the
-electrolysis rate follows from the applied current, which is the same at both electrodes.
-Under voltage control (potential fixed at both boundaries), it follows from the computed
-current between the compartment and the column, so that the compartment remains
-electroneutral; the anode is then the electrode where the current enters the column, and
-both H⁺ and OH⁻ must be species of the model.
+The boundary condition for the electric potential is specified as for a
+[`Reservoir`](@ref), by either `potential` or `current_density`. Under current control, the
+electrolysis rate is computed from the applied current, which is equal at both electrodes.
+Under voltage control, where the potential is prescribed at both boundaries, the
+electrolysis rate is computed from the current between the compartment and the column.
+The charge produced by electrolysis is thus equal to the charge transferred to the column,
+and the compartment remains electroneutral. In this case, the anode is identified as the
+electrode at which the current enters the column, and both H⁺ and OH⁻ must be included
+among the species of the model.
 """
 struct Compartment <: BoundaryCondition
     concentrations::Dict{String,Float64}
