@@ -3,6 +3,8 @@
 ```@docs
 Species
 PorousMedium
+Dispersivity
+CompoundSpecific
 grid_refined
 ```
 
