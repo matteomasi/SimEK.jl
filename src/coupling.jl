@@ -24,10 +24,11 @@ one of the following forms:
 - `nothing`: all aqueous species of the system except H2O are transported;
 - a vector of species names: the charge numbers and diffusion coefficients are taken from
   the database;
-- a vector of [`Species`](@ref): the diffusion coefficients given by the user are used, and
-  the charge numbers are checked against those of the database.
+- a vector of [`Species`](@ref): the diffusion coefficients given by the user replace the
+  values of the database. The charge number of each species must be equal to the charge
+  number in the database; otherwise, an error is raised.
 
-An error is raised if a species is not an aqueous species of the PHREEQC system.
+An error is also raised if a species is not an aqueous species of the PHREEQC system.
 """
 function transported_species(chemistry::Chemistry, species)
     all_species = aqueous_species(chemistry)
