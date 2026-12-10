@@ -18,10 +18,16 @@ end
 """
     transported_species(chemistry, species) -> (Vector{Species}, columns)
 
-Transported species and their columns in the PhreeqcRM species concentrations. `species` is
-`nothing` (all aqueous species except H2O), a vector of names (charge numbers and diffusion
-coefficients from the database), or a vector of [`Species`](@ref) (diffusion coefficients
-given by the user).
+Return the transported species and the indices of their columns in the matrix of species
+concentrations returned by [`species_concentrations`](@ref). The argument `species` takes
+one of the following forms:
+- `nothing`: all aqueous species of the system except H2O are transported;
+- a vector of species names: the charge numbers and diffusion coefficients are taken from
+  the database;
+- a vector of [`Species`](@ref): the diffusion coefficients given by the user are used, and
+  the charge numbers are checked against those of the database.
+
+An error is raised if a species is not an aqueous species of the PHREEQC system.
 """
 function transported_species(chemistry::Chemistry, species)
     all_species = aqueous_species(chemistry)
@@ -71,7 +77,8 @@ end
 Compute the reactions over `Δt` in every node, with the concentrations of the transported
 species in `state` (unknowns × nodes), and replace them by the concentrations after the
 reactions. Negative concentrations are set to zero before they are passed to PhreeqcRM.
-Boundary nodes with a reservoir keep its composition.
+The concentrations are not replaced at the boundary nodes in contact with a reservoir, so
+that these nodes retain the composition of the reservoir.
 """
 function react_nodes!(coupling::Coupling, state::AbstractMatrix, Δt::Real)
     (; chemistry, columns, nodes) = coupling

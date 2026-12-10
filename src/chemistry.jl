@@ -141,9 +141,10 @@ end
 """
     aqueous_species(chemistry) -> Vector{Species}
 
-Aqueous species of the PHREEQC database that are present in the system, with their charge
-numbers and their diffusion coefficients at 25 °C (`-dw` in the database; zero if not
-defined). The order is that of the columns of [`species_concentrations`](@ref).
+Return the aqueous species of the PHREEQC database that are present in the system. Each
+[`Species`](@ref) contains the charge number and the diffusion coefficient at 25 °C, as
+defined by `-dw` in the database (zero if not defined). The species are listed in the same
+order as the columns of [`species_concentrations`](@ref).
 """
 function aqueous_species(chemistry::Chemistry)
     z = LibPhreeqcRM.RM_GetSpeciesZ(chemistry.id)
@@ -154,8 +155,9 @@ end
 """
     species_concentrations(chemistry) -> Matrix{Float64}
 
-Concentrations of the aqueous species (mol m⁻³), as a (cells × species) matrix in the order
-of [`aqueous_species`](@ref).
+Return the concentrations of the aqueous species in all cells (mol per m³ of pore water).
+The concentrations are given as a matrix with one row per cell and one column per species;
+the columns correspond to the species returned by [`aqueous_species`](@ref).
 """
 function species_concentrations(chemistry::Chemistry)
     # PhreeqcRM returns moles per litre of solution, whose volume (computed by PHREEQC)
@@ -167,9 +169,10 @@ end
 """
     set_species_concentrations!(chemistry, c)
 
-Set the concentrations of the aqueous species (mol m⁻³) in all cells, given as a
-(cells × species) matrix in the order of [`aqueous_species`](@ref). The solution of each
-cell is redefined by the total amounts of the components.
+Set the concentrations of the aqueous species in all cells (mol per m³ of pore water). The
+concentrations are given as a matrix with one row per cell and one column per species; the
+columns correspond to the species returned by [`aqueous_species`](@ref). The solution of
+each cell is then redefined by the total amounts of the components.
 """
 function set_species_concentrations!(chemistry::Chemistry, c::AbstractMatrix{<:Real})
     LibPhreeqcRM.RM_SpeciesConcentrations2Module(chemistry.id, c ./ 1000.0)
@@ -179,16 +182,16 @@ end
 """
     component_concentrations(chemistry) -> Matrix{Float64}
 
-Total concentrations of the components (mol m⁻³), as a (cells × components) matrix in the
-order of `chemistry.components`.
+Return the total concentrations of the components in all cells (mol per m³ of pore water).
+The concentrations are given as a matrix with one row per cell and one column per
+component; the columns correspond to the components listed in `chemistry.components`.
 """
 component_concentrations(chemistry::Chemistry) = 1000.0 .* LibPhreeqcRM.RM_GetConcentrations(chemistry.id)
 
 """
     react!(chemistry, Δt) -> chemistry
 
-Compute the reactions in all cells over a time step `Δt` (s): kinetic reactions are
-integrated over `Δt`, and equilibrium is then established. With `Δt = 0`, the cells are
+Compute the reactions in all cells over a time step `Δt` (s). With `Δt = 0`, the cells are
 only equilibrated.
 """
 function react!(chemistry::Chemistry, Δt::Real)
