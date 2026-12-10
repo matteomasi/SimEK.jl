@@ -5,12 +5,12 @@
 
 `Shape` is the abstract type of the geometric shapes that describe the extent of the domains
 of a model. In one dimension, the extent of a domain is described by an
-[`Interval`](@ref).
+[`Interval1D`](@ref).
 """
 abstract type Shape end
 
 @doc raw"""
-    Interval(x₁, x₂)
+    Interval1D(x₁, x₂)
 
 Describe the part of the ``x`` axis between the coordinates ``x_1`` and ``x_2`` (m), with
 ``x_1 < x_2``. In a one-dimensional model, the extent of each domain is given by an interval
@@ -18,10 +18,10 @@ Describe the part of the ``x`` axis between the coordinates ``x_1`` and ``x_2`` 
 column, and the intervals of the domains defined later define the positions of layers within
 it.
 """
-struct Interval <: Shape
+struct Interval1D <: Shape
     x1::Float64
     x2::Float64
-    function Interval(x1::Real, x2::Real)
+    function Interval1D(x1::Real, x2::Real)
         isfinite(x1) && isfinite(x2) || throw(ArgumentError("The ends of an interval must be finite, got $x1 and $x2"))
         x1 < x2 || throw(ArgumentError("The ends of an interval must satisfy x₁ < x₂, got x₁ = $x1 and x₂ = $x2"))
         return new(x1, x2)
@@ -61,14 +61,14 @@ When the package Plots.jl is loaded, the geometry is drawn with `plot(geometry)`
 A sand column of 10 cm with a layer of clay between ``x`` = 4 cm and 6 cm:
 ```julia
 geometry = Geometry1D()
-add_domain!(geometry, :sand, Interval(0.0, 0.1))
-add_domain!(geometry, :clay, Interval(0.04, 0.06))
+add_domain!(geometry, :sand, Interval1D(0.0, 0.1))
+add_domain!(geometry, :clay, Interval1D(0.04, 0.06))
 ```
 """
 struct Geometry1D <: Geometry
     area::Union{Float64,Nothing}
-    domains::Vector{Pair{Symbol,Interval}}
-    function Geometry1D(area::Union{Real,Nothing}, domains::Vector{Pair{Symbol,Interval}})
+    domains::Vector{Pair{Symbol,Interval1D}}
+    function Geometry1D(area::Union{Real,Nothing}, domains::Vector{Pair{Symbol,Interval1D}})
         area === nothing ||
             0 < area < Inf ||
             throw(ArgumentError("The cross-sectional area must be finite and positive, got $area"))
@@ -76,14 +76,14 @@ struct Geometry1D <: Geometry
     end
 end
 
-Geometry1D(; area::Union{Real,Nothing}=nothing) = Geometry1D(area, Pair{Symbol,Interval}[])
+Geometry1D(; area::Union{Real,Nothing}=nothing) = Geometry1D(area, Pair{Symbol,Interval1D}[])
 
 @doc raw"""
     add_domain!(geometry, [name,] shape) -> geometry
 
 Add a domain to the geometry of a model and return the modified geometry. A domain is a part
 of the modelled region with uniform properties of the porous medium. Its extent is given by
-`shape`, which is an [`Interval`](@ref) in one dimension.
+`shape`, which is an [`Interval1D`](@ref) in one dimension.
 
 The domain is identified by `name`, a `Symbol` such as `:sand`. When the model is created,
 this name is used to assign the properties of the porous medium and the initial composition
@@ -103,12 +103,12 @@ A sand column of 10 cm in which a layer of clay replaces the sand between ``x`` 
 6 cm:
 ```julia
 geometry = Geometry1D()
-add_domain!(geometry, :sand, Interval(0.0, 0.1))
-add_domain!(geometry, :clay, Interval(0.04, 0.06))
+add_domain!(geometry, :sand, Interval1D(0.0, 0.1))
+add_domain!(geometry, :clay, Interval1D(0.04, 0.06))
 domain_names(geometry)   # [:sand, :clay]
 ```
 """
-function add_domain!(geometry::Geometry1D, name::Symbol, shape::Interval)
+function add_domain!(geometry::Geometry1D, name::Symbol, shape::Interval1D)
     if !isempty(geometry.domains)
         outer = last(first(geometry.domains))
         outer.x1 <= shape.x1 && shape.x2 <= outer.x2 || throw(

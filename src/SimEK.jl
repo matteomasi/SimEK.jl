@@ -44,7 +44,7 @@ using .LibPhreeqcRM: set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 export FARADAY, GAS_CONSTANT, VACUUM_PERMITTIVITY, WATER_RELATIVE_PERMITTIVITY
 export debye_length, conductivity, charge_relaxation_time
 export Species, PorousMedium, grid_refined
-export Geometry1D, Interval, add_domain!, domain_names, boundary_names, Grid, mesh
+export Geometry1D, Interval1D, add_domain!, domain_names, boundary_names, Grid, mesh
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Outflow

@@ -15,7 +15,7 @@ addition, the nodes of the grid.
 
 ```@docs
 Geometry1D
-Interval
+Interval1D
 add_domain!
 domain_names
 boundary_names

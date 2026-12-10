@@ -29,10 +29,10 @@ end
 # layer, and the clay is given by two intervals.
 function layered_geometry()
     geometry = Geometry1D()
-    add_domain!(geometry, :sand, Interval(0.0, 0.1))
-    add_domain!(geometry, :clay, Interval(0.04, 0.06))
-    add_domain!(geometry, :silt, Interval(0.05, 0.07))
-    add_domain!(geometry, :clay, Interval(0.08, 0.09))
+    add_domain!(geometry, :sand, Interval1D(0.0, 0.1))
+    add_domain!(geometry, :clay, Interval1D(0.04, 0.06))
+    add_domain!(geometry, :silt, Interval1D(0.05, 0.07))
+    add_domain!(geometry, :clay, Interval1D(0.08, 0.09))
     return geometry
 end
 
@@ -60,19 +60,19 @@ end
     @test Geometry1D(; area=1.0e-4).area == 1.0e-4
     # Unnamed domains are numbered in the order of definition of the shapes
     unnamed = Geometry1D()
-    add_domain!(unnamed, Interval(0.0, 1.0))
-    add_domain!(unnamed, :lens, Interval(0.2, 0.3))
-    add_domain!(unnamed, Interval(0.5, 0.6))
+    add_domain!(unnamed, Interval1D(0.0, 1.0))
+    add_domain!(unnamed, :lens, Interval1D(0.2, 0.3))
+    add_domain!(unnamed, Interval1D(0.5, 0.6))
     @test domain_names(unnamed) == [:domain_1, :lens, :domain_3]
     # A default name that is already used is rejected
     taken = Geometry1D()
-    add_domain!(taken, :domain_2, Interval(0.0, 1.0))
-    @test_throws ArgumentError add_domain!(taken, Interval(0.2, 0.3))
+    add_domain!(taken, :domain_2, Interval1D(0.0, 1.0))
+    @test_throws ArgumentError add_domain!(taken, Interval1D(0.2, 0.3))
     # Invalid shapes and domains
-    @test_throws ArgumentError Interval(0.1, 0.1)
-    @test_throws ArgumentError Interval(0.0, Inf)
+    @test_throws ArgumentError Interval1D(0.1, 0.1)
+    @test_throws ArgumentError Interval1D(0.0, Inf)
     @test_throws ArgumentError Geometry1D(; area=0.0)
-    @test_throws ArgumentError add_domain!(layered_geometry(), :outside, Interval(0.09, 0.11))
+    @test_throws ArgumentError add_domain!(layered_geometry(), :outside, Interval1D(0.09, 0.11))
     text = sprint(show, MIME("text/plain"), geometry)
     @test occursin(":silt", text) && occursin(":right", text)
 end
@@ -115,8 +115,8 @@ end
     end
     # An interval not longer than 2 h_min is divided into cells not larger than h_min
     short = Geometry1D()
-    add_domain!(short, Interval(0.0, 1.0))
-    add_domain!(short, :thin, Interval(0.5, 0.515))
+    add_domain!(short, Interval1D(0.0, 1.0))
+    add_domain!(short, :thin, Interval1D(0.5, 0.515))
     x = coordinates(mesh(short; h_min=0.01, h_max=0.1))
     inner = diff(x[(x .>= 0.5) .& (x .<= 0.515)])
     @test length(inner) == 2 && all(inner .≈ 0.0075)
@@ -139,7 +139,7 @@ end
     @test_throws ArgumentError mesh(Geometry1D(); h=1.0e-3)
 
     # The grid keeps a copy of the geometry
-    add_domain!(geometry, :gravel, Interval(0.0, 0.01))
+    add_domain!(geometry, :gravel, Interval1D(0.0, 0.01))
     @test domain_names(grid) == [:sand, :clay, :silt]
     @test length(grid.geometry.domains) == 4
 end

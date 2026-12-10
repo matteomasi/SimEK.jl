@@ -77,8 +77,8 @@ A sand column of 10 cm with a layer of clay between ``x`` = 4 cm and 6 cm, on a 
 toward the ends of the column and toward the interfaces between sand and clay:
 ```julia
 geometry = Geometry1D()
-add_domain!(geometry, :sand, Interval(0.0, 0.1))
-add_domain!(geometry, :clay, Interval(0.04, 0.06))
+add_domain!(geometry, :sand, Interval1D(0.0, 0.1))
+add_domain!(geometry, :clay, Interval1D(0.04, 0.06))
 grid = mesh(geometry; h_min=1.0e-4, h_max=1.0e-3)
 ```
 """
