@@ -77,18 +77,18 @@ right = Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); potential=0.0)   # head = 
 
 ### Mechanical dispersion
 
-Mechanical dispersion is enabled by setting a positive longitudinal dispersivity, `\alpha_L` 
+Mechanical dispersion can be modelled by setting a positive longitudinal dispersivity, ``\alpha_L`` 
 (m, `dispersivity`). With the default value of 0, species diffusion is due to molecular 
-diffusion alone. The mechanical dispersion coefficient, `\alpha_L |q|`, is added to the 
+diffusion alone. The mechanical dispersion coefficient, ``\alpha_L |q|``, is added to the 
 effective diffusion coefficient in the concentration-gradient term only; it does not affect 
-ionic mobilities or electrical conductivity (see [Mechanical dispersion]\(@ref dispersion)). 
-The mechanical dispersion flux is returned by `species_flux` as the `dispersion` component.
+ionic mobilities or electrical conductivity (see [Mechanical dispersion](@ref dispersion)). 
+The mechanical dispersion flux is returned by [`species_flux`](@ref) as the `dispersion` component.
 
-If a downstream reservoir (`Reservoir`) is used as the outflow boundary condition, 
+If a downstream reservoir ([`Reservoir`](@ref)) is used as the outflow boundary condition, 
 concentrations are fixed. If they differ from those in the outflowing pore water, 
 a boundary layer forms next to the reservoir, with a characteristic thickness 
-of the order of `\( (D_i^\* + \alpha_L |q|)/|q| \)`. 
-Using an `Outflow` boundary avoids this boundary layer.
+of the order of ``(D_i^* + \alpha_L |q|)/|q|``. 
+Using an [`Outflow`](@ref) boundary avoids this boundary layer.
 
 The following example defines a porous medium with electroosmotic and Darcy flow, 
 as well as mechanical dispersion. Unspecified properties retain their default values.
