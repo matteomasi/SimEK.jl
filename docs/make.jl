@@ -147,6 +147,7 @@ makedocs(;
         "Examples" => ["Overview" => "examples.md"; example_pages],
         "API reference" => [
             "Models" => "reference/models.md",
+            "Geometry and grid" => "reference/geometry.md",
             "Species and porous medium" => "reference/medium.md",
             "Potential and boundaries" => "reference/boundaries.md",
             "Geochemistry" => "reference/geochemistry.md",
