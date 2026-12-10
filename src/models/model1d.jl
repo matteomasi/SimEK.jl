@@ -6,9 +6,10 @@
             electroosmotic_permeability=0.0, hydraulic_conductivity=0.0, dispersivity=0.0,
             temperature=298.15, area=nothing, database=nothing, input=nothing, threads=1)
 
-One-dimensional model of electrokinetic transport in a water-saturated porous medium
-between two boundaries at ``x = 0`` (`left`) and ``x = L`` (`right`), with ``L`` = `length`
-(m).
+Create a one-dimensional multicomponent electrokinetic transport model for a
+water-saturated porous medium. The domain consists of a column of length ``L`` (m), given by
+`length`, with the boundary conditions `left` at ``x = 0`` and `right` at
+``x = L``.
 
 # Arguments
 - `grid`: node coordinates (a vector from 0 to `length`), or a named tuple
@@ -35,8 +36,9 @@ between two boundaries at ``x = 0`` (`left`) and ``x = L`` (`right`), with ``L``
 # Water flow
 The water flux ``q`` (m s⁻¹) is the sum of the Darcy flux (pressure-driven flow),
 ``q_D = -K_h \partial h/\partial x``, and of the electroosmotic flux,
-``q_{eo} = -k_{eo} \partial\phi/\partial x``. It is uniform along the column, as required by
-the conservation of the water volume, and its integration over the column gives
+``q_{eo} = -k_{eo} \partial\phi/\partial x``. The conservation of the water volume requires
+the water flux to be uniform along the column. The integration of this expression from
+``x = 0`` to ``x = L``, with uniform ``K_h`` and ``k_{eo}``, therefore yields
 
 ```math
 q = \frac{K_h}{L} \left[ h(0) - h(L) \right] + \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right],
@@ -50,20 +52,21 @@ compartment upstream is refilled with deionised water, so that their volumes rem
 constant. At an [`Outflow`](@ref) boundary, the solutes leave the column with the water.
 
 Mechanical dispersion is described by the longitudinal dispersivity ``\alpha_L`` (m,
-`dispersivity`): the mechanical dispersion coefficient ``\alpha_L |q|`` is added to the
-effective diffusion coefficient in the term of the concentration gradient, but not in the
-electromigration term (see [Mechanical dispersion](@ref dispersion)). With the default
-value ``\alpha_L = 0``, mechanical dispersion is not included.
+`dispersivity`) (see [Mechanical dispersion](@ref dispersion)). With the default
+value ``\alpha_L = 0``, mechanical dispersion is not computed.
 
-The initial and boundary compositions must be electroneutral. The model is run with
+The initial and boundary compositions are required to be electroneutral. The model is run with
 [`run!`](@ref), and the results are obtained with [`concentration`](@ref),
 [`electric_potential`](@ref), [`voltage`](@ref), [`current_density`](@ref),
 [`water_flow`](@ref), [`darcy_flow`](@ref) and [`electroosmotic_flow`](@ref) at the
 times in [`output_times`](@ref).
 
 # Geochemical reactions
-Reactions are computed by PhreeqcRM in every node (see [`Chemistry`](@ref)) when the PHREEQC
-`database` and `input` are given. Then:
+The coupling with PhreeqcRM is enabled by passing the two arguments `database`, the path of
+the PHREEQC database file, and `input`, the PHREEQC input given as the path of a file or as
+text. Both arguments are required; without them, the model simulates transport only. When
+the coupling is enabled, the geochemical reactions are computed by PhreeqcRM in every node
+(see [`Chemistry`](@ref)), and the other arguments are interpreted as follows:
 - `initial` contains the numbers of the PHREEQC definitions in the column, e.g.
   `(solution=1, kinetics=1)`, as for [`Chemistry`](@ref), with one number for all nodes or
   one per node. The amounts of reactants are per litre of pore water.
@@ -333,12 +336,16 @@ function _coordinates(length::Real, grid::AbstractVector)
     return x
 end
 
-"""
+@doc raw"""
     debye_ratio(model) -> Float64
 
-Largest Debye length of the initial and boundary compositions divided by the smallest grid
-spacing. For values much smaller than 1, the Debye layers are not resolved by the grid and
-the solution of the Poisson equation is electroneutral outside thin boundary layers.
+Return the ratio of the largest Debye length ``\lambda_D`` of the initial and boundary
+compositions to the smallest grid spacing ``h_\mathrm{min}``. Significant deviations from
+electroneutrality are restricted to layers whose thickness is of the order of
+``\lambda_D``. A ratio much smaller than 1 therefore indicates that these layers are thin
+compared with the grid spacing, and the solution of the Poisson equation is electroneutral
+outside thin boundary layers. In this case, the [`Electroneutrality`](@ref) formulation
+gives the same potential with a better-conditioned system of equations.
 """
 function debye_ratio(model::Model1D)
     z = [s.z for s in model.species]
@@ -418,19 +425,23 @@ control):
 - `:FBDF`: backward differentiation formulas of variable order (1 to 5). Fewer Jacobian
   evaluations per step; suited to long simulations with slowly varying solutions.
 
-Rodas5P conserves the amounts of the species to round-off; FBDF conserves them only to the
-tolerance of its Newton iteration (relative errors of the order of `reltol`).
+The two methods differ in the accuracy of the mass balance of the species. Rodas5P solves a
+fixed number of linear systems at each step, without Newton iteration, so that the mass
+balance of each species is satisfied to within round-off error. FBDF solves a nonlinear
+system at each step by Newton iteration, which terminates when the residual falls below a
+prescribed tolerance; the mass balances are therefore satisfied only to within this
+tolerance, with relative errors typically of the order of `reltol` (see
+[Time integration](@ref time-integration)).
 
 Solvers can be mixed for different parts of the simulation by calling `run!` multiple 
 times with different `solver` arguments, e.g., see the example below.
 
-With geochemical reactions, `coupling_step` (s) is required: each interval between output
-times is divided into equal coupling steps not longer than `coupling_step`. Over each step,
-the transport equations are integrated first, and the reactions are then computed over the
-same step in every node (sequential non-iterative approach). The splitting error decreases
-in proportion to the coupling step, and it is largest at sharp reaction fronts, such as an
-acid front in a carbonate medium; the coupling step is therefore chosen by comparing the
-results with those of a shorter step.
+In a model with geochemical reactions, the `coupling_step` (s) is required. Each
+interval between output times is divided into equal coupling steps, over which transport
+and reactions are computed in sequence (see
+[Coupling with geochemical reactions](@ref coupling)). Since the splitting error increases
+with the coupling step, its value is verified by comparison with a simulation using a
+shorter step.
 
 # Example
 ```julia
