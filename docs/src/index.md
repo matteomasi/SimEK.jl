@@ -14,13 +14,14 @@ which accounts for diffusion, electromigration and advection. The advective cont
 electroosmotic flow and pressure-driven flow. In saturated porous media, the latter is determined by 
 solving the continuity equation in conjunction with **Darcy's law**.
 
-The Nernst–Planck equation describes ionic fluxes, while the electric potential is determined 
-by an additional electrical closure condition. Coupling the Nernst–Planck equations with **Poisson's 
-equation**, which relates the electric potential to the local charge density, 
-yields the Poisson–Nernst–Planck (PNP) formulation.
+Since the electromigration term depends on the gradient of the electric potential, the
+Nernst–Planck equations of the transported species do not form a closed system and must be
+complemented by an equation for the potential. When coupled with **Poisson's equation**, which relates 
+the electric potential to the local charge density, the Nernst–Planck-Poisson (NPP) formulation
+is obtained.
 
 In SimEK, the electrical potential is determined using either Poisson's equation, or a simplified 
-formulation that assumes local electroneutrality and determines the potential from current continuity 
+formulation that assumes local electroneutrality and determines the potential from current continuity equation  
 (see [Electric potential](@ref electric-potential)).
 
 The governing equations are discretised in space with the Voronoi finite volume method
@@ -29,7 +30,7 @@ fluxes, and they are integrated in time with adaptive implicit methods. The equa
 the numerical methods are described on the [Model description](model.md) page.
 
 Geochemical reactions, including homogeneous and heterogeneous equilibrium and kinetic reactions, 
-are computed using [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm) as the geochemical engine. 
+are computed using [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm) as the reaction module. 
 Transport and reactions are coupled through a sequential non-iterative operator-splitting approach 
 (see [Geochemical reactions](@ref reactions-guide)).
 
@@ -45,19 +46,25 @@ To get started, see the [Installation](guide/installation.md) page and the [exam
 
 ## Basic usage
 
-The following example simulates the electromigration of a trace cation (T⁺) in a porous
-column of 10 cm length, saturated with a 0.1 M NaCl solution. A voltage of 1 V is applied
-between the two ends of the column, and the trace cation (10⁻⁵ M) enters the column from the
-anodic reservoir. The electric potential is determined by charge conservation under the
-electroneutrality condition (default formulation), and the concentration profiles are stored
-at 10⁴ and 10⁵ s.
+The following example simulates the electromigration of a trace cation (T⁺) in a 10 cm long
+column containing a soil saturated with a 0.1 M NaCl solution. The anode and cathode
+compartments are represented as large reservoirs ([`Reservoir`](@ref)) with constant composition. 
+The anodic reservoir, at ``x = 0``, contains the trace cation (10⁻⁵ M) in addition to the NaCl
+solution, whereas the cathodic reservoir, at ``x = 10`` cm, contains the NaCl solution only. 
+A voltage of 1 V is applied between the anode and the cathode; the electric potential is computed 
+with the [`Electroneutrality`](@ref) formulation. 
+The concentration profiles are stored at ``t = 10^4`` s and ``t = 10^5`` s.
 
 ```julia
 using SimEK
 
+# Define the species (charge and diffusion coefficient in m²/s)
 species = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("T+", 1, 1.0e-9)]
+
+# Define the initial composition of the background solution (mol/m³)
 background = Dict("Na+" => 100.0, "Cl-" => 100.0) # mol/m³
 
+# Define the model
 model = Model1D(;
     length=0.1, # m
     grid=(h_min=1.0e-5, h_max=1.0e-4, growth=1.1),
@@ -70,6 +77,7 @@ model = Model1D(;
 )
 run!(model, [1.0e4, 1.0e5]) # s
 
+# Extract the results
 x = coordinates(model)
 c = concentration(model, "T+", 1.0e5)
 φ = electric_potential(model, 1.0e5)
