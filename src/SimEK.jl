@@ -12,12 +12,13 @@ Models are organised by spatial dimension (`Model1D`, `Model2D`, `Model3D`).
 """
 module SimEK
 
-using ExtendableGrids: ExtendableGrids, ExtendableGrid, simplexgrid
+using ExtendableGrids: ExtendableGrids, ExtendableGrid, simplexgrid, Coordinates, CellRegions, NumCellRegions
 using LinearSolve: UMFPACKFactorization
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
 using PrecompileTools: @compile_workload, @setup_workload
 using Printf: @sprintf
+using RecipesBase: RecipesBase, @recipe, @series
 using SciMLBase: SciMLBase
 using SparseArrays: sparse
 using VoronoiFVM: VoronoiFVM, fbernoulli
@@ -26,7 +27,9 @@ include("constants.jl")
 include("electrolyte.jl")
 include("species.jl")
 include("porousmedium.jl")
+include("geometry.jl")
 include("grids.jl")
+include("plotrecipes.jl")
 include("physics/fluxes.jl")
 include("physics/potential.jl")
 include("physics/boundaries.jl")
@@ -41,6 +44,7 @@ using .LibPhreeqcRM: set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 export FARADAY, GAS_CONSTANT, VACUUM_PERMITTIVITY, WATER_RELATIVE_PERMITTIVITY
 export debye_length, conductivity, charge_relaxation_time
 export Species, PorousMedium, grid_refined
+export Geometry1D, Interval, add_domain!, domain_names, boundary_names, Grid, mesh
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Outflow
