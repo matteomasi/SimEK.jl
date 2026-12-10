@@ -21,6 +21,13 @@ SimEK.SOLVERS
 SimEK.PROGRESS_INTERVAL
 ```
 
+## Geometry
+
+```@docs
+SimEK.Geometry
+SimEK.Shape
+```
+
 ## Species and medium
 
 ```@docs
