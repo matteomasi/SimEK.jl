@@ -55,6 +55,10 @@ A voltage of 1 V is applied between the anode and the cathode; the electric pote
 with the [`Electroneutrality`](@ref) formulation. 
 The concentration profiles are stored at ``t = 10^4`` s and ``t = 10^5`` s.
 
+The model is set up in three steps: the geometry of the column is defined, the
+computational grid is generated from it, and the model is created on the grid (see
+[Model set-up](guide/model.md)).
+
 ```julia
 using SimEK
 
@@ -64,16 +68,21 @@ species = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("T+"
 # Define the initial composition of the background solution (mol/m³)
 background = Dict("Na+" => 100.0, "Cl-" => 100.0) # mol/m³
 
+# Define the geometry of the column (m) and generate a grid refined toward both ends
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, 0.1))
+grid = mesh(geometry; h_min=1.0e-5, h_max=1.0e-4, growth=1.1)
+
 # Define the model
-model = Model1D(;
-    length=0.1, # m
-    grid=(h_min=1.0e-5, h_max=1.0e-4, growth=1.1),
+model = Model1D(
+    grid;
     species,
     initial=background,
-    left=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.01, "T+" => 0.01); potential=1.0),
-    right=Reservoir(background; potential=0.0),
-    porosity=0.4,
-    tortuosity=0.5,
+    medium=PorousMedium(; porosity=0.4, tortuosity=0.5),
+    boundaries=(
+        left=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.01, "T+" => 0.01); potential=1.0),
+        right=Reservoir(background; potential=0.0),
+    ),
 )
 run!(model, [1.0e4, 1.0e5]) # s
 
@@ -89,15 +98,17 @@ The following table summarises the main features of SimEK and their implementati
 
 | Feature | Status |
 |:--------|:-------|
-| `Model1D`: Nernst–Planck transport with reservoirs at both ends | implemented |
+| `Model1D`: Nernst–Planck transport in a column of one or more domains (layers) | implemented |
 | Potential: electroneutrality (default), Poisson, Laplace equation (uniform conductivity) | implemented |
 | Voltage control, current control, and no applied current (Coulombic interactions) | implemented |
 | Geochemical reactions (PhreeqcRM), sequential non-iterative coupling | implemented |
-| Electrode compartments under current or voltage control | implemented |
-| Electroosmosis (uniform electroosmotic permeability) | implemented |
-| Darcy flow driven by the heads of the boundaries (uniform hydraulic conductivity) | implemented |
-| Longitudinal mechanical dispersion (uniform dispersivity) | implemented |
-| Outflow boundary (advective outflow, no current) | implemented |
+| Reservoirs, and electrode compartments under current or voltage control | implemented |
+| Inflow, outflow and impermeable boundaries (no current) | implemented |
+| Inflow boundaries in models with geochemical reactions | not implemented |
+| Electroosmosis (electroosmotic permeability per domain) | implemented |
+| Darcy flow driven by the heads at the boundaries or by a prescribed inflow (hydraulic conductivity per domain) | implemented |
+| Prescribed water flux combined with electroosmosis | not implemented |
+| Longitudinal mechanical dispersion (dispersivity or compound-specific model, per domain) | implemented |
 | `Model2D`, `Model3D` | not implemented |
 
 The package is at a pre-alpha stage; its interface may change.

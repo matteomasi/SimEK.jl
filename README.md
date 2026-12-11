@@ -32,14 +32,16 @@ The documentation is available at [https://matteomasi.github.io/SimEK.jl/stable/
 
 SimEK is in a pre-alpha stage; currently, only `Model1D` is implemented. It includes:
 
-- the electric potential described by charge conservation in an electroneutral solution (`Electroneutrality()`, default), by the Poisson equation (`Poisson()`) or by the Laplace equation for a medium of uniform conductivity (`Laplace()`);
-- boundaries in contact with reservoirs of fixed composition (`Reservoir`) or with well-mixed electrode compartments in which water electrolysis takes place (`Compartment`);
-- outflow boundary conditions (`Outflow`);
-- voltage control, current control, and no applied voltage/current (Coulombic interactions only);
-- electroosmosis (with uniform electroosmotic permeability);
-- Darcy flow (pressure-driven flow), with uniform hydraulic conductivity;
-- longitudinal mechanical dispersion with uniform dispersivity;
-- geochemical reactions computed by PhreeqcRM at every node and coupled with transport by the sequential non-iterative approach.
+- one-dimensional multicomponent electrokinetic transport by diffusion, electromigration and advection, described by the Nernst–Planck equations;
+- domain-specific porous-medium properties and initial chemical compositions, allowing different layers of a column (e.g. sand and clay) to be represented;
+- computation of the electric potential from charge conservation (local electroneutrality assumption) (`Electroneutrality()`), from Poisson's equation (`Poisson()`), or under the assumption of a spatially uniform electrical conductivity (`Laplace()`);
+- boundary conditions representing reservoirs with a solution of constant composition (`Reservoir`) or well-mixed electrode compartments in which water electrolysis occurs (`Compartment`);
+- inflow (`Inflow`), outflow (`Outflow`) and no-flux (`NoFlux`) boundary conditions;
+- typical operating modes: voltage-controlled, current-controlled, and no applied voltage/current (Coulombic interactions only);
+- electroosmosis;
+- Darcy flow (pressure-driven flow);
+- mechanical dispersion, described either by longitudinal and transverse dispersivities or by a compound-specific model;
+- geochemical reactions computed with [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm).
 
 `Model2D` and `Model3D` are not implemented yet.
 
@@ -58,7 +60,7 @@ Models with geochemical reactions also require the PhreeqcRM shared library, whi
 
 ## Basic usage 
 
-The following example simulates the electromigration of a trace cation (T⁺) through a 10 cm porous column saturated with a 0.1 M NaCl solution. The cation enters from the reservoir at the anode, and a voltage of 1 V is applied between the two ends of the column. The potential is determined by charge conservation under the electroneutrality condition (default formulation), and the profiles are saved after 10⁴ and 10⁵ s.
+The following example simulates the electromigration of a trace cation (T⁺) through a 10 cm porous column saturated with a 0.1 M NaCl solution. The cation enters from the reservoir at the anode, and a voltage of 1 V is applied between the two ends of the column. The potential is determined by charge conservation under the electroneutrality condition (default formulation), and the profiles are saved after 10⁴ and 10⁵ s. The geometry of the column is defined first, the computational grid is generated from it, and the model is created on the grid.
 
 ```julia
 using SimEK
@@ -66,15 +68,19 @@ using SimEK
 species = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("T+", 1, 1.0e-9)]
 background = Dict("Na+" => 100.0, "Cl-" => 100.0) # mol/m³
 
-model = Model1D(;
-    length=0.1, # m
-    grid=(h_min=1.0e-5, h_max=1.0e-4, growth=1.1),
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, 0.1)) # column of 10 cm
+grid = mesh(geometry; h_min=1.0e-5, h_max=1.0e-4, growth=1.1) # refined toward both ends
+
+model = Model1D(
+    grid;
     species,
     initial=background,
-    left=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.01, "T+" => 0.01); potential=1.0),
-    right=Reservoir(background; potential=0.0),
-    porosity=0.4,
-    tortuosity=0.5,
+    medium=PorousMedium(; porosity=0.4, tortuosity=0.5),
+    boundaries=(
+        left=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.01, "T+" => 0.01); potential=1.0),
+        right=Reservoir(background; potential=0.0),
+    ),
 )
 run!(model, [1.0e4, 1.0e5]) # s
 
