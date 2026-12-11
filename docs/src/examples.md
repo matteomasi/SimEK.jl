@@ -34,7 +34,7 @@ solutions or with PHREEQC.
 - [Surface complexation: PHREEQC benchmark](examples/benchmarks/1D/1D_complexation_phreeqc.md)
   (`1D_complexation_phreeqc.jl`): verification of the coupling with PhreeqcRM. An acid front
   generated at the anode promotes the desorption of nickel from the porous medium. The
-  results are compared with the Nernst–Planck module of PHREEQC
+  results are compared with PHREEQC simulations using Nernst–Planck transport  
   ([Appelo, 2017](@ref examples-references)).
 - [Mechanical dispersion: PHREEQC benchmark](examples/benchmarks/1D/1D_dispersion_phreeqc.md)
   (`1D_dispersion_phreeqc.jl`): this benchmark verifies the implementation of mechanical dispersion 
