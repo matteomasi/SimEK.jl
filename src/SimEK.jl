@@ -12,7 +12,7 @@ Models are organised by spatial dimension (`Model1D`, `Model2D`, `Model3D`).
 """
 module SimEK
 
-using ExtendableGrids: ExtendableGrids, ExtendableGrid, simplexgrid, Coordinates, CellRegions, NumCellRegions
+using ExtendableGrids: ExtendableGrids, ExtendableGrid, simplexgrid, num_cells, Coordinates, CellRegions, NumCellRegions
 using LinearSolve: UMFPACKFactorization
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
@@ -44,11 +44,11 @@ using .LibPhreeqcRM: set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 
 export FARADAY, GAS_CONSTANT, VACUUM_PERMITTIVITY, WATER_RELATIVE_PERMITTIVITY
 export debye_length, conductivity, charge_relaxation_time
-export Species, PorousMedium, Dispersivity, CompoundSpecific, grid_refined
+export Species, PorousMedium, Dispersivity, CompoundSpecific
 export Geometry1D, Interval1D, add_domain!, domain_names, boundary_names, Grid, mesh
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
-export BoundaryCondition, Reservoir, Compartment, Outflow
+export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
 export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
 export water_flow, darcy_flow, electroosmotic_flow, species_flux
 export debye_ratio
@@ -59,25 +59,23 @@ export react!, selected_output
 # Precompilation workload: a quick simulation is run when the package is precompiled,
 # to speed up the first simulation of a session.
 @setup_workload begin
-    function workload_model(n; potential=Electroneutrality(), current=false)
+    function workload_model(grid, n; potential=Electroneutrality(), current=false)
         species = [Species("S$i", isodd(i) ? 1 : -1, 1.0e-9) for i in 1:n]
         # Equal concentrations of cations and anions (the last species is absent for odd n)
         c(value) = Dict(s.name => (iseven(n) || i < n ? value : 0.0) for (i, s) in enumerate(species))
-        return Model1D(;
-            length=1.0e-3,
-            grid=(h_min=1.0e-4, h_max=2.0e-4),
-            species=species,
-            initial=c(1.0),
-            left=current ? Reservoir(c(1.0); current_density=1.0) : Reservoir(c(1.0); potential=0.1),
-            right=Reservoir(c(2.0); potential=0.0),
-            potential,
+        left = current ? Reservoir(c(1.0); current_density=1.0) : Reservoir(c(1.0); potential=0.1)
+        return Model1D(
+            grid; species, initial=c(1.0), boundaries=(left=left, right=Reservoir(c(2.0); potential=0.0)), potential
         )
     end
     @compile_workload begin
+        geometry = Geometry1D(; area=1.0e-4)
+        add_domain!(geometry, Interval1D(0.0, 1.0e-3))
+        grid = mesh(geometry; h_min=1.0e-4, h_max=2.0e-4)
         for n in 2:5
-            run!(workload_model(n), [1.0]; progress=false)
+            run!(workload_model(grid, n), [1.0]; progress=false)
         end
-        model = workload_model(2)
+        model = workload_model(grid, 2)
         redirect_stdout(devnull) do
             run!(model, [1.0]; progress=true)   # the progress callback changes the compiled code
         end
@@ -88,33 +86,27 @@ export react!, selected_output
         current_density(model, 2.0)
         amount(model, "S1", 2.0)
         sprint(show, MIME("text/plain"), model)
-        run!(workload_model(2; current=true), [1.0]; progress=false)
-        run!(workload_model(2; potential=Poisson()), [1.0]; progress=false)
-        run!(workload_model(2; potential=Laplace()), [1.0]; progress=false)
+        run!(workload_model(grid, 2; current=true), [1.0]; progress=false)
+        run!(workload_model(grid, 2; potential=Poisson()), [1.0]; progress=false)
+        run!(workload_model(grid, 2; potential=Laplace()), [1.0]; progress=false)
         # Electrode compartment (water electrolysis)
         water = [Species("H+", 1, 1.0e-9), Species("OH-", -1, 1.0e-9)]
         c = Dict("H+" => 1.0, "OH-" => 1.0)
-        compartment = Model1D(;
-            length=1.0e-3,
-            grid=(h_min=1.0e-4, h_max=2.0e-4),
+        compartment = Model1D(
+            grid;
             species=water,
             initial=c,
-            left=Compartment(c; volume=1.0e-6, current_density=1.0),
-            right=Reservoir(c; potential=0.0),
-            potential=Electroneutrality(),
-            area=1.0e-4,
+            boundaries=(left=Compartment(c; volume=1.0e-6, current_density=1.0), right=Reservoir(c; potential=0.0)),
         )
         run!(compartment, [1.0]; progress=false)
         # Compartments under voltage control
-        compartments = Model1D(;
-            length=1.0e-3,
-            grid=(h_min=1.0e-4, h_max=2.0e-4),
+        compartments = Model1D(
+            grid;
             species=water,
             initial=c,
-            left=Compartment(c; volume=1.0e-6, potential=0.1),
-            right=Compartment(c; volume=1.0e-6, potential=0.0),
-            potential=Electroneutrality(),
-            area=1.0e-4,
+            boundaries=(
+                left=Compartment(c; volume=1.0e-6, potential=0.1), right=Compartment(c; volume=1.0e-6, potential=0.0)
+            ),
         )
         run!(compartments, [1.0]; progress=false)
     end
