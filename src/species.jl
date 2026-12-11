@@ -4,7 +4,7 @@
     Species(name, z, D)
 
 Define an aqueous species by its `name`, its charge number ``z`` (–, `z`) and its
-diffusion coefficient in free water ``D`` (m² s⁻¹, `D`). In the porous medium, the
+aqueous diffusion coefficient ``D`` (m² s⁻¹, `D`). In the porous medium, the
 effective diffusion coefficient is given by ``D^* = n \tau D``, where ``n`` is the porosity
 and ``\tau`` the tortuosity factor (see [`PorousMedium`](@ref)).
 
