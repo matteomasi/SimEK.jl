@@ -12,7 +12,8 @@ PHREEQC adopts the same formulation. Advective transport accounts for mechanical
 mixing neighbouring cells with a common mixing factor for all species, while multicomponent molecular 
 diffusion is treated separately. In this example, electrolyte transport through a column is simulated 
 for two values of longitudinal dispersivity and the results are compared with those obtained 
-using the "Ampere" version of PHREEQC ([Appelo, 2017](@ref dispersion-references)).
+using the Nernst–Planck module of PHREEQC ([Appelo, 2017](@ref dispersion-references)).
+The PHREEQC version used to perform the simulations is 3.9.0.
 
 PHREEQC does not account for an externally applied electric potential in its advective transport formulation. 
 Accordingly, no electric current is imposed in this benchmark, and the ions interact through the diffusion 
@@ -29,8 +30,8 @@ MgCl₂ enters the column at ``x = 0``. The mechanical dispersion coefficients f
 ``\alpha_L`` = 1 mm and 10 mm, ``\alpha_L v`` = 2 × 10⁻¹⁰ and 2 × 10⁻⁹ m²/s, are
 respectively smaller and larger than the pore diffusion coefficient of MgCl₂,
 6.2 × 10⁻¹⁰ m²/s. The speciation is computed by PhreeqcRM with the database
-`minteq.v4.dat`, with the same diffusion coefficients as in the benchmark 
-[PHREEQC Ampere benchmark](1D_benchmark_phreeqc.md).
+`minteq.v4.dat`, with the same diffusion coefficients as in
+[Surface complexation: PHREEQC benchmark](1D_complexation_phreeqc.md).
 
 ## Reference solution
 
@@ -135,7 +136,7 @@ end #src
 #md end
 #md nothing #hide
 
-# Read the output from PHREEQC (Ampere), which contains the profiles at ``t_p`` = 3 × 10⁵ s
+# Read the output from PHREEQC, which contains the profiles at ``t_p`` = 3 × 10⁵ s
 # and the concentrations at the outlet after each time step.
 #hide-begin
 function read_table(file)

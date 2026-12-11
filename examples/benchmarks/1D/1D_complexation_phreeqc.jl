@@ -1,14 +1,14 @@
 #=
-# PHREEQC Ampere benchmark
+# Surface complexation: PHREEQC benchmark
 
 The objective of this example is to showcase the coupling between SimEK and PhreeqcRM. An
 acid front is generated at the anode, which desorbs nickel from the surface of a porous
 medium. PhreeqcRM computes the surface complexation and the aqueous speciation. The case is
-based on the benchmark of [Sprocati et al. (2019)](@ref phreeqc-benchmark-references), with
+based on the benchmark of [Sprocati et al. (2019)](@ref complexation-references), with
 different parameter values. It is solved here in one dimension, and the results are compared
-with the results of the Nernst–Planck module of PHREEQC version "Ampere"
-([Appelo, 2017](@ref phreeqc-benchmark-references)), which can be found at:
-[https://www.hydrochemistry.eu/exmpls/electro_dif.html](https://www.hydrochemistry.eu/exmpls/electro_dif.html).
+with the results of the Nernst–Planck module of PHREEQC 
+([Appelo, 2017](@ref complexation-references)).
+The PHREEQC version used to perform the simulations is 3.9.0.
 
 ## Setup
 
@@ -20,7 +20,7 @@ electrode compartment of 4 L. The cathode compartment is assumed to be completel
 so the concentrations at ``x = L`` are fixed.
 
 Three surface reactions are defined
-([Sprocati et al., 2019](@ref phreeqc-benchmark-references), Eqs. 18–20):
+([Sprocati et al., 2019](@ref complexation-references), Eqs. 18–20):
 
 ```math
 \mathrm{SurfOH + H^+ \rightleftharpoons SurfOH_2^+}, \qquad \log K = 3.8,
@@ -36,15 +36,15 @@ The surface model has no electrostatic correction, and the surface has 0.015 mol
 per litre of pore water. The aqueous species and their equilibrium constants are taken from
 the database `minteq.v4.dat`, distributed with PhreeqcRM. The diffusion coefficients of H⁺,
 OH⁻, Na⁺, Cl⁻, Ni²⁺ and NiCl⁺ are from
-[Sprocati et al. (2019)](@ref phreeqc-benchmark-references). The other aqueous species have
+[Sprocati et al. (2019)](@ref complexation-references). The other aqueous species have
 a diffusion coefficient of ``10^{-9}`` m²/s.
 
 ## Reference solution
 
-PHREEQC (Ampere) computes the reference solution with the input file
-`data/1D_benchmark_phreeqc_ampere.phr`, on 240 cells with explicit time steps of 30 s. The
+PHREEQC 3.9.0 computes the reference solution with the input file
+`data/1D_complexation_phreeqc.phr`, on 240 cells with explicit time steps of 30 s. The
 input file contains the same chemical definitions. The results are saved in the files
-`data/1D_benchmark_phreeqc_profiles.tsv` and `data/1D_benchmark_phreeqc_current.tsv`. In
+`data/1D_complexation_phreeqc_profiles.tsv` and `data/1D_complexation_phreeqc_current.tsv`. In
 PHREEQC, the anode compartment is a boundary cell with 4 kg of water in equilibrium with
 O₂(g), and the cathode is a boundary cell with a large volume of water. PHREEQC computes the
 pore diffusion coefficient as ``D_w n^m``; the exponent ``m = \ln \tau / \ln n = 1.756``
@@ -55,7 +55,7 @@ The PhreeqcRM library must be set (see [Installation](../../../guide/installatio
 example script can be run from the repository root:
 
 ```console
-julia --project=examples examples/benchmarks/1D/1D_benchmark_phreeqc.jl
+julia --project=examples examples/benchmarks/1D/1D_complexation_phreeqc.jl
 ```
 =#
 
@@ -150,7 +150,7 @@ elapsed = @elapsed run!(model, times; coupling_step=300.0) #src
 #md run!(model, times; coupling_step=300.0, progress=false)
 #md nothing #hide
 
-# The reference solution of PHREEQC (Ampere) contains the profiles at 80 h and the current
+# The reference solution of PHREEQC contains the profiles at 80 h and the current
 # every 2 h.
 #hide-begin
 # Each line of the files written by PHREEQC begins with a tab.
@@ -161,8 +161,8 @@ function read_table(file)
     return Dict(String(h) => [row[k] for row in rows] for (k, h) in enumerate(header))
 end
 data = joinpath(pkgdir(SimEK), "examples", "benchmarks", "1D", "data")
-ref = read_table(joinpath(data, "1D_benchmark_phreeqc_profiles.tsv"))
-ref_current = read_table(joinpath(data, "1D_benchmark_phreeqc_current.tsv"))
+ref = read_table(joinpath(data, "1D_complexation_phreeqc_profiles.tsv"))
+ref_current = read_table(joinpath(data, "1D_complexation_phreeqc_current.tsv"))
 
 J = [current_density(model, t)[1] for t in times]             # A/m²
 J_ref = ref_current["current_A"] ./ A
@@ -236,13 +236,13 @@ plot!(p4, times ./ hour, J; color=:black, label="SimEK")
 scatter!(p4, ref_current["time_h"][2:end], J_ref[2:end]; color=:black, label="PHREEQC", marker...)
 
 figure = plot(p1, p2, p3, p4; layout=(2, 2), size=(1000, 800), margin=5Plots.mm)
-savefig(figure, joinpath(output, "1D_benchmark_phreeqc.png")) #src
-println("Figure saved in ", joinpath(output, "1D_benchmark_phreeqc.png")) #src
+savefig(figure, joinpath(output, "1D_complexation_phreeqc.png")) #src
+println("Figure saved in ", joinpath(output, "1D_complexation_phreeqc.png")) #src
 #hide-end
 #md figure #hide
 
 #=
-## [References](@id phreeqc-benchmark-references)
+## [References](@id complexation-references)
 Appelo, C.A.J., 2017. Solute transport solved with the Nernst–Planck equation for concrete 
 pores with ‘free’ water and a double layer. Cem. Concr. Res. 101, 102–113. 
 [https://doi.org/10.1016/j.cemconres.2017.08.030](https://doi.org/10.1016/j.cemconres.2017.08.030)
