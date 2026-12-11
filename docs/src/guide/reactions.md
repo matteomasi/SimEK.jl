@@ -13,14 +13,21 @@ The input contains the definitions of the solutions and reactants (`SOLUTION`,
 `SELECTED_OUTPUT` blocks. It is given as text or as the path of a file. The keywords are
 described in the [PHREEQC manual](https://www.usgs.gov/software/phreeqc-version-3).
 
-The definitions are assigned by number:
+The definitions are assigned by the number of the block in the PHREEQC input:
 
 - `initial` is a named tuple with the numbers of the definitions in the column, for example
   `(solution=1, equilibrium_phases=1)`; each value is one number for all nodes or a vector
-  with one number per node;
+  with one number per node. In a column of several domains, the definitions can instead be
+  given per domain, as a named tuple with one entry per domain name, for example
+  `(sand=(solution=1,), clay=(solution=1, exchange=1))`. A node on an interface between two
+  domains takes the definitions of the domain defined last;
 - a reservoir is given by the number of a solution, `Reservoir(; solution=2, potential=0.0)`;
 - a compartment is given by a named tuple like `initial`,
   `Compartment(; initial=(solution=3, equilibrium_phases=3), volume, current_density)`.
+
+When using [`Outflow`](@ref) and [`NoFlux`](@ref) boundary conditions, there is no need to 
+specify the concentrations. [`Inflow`](@ref) boundaries are not currently supported in 
+models with geochemical reactions.
 
 Each PhreeqcRM cell contains 1 L of pore water. The amounts of minerals and other reactants
 are therefore given **per litre of pore water**, not per kilogram of water.
@@ -65,18 +72,21 @@ SELECTED_OUTPUT 1
 END
 """
 
-model = Model1D(;
-    length=0.02,
-    grid=collect(range(0, 0.02; length=21)),
+geometry = Geometry1D(; area=1.0e-3)
+add_domain!(geometry, Interval1D(0.0, 0.02))
+grid = mesh(geometry; h=1.0e-3)
+
+model = Model1D(
+    grid;
     initial=(solution=1, equilibrium_phases=1),
-    left=Compartment(; initial=(solution=2,), volume=1.0e-4, current_density=10.0),
-    right=Compartment(; initial=(solution=2, equilibrium_phases=2), volume=1.0e-4, potential=0.0),
+    medium=PorousMedium(; porosity=0.4, tortuosity=0.5),
+    boundaries=(
+        left=Compartment(; initial=(solution=2,), volume=1.0e-4, current_density=10.0),
+        right=Compartment(; initial=(solution=2, equilibrium_phases=2), volume=1.0e-4, potential=0.0),
+    ),
+    potential=Electroneutrality(),
     database="path/to/phreeqc.dat",
     input,
-    potential=Electroneutrality(),
-    porosity=0.4,
-    tortuosity=0.5,
-    area=1.0e-3,
 )
 run!(model, [300.0]; coupling_step=60.0)
 pH = selected_output(model, 300.0)["pH"]
