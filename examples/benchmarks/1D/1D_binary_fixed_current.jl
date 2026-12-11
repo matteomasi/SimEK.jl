@@ -74,16 +74,20 @@ B = -(Jp / Dp - Jm / Dm) / 2
 c_exact(x) = cL + dcdx * x
 φ_exact(x) = GAS_CONSTANT * T / FARADAY * B / dcdx * log(c_exact(x) / cR)
 
-model = Model1D(;
-    length=L,
-    grid=collect(range(0, L; length=201)),
+#md nothing #hide
+
+# Define the model geometry and the mesh (a uniform grid of 0.05 mm).
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=5.0e-5)
+
+model = Model1D(
+    grid;
     species,
     initial=electrolyte(cL),
-    left=Reservoir(electrolyte(cL); current_density=i),
-    right=Reservoir(electrolyte(cR); potential=0.0),
+    medium=PorousMedium(; porosity=n, tortuosity=τ),
+    boundaries=(left=Reservoir(electrolyte(cL); current_density=i), right=Reservoir(electrolyte(cR); potential=0.0)),
     potential=Electroneutrality(),
-    porosity=n,
-    tortuosity=τ,
     temperature=T,
 )
 display(model) #src

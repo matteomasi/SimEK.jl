@@ -86,9 +86,6 @@ chemistry = Chemistry(1; database, input, initial=(solution=1,))
 species = [Species(s.name, s.z, s.D > 0 ? s.D : 1.0e-9) for s in aqueous_species(chemistry) if s.name != "H2O"]
 close(chemistry)
 
-# The column is discretized on a uniform grid of 0.25 mm, whose nodes include the centres of
-# the cells of PHREEQC. The potential (0 V) is fixed at the inlet, and the outflow boundary
-# the current is zero, therefore the current density is zero along the column.
 L = 0.1                                # column length (m)
 porosity, tortuosity = 0.4, 0.5
 K_h = 1.0e-5                           # hydraulic conductivity (m/s)
@@ -97,18 +94,25 @@ c0 = 1.0                               # Mg²⁺ in the inflow (mol/m³)
 dispersivities = [1.0e-3, 1.0e-2]      # m
 tags = ["1mm", "10mm"]                 # suffixes of the reference files
 
-function column(dispersivity)
-    return Model1D(;
-        length=L,
-        grid=collect(range(0, L; length=401)),
+# Define the geometry and create the mesh. 
+# The column consists of a single domain, discretised on a uniform grid of 0.25 mm.
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=2.5e-4)
+
+# Creates the 1D model (as a function of the longitudinal dispersivity).
+# The current density is zero along the column, and the reference potential is set at the inlet (left).
+# The longitudinal dispersivity is set using ([`Dispersivity`](@ref)).
+function column(α_L)
+    medium = PorousMedium(;
+        porosity, tortuosity, hydraulic_conductivity=K_h, dispersion=Dispersivity(; longitudinal=α_L)
+    )
+    return Model1D(
+        grid;
         species,
         initial=(solution=1,),
-        left=Reservoir(; solution=2, potential=0.0, head=Δh),
-        right=Outflow(),
-        porosity,
-        tortuosity,
-        hydraulic_conductivity=K_h,
-        dispersivity,
+        medium,
+        boundaries=(left=Reservoir(; solution=2, potential=0.0, head=Δh), right=Outflow()),
         database,
         input,
     )

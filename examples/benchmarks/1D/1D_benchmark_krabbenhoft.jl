@@ -73,11 +73,12 @@ L = 0.01                   # length of the domain (m)
 T = 298.15                 # temperature (K)
 #md nothing #hide
 
-# Aqueous diffusion coefficients ``D_i`` (m²/s) and boundary concentrations ``c_{i,0}`` and
-# ``c_{i,L}`` (mol/m³)
+# Define the species, with diffusion coefficients ``D_i`` (m²/s) and valences ``z_i``.
 species = [
     Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("K+", 1, 1.96e-9), Species("OH-", -1, 5.27e-9)
 ]
+
+# Define  boundary concentrations ``c_{i,0}`` and ``c_{i,L}`` (mol/m³)
 ci0 = Dict("Na+" => 25.0, "Cl-" => 0.0, "K+" => 83.0, "OH-" => 108.0)
 ciL = Dict("Na+" => 525.0, "Cl-" => 500.0, "K+" => 83.0, "OH-" => 108.0)
 #md nothing #hide
@@ -113,14 +114,18 @@ end
 # Current density ``J = F \sum_i z_i N_i``, with the ionic flux
 # ``N_i = -D_i (\Delta c / L) A_i (1 - z_i \alpha)`` at steady state
 J_exact = FARADAY * sum(sp.z * (-sp.D * Δc / L * coefficients(sp)[1] * (1 - sp.z * α)) for sp in species)
+#md nothing #hide
 
-model = Model1D(;
-    length=L,
-    grid=(h_min=1.25e-6, h_max=1.0e-5, growth=1.1),
+# Create the model geometry and the mesh. The mesh is refined at the boundaries.
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h_min=1.25e-6, h_max=1.0e-5, growth=1.1)
+
+model = Model1D(
+    grid;
     species,
     initial=ciL,
-    left=Reservoir(ci0; potential=φ0),
-    right=Reservoir(ciL; potential=φL),
+    boundaries=(left=Reservoir(ci0; potential=φ0), right=Reservoir(ciL; potential=φL)),
     potential=Poisson(),
     temperature=T,
 )

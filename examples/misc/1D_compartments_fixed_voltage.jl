@@ -42,20 +42,27 @@ SELECTED_OUTPUT 1
     -pH true
 END
 """
+#md nothing #hide
 
+# The column consists of a single domain, discretised on a uniform grid of 2 mm. The
+# cross-sectional area is given in the geometry, because it is required by the electrode
+# compartments.
 L = 0.1                    # column length (m)
 U = 10.0                   # applied voltage (V)
+geometry = Geometry1D(; area=5.0e-3)
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=2.0e-3)
+
 compartment(potential) = Compartment(; initial=(solution=1,), volume=5.0e-4, potential)
-model = Model1D(;
-    length=L,
-    grid=collect(range(0, L; length=51)),
+model = Model1D(
+    grid;
     initial=(solution=1,),
-    left=compartment(U),         # anode
-    right=compartment(0.0),      # cathode
+    medium=PorousMedium(; porosity=0.4, tortuosity=0.5),
+    boundaries=(
+        left=compartment(U),         # anode
+        right=compartment(0.0),      # cathode
+    ),
     potential=Electroneutrality(),
-    porosity=0.4,
-    tortuosity=0.5,
-    area=5.0e-3,
     database,
     input,
 )

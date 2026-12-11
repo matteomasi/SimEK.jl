@@ -59,20 +59,20 @@ c_exact(x) = cL + (cR - cL) * x / L
 φ_exact(x) = φL + (φR - φL) * log(c_exact(x) / cL) / log(cR / cL)
 #md nothing #hide
 
-# Simulations on three grids
+# Define the model geometry and three grids for mesh sensitivity analysis
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+medium = PorousMedium(; porosity=0.4, tortuosity=0.5)
 grids = (25, 50, 100)                     # number of nodes
 models = Model1D[]
 println("Simulations")
 for nodes in grids
-    model = Model1D(;
-        length=L,
-        grid=collect(range(0, L; length=nodes)),
+    model = Model1D(
+        mesh(geometry; h=L / (nodes - 1));
         species,
         initial=electrolyte(cL),
-        left=Reservoir(electrolyte(cL); potential=φL),
-        right=Reservoir(electrolyte(cR); potential=φR),
-        porosity=0.4,
-        tortuosity=0.5,
+        medium,
+        boundaries=(left=Reservoir(electrolyte(cL); potential=φL), right=Reservoir(electrolyte(cR); potential=φR)),
     )
     println(" grid with $nodes nodes:")
     run!(model, [t_end])

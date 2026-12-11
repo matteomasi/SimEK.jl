@@ -58,17 +58,23 @@ porosity, tortuosity = 0.5, 0.7
 k_eo = 5.0e-9              # electroosmotic permeability (m² V⁻¹ s⁻¹)
 times = [10.0, 20.0, 30.0] .* 3600   # s
 
+#md nothing #hide
+
+# Define the geometry and create the mesh (a uniform grid of 0.5 mm)
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=5.0e-4)
+
 trace = Species("T+", 1, 1.96e-9)
-model = Model1D(;
-    length=L,
-    grid=collect(range(0, L; length=601)),       # uniform, 0.5 mm
+model = Model1D(
+    grid;
     species=[Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), trace],
     initial=Dict("Na+" => cb, "Cl-" => cb),
-    left=Reservoir(Dict("Na+" => cb, "Cl-" => cb + c_in, "T+" => c_in); potential=ΔV),
-    right=Reservoir(Dict("Na+" => cb, "Cl-" => cb); potential=0.0),
-    porosity,
-    tortuosity,
-    electroosmotic_permeability=k_eo,
+    medium=PorousMedium(; porosity, tortuosity, electroosmotic_permeability=k_eo),
+    boundaries=(
+        left=Reservoir(Dict("Na+" => cb, "Cl-" => cb + c_in, "T+" => c_in); potential=ΔV),
+        right=Reservoir(Dict("Na+" => cb, "Cl-" => cb); potential=0.0),
+    ),
 )
 display(model) #src
 println() #src

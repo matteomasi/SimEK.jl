@@ -115,20 +115,25 @@ close(chemistry)
 # is ``|z \Delta\psi| \approx 3 \times 10^3 h`` (h in m). Where this cell Péclet number is
 # much larger than 1, the Scharfetter–Gummel flux approaches upwinding and smooths the
 # concentration profiles. The grid is therefore refined toward the electrodes (0.25 mm).
-L = 0.3                    # column length (m)
+# The cross-sectional area of the column is given in the geometry, because it is required by
+# the electrode compartment.
+L = 0.3                   # column length (m)
 A = 0.01                   # cross-sectional area (m²)
 porosity, tortuosity = 0.4, 0.2
-model = Model1D(;
-    length=L,
-    grid=(h_min=2.5e-4, h_max=1.25e-3, growth=1.1),
+geometry = Geometry1D(; area=A)
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h_min=2.5e-4, h_max=1.25e-3, growth=1.1)
+
+model = Model1D(
+    grid;
     species,
     initial=(solution=1, surface=1),
-    left=Compartment(; initial=(solution=1,), volume=4.0e-3, potential=20.0),   # anode
-    right=Reservoir(; solution=1, potential=0.0),                               # cathode
+    medium=PorousMedium(; porosity, tortuosity),
+    boundaries=(
+        left=Compartment(; initial=(solution=1,), volume=4.0e-3, potential=20.0),   # anode
+        right=Reservoir(; solution=1, potential=0.0),                               # cathode
+    ),
     potential=Electroneutrality(),
-    porosity,
-    tortuosity,
-    area=A,
     database,
     input,
 )

@@ -86,18 +86,24 @@ ions = [Species("Mg+2", 2, 0.705e-9), Species("Cl-", -1, 2.03e-9)]
 labels = Dict("Mg+2" => "Mg²⁺", "Cl-" => "Cl⁻")
 mgcl2(c) = Dict("Mg+2" => c, "Cl-" => 2c)
 
+#md nothing #hide
+
+# Define the geometry and the mesh (uniform grid of 0.25 mm)
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=2.5e-4)
+medium = PorousMedium(; porosity, tortuosity, hydraulic_conductivity=K_h)
+
+# Creates the 1D model. The potential is fixed at 0 V at the inlet, and the pore water leaves 
+# the column through an outflow boundary, with head set to 0 m.
 function column(potential)
-    return Model1D(;
-        length=L,
-        grid=collect(range(0, L; length=401)),   # uniform, 0.25 mm
+    return Model1D(
+        grid;
         species=ions,
         initial=mgcl2(cb),
-        left=Reservoir(mgcl2(c0); potential=0.0, head=Δh),
-        right=Outflow(),
+        medium,
+        boundaries=(left=Reservoir(mgcl2(c0); potential=0.0, head=Δh), right=Outflow()),
         potential,
-        porosity,
-        tortuosity,
-        hydraulic_conductivity=K_h,
     )
 end
 np = column(Electroneutrality())
