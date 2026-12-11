@@ -2,6 +2,7 @@
 
 using Test
 using SimEK
+@isdefined(column_grid) || include("helpers.jl")
 
 const NACL_SYSTEM = """
 SOLUTION 1
@@ -54,20 +55,13 @@ END
         @test_skip false
     else
         database = get(ENV, "SIMEK_PHREEQC_DATABASE", joinpath(dirname(dirname(lib)), "database", "phreeqc.dat"))
-        grid = collect(range(0, 0.01; length=21))
-        column(input, initial, left, right; kwargs...) = Model1D(;
-            length=0.01,
-            grid,
-            initial,
-            left=Reservoir(; solution=left, potential=0.5),
-            right=Reservoir(; solution=right, potential=0.0),
-            database,
-            input,
-            potential=Electroneutrality(),
-            porosity=0.4,
-            tortuosity=0.5,
-            kwargs...,
-        )
+        uniform = column_grid(range(0, 0.01; length=21))
+        porous = PorousMedium(; porosity=0.4, tortuosity=0.5)
+        reservoirs(left, right) =
+            (left=Reservoir(; solution=left, potential=0.5), right=Reservoir(; solution=right, potential=0.0))
+        column(
+            input, initial, left, right; grid=uniform, boundaries=reservoirs(left, right), medium=porous, kwargs...
+        ) = Model1D(grid; initial, medium, boundaries, database, input, potential=Electroneutrality(), kwargs...)
 
         @testset "Non-reactive solution" begin
             # NaCl only: the coupled model agrees with transport alone (Na+ and Cl-, with the
@@ -78,16 +72,13 @@ END
             run!(coupled, [1000.0]; coupling_step=100.0, progress=false)
             species = filter(s -> s.name in ("Na+", "Cl-"), coupled.species)
             nacl(k) = (c=concentration(coupled, "Na+", 0.0)[k]; Dict("Na+" => c, "Cl-" => c))
-            transport = Model1D(;
-                length=0.01,
-                grid,
+            transport = Model1D(
+                uniform;
                 species,
                 initial=nacl(2),
-                left=Reservoir(nacl(1); potential=0.5),
-                right=Reservoir(nacl(21); potential=0.0),
+                medium=porous,
+                boundaries=(left=Reservoir(nacl(1); potential=0.5), right=Reservoir(nacl(21); potential=0.0)),
                 potential=Electroneutrality(),
-                porosity=0.4,
-                tortuosity=0.5,
             )
             run!(transport, [1000.0]; progress=false)
             for name in ("Na+", "Cl-")
@@ -98,6 +89,19 @@ END
             subset = column(NACL_SYSTEM, (solution=1,), 2, 1; species=[Species("Na+", 1, 1.0e-9), "Cl-", "H+", "OH-"])
             @test [s.name for s in subset.species] == ["Na+", "Cl-", "H+", "OH-"]
             @test subset.species[1].D == 1.0e-9
+        end
+
+        @testset "Initial definitions per domain" begin
+            # Solution 2 in a layer of clay, solution 1 elsewhere; the nodes of the clay have the
+            # composition of the left reservoir (solution 2), the other interior nodes the
+            # composition of the right reservoir (solution 1)
+            layered = layered_grid(range(0, 0.01; length=21), :sand => (0.0, 0.01), :clay => (0.004, 0.006))
+            model = column(NACL_SYSTEM, (sand=(solution=1,), clay=(solution=2,)), 2, 1; grid=layered)
+            na, x = concentration(model, "Na+", 0.0), coordinates(model)
+            clay = 0.004 .<= x .<= 0.006
+            @test all(na[clay] .== na[1])
+            @test all(na[.!clay][2:(end - 1)] .== na[end])
+            @test na[1] > 5 * na[end]
         end
 
         @testset "Dissolution of calcite by acid" begin
@@ -129,32 +133,26 @@ END
             # Reservoirs given by a solution require geochemical reactions, and vice versa
             electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
             species = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
-            @test_throws ArgumentError Model1D(;
-                length=0.01,
-                grid,
+            fixed = (left=Reservoir(electrolyte; potential=0.5), right=Reservoir(electrolyte; potential=0.0))
+            @test_throws ArgumentError Model1D(
+                uniform;
                 species,
                 initial=electrolyte,
-                left=Reservoir(; solution=2, potential=0.5),
-                right=Reservoir(electrolyte; potential=0.0),
+                boundaries=(left=Reservoir(; solution=2, potential=0.5), right=fixed.right),
             )
-            @test_throws ArgumentError Model1D(;
-                length=0.01,
-                grid,
-                species,
-                initial=electrolyte,
-                left=Reservoir(electrolyte; potential=0.5),
-                right=Reservoir(electrolyte; potential=0.0),
-                database,
-                input=NACL_SYSTEM,
+            @test_throws ArgumentError Model1D(
+                uniform; species, initial=electrolyte, boundaries=fixed, database, input=NACL_SYSTEM
             )
-            transport = Model1D(;
-                length=0.01,
-                grid,
-                species,
-                initial=electrolyte,
-                left=Reservoir(electrolyte; potential=0.5),
-                right=Reservoir(electrolyte; potential=0.0),
+            # Inflow boundaries are not implemented with geochemical reactions
+            @test_throws ArgumentError column(
+                NACL_SYSTEM,
+                (solution=1,),
+                2,
+                1;
+                boundaries=(left=Inflow(electrolyte; water_flux=1.0e-6), right=Outflow()),
+                medium=PorousMedium(; hydraulic_conductivity=1.0e-5),
             )
+            transport = Model1D(uniform; species, initial=electrolyte, boundaries=fixed)
             @test_throws ArgumentError run!(transport, [100.0]; coupling_step=10.0, progress=false)
             @test_throws ArgumentError selected_output(transport, 0.0)
         end

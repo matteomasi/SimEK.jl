@@ -2,29 +2,6 @@ using Test
 using SimEK
 using SimEK: RecipesBase
 
-@testset "Grids refined toward both ends" begin
-    L = 0.01
-    x = grid_refined(L; h_min=1.0e-5, h_max=4.0e-5, growth=1.1)
-    h = diff(x)
-    @test x[1] == 0 && x[end] == L
-    @test all(h .> 0)
-    # Symmetric with respect to the centre, which is a node
-    @test x ≈ L .- reverse(x)
-    @test any(isapprox.(x, L / 2))
-    # Smallest cells at the ends; regular cells between h_min and h_max, growing by at most
-    # the growth factor (the adjusted central cells excepted)
-    @test h[1] ≈ 1.0e-5 && h[end] ≈ 1.0e-5
-    regular = h[2:(end ÷ 2 - 1)]
-    @test all(1.0e-5 .<= regular .<= 4.0e-5 * (1 + 1.0e-12))
-    @test all(regular[2:end] ./ regular[1:(end - 1)] .<= 1.1 + 1.0e-12)
-    # Uniform grid when h_max = h_min
-    u = grid_refined(1.0; h_min=0.1)
-    @test u ≈ 0:0.1:1
-    # Invalid arguments
-    @test_throws ArgumentError grid_refined(L; h_min=0.01)
-    @test_throws ArgumentError grid_refined(L; h_min=1.0e-5, h_max=1.0e-6)
-end
-
 # Sand column of 10 cm with layers of clay and silt. The silt layer overlaps the first clay
 # layer, and the clay is given by two intervals.
 function layered_geometry()
@@ -138,6 +115,21 @@ end
     @test_throws ArgumentError mesh(geometry; h=0.0)
     @test_throws ArgumentError mesh(Geometry1D(); h=1.0e-3)
 
+    # Equal minimum and maximum cell sizes give a uniform grid
+    uniform = Geometry1D()
+    add_domain!(uniform, Interval1D(0.0, 1.0))
+    @test coordinates(mesh(uniform; h_min=0.1)) ≈ 0:0.1:1
+
+    # A node on an interface takes the domain defined last among those whose intervals
+    # contain it; the other nodes take the domain of their cells
+    domains = SimEK._node_domains(grid)
+    at(x0) = grid.domains[domains[argmin(abs.(coordinates(grid) .- x0))]]
+    @test [at(e) for e in ends] == [:sand, :clay, :silt, :silt, :silt, :clay, :clay, :sand]
+    @test all(
+        grid.domains[domains[k]] == expected_domain(geometry, x) for
+        (k, x) in enumerate(coordinates(grid)) if !(x in ends)
+    )
+
     # The grid keeps a copy of the geometry
     add_domain!(geometry, :gravel, Interval1D(0.0, 0.01))
     @test domain_names(grid) == [:sand, :clay, :silt]
@@ -150,8 +142,9 @@ end
     labels(object) = [s.plotattributes[:label] for s in RecipesBase.apply_recipe(Dict{Symbol,Any}(), object)]
     # One series per shape (labelled at the first shape of each domain) and per boundary
     @test labels(geometry) == ["sand", "clay", "silt", "", "left", "right"]
-    # One series per domain, one for the nodes, and one per boundary
-    @test labels(grid) == ["sand", "clay", "silt", "", "left", "right"]
+    # One series for the nodes (drawn first, behind the domains), one per domain, and one per
+    # boundary
+    @test labels(grid) == ["", "sand", "clay", "silt", "left", "right"]
     text = sprint(show, MIME("text/plain"), grid)
     @test occursin("101 nodes", text) && occursin(":silt", text)
 end

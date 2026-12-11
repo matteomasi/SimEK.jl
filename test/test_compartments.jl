@@ -3,6 +3,7 @@
 
 using Test
 using SimEK
+@isdefined(column_grid) || include("helpers.jl")
 
 const WATER_SPECIES = [
     Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("H+", 1, 9.31e-9), Species("OH-", -1, 5.27e-9)
@@ -11,18 +12,13 @@ const WATER_SPECIES = [
 @testset "Electrode compartments" begin
     nacl = Dict("Na+" => 10.0, "Cl-" => 10.0)
     i = 10.0   # A/m², applied at the left boundary (anode)
-    column(left, right; area=1.0e-3, kwargs...) = Model1D(;
-        length=0.02,
-        grid=collect(range(0, 0.02; length=21)),
-        species=WATER_SPECIES,
+    column(left, right; area=1.0e-3, species=WATER_SPECIES, electroosmotic_permeability=0.0) = Model1D(
+        column_grid(range(0, 0.02; length=21); area);
+        species,
         initial=nacl,
-        left,
-        right,
+        medium=PorousMedium(; porosity=0.4, tortuosity=0.5, electroosmotic_permeability),
+        boundaries=(left=left, right=right),
         potential=Electroneutrality(),
-        porosity=0.4,
-        tortuosity=0.5,
-        area,
-        kwargs...,
     )
 
     @testset "Mass balances" begin
@@ -118,29 +114,15 @@ const WATER_SPECIES = [
         compartment = Compartment(nacl; volume=1.0e-4, current_density=i)
         reservoir = Reservoir(nacl; potential=0.0)
         @test_throws ArgumentError column(compartment, reservoir; area=nothing)              # area required
-        @test_throws ArgumentError Model1D(;                                                 # voltage control:
-            length=0.02,                                                                      # H+ and OH- required
-            grid=collect(range(0, 0.02; length=21)),
-            species=WATER_SPECIES[1:3],
-            initial=nacl,
-            left=Compartment(nacl; volume=1.0e-4, potential=1.0),
-            right=reservoir,
-            potential=Electroneutrality(),
-            area=1.0e-3,
+        @test_throws ArgumentError column(                                                   # voltage control:
+            Compartment(nacl; volume=1.0e-4, potential=1.0),
+            reservoir;
+            species=WATER_SPECIES[1:3],   # H+ and OH- required
         )
         @test_throws ArgumentError Compartment(nacl; volume=0.0, current_density=i)
         @test_throws ArgumentError Compartment(nacl; volume=1.0e-4, flow=-1.0, current_density=i)
         @test_throws ArgumentError Compartment(nacl; volume=1.0e-4)                          # no electric condition
-        @test_throws ArgumentError Model1D(;                                                 # no H+ for electrolysis
-            length=0.02,
-            grid=collect(range(0, 0.02; length=21)),
-            species=WATER_SPECIES[[1, 2, 4]],
-            initial=nacl,
-            left=compartment,
-            right=reservoir,
-            potential=Electroneutrality(),
-            area=1.0e-3,
-        )
+        @test_throws ArgumentError column(compartment, reservoir; species=WATER_SPECIES[[1, 2, 4]])   # no H+
     end
 
     lib = phreeqcrm_library()
@@ -173,18 +155,17 @@ const WATER_SPECIES = [
                 -pH true
             END
             """
-            model = Model1D(;
-                length=0.02,
-                grid=collect(range(0, 0.02; length=21)),
+            model = Model1D(
+                column_grid(range(0, 0.02; length=21); area=1.0e-3);
                 initial=(solution=1, equilibrium_phases=1),
-                left=Compartment(; initial=(solution=2,), volume=1.0e-4, current_density=i),
-                right=Compartment(; initial=(solution=2, equilibrium_phases=2), volume=1.0e-4, potential=0.0),
+                medium=PorousMedium(; porosity=0.4, tortuosity=0.5),
+                boundaries=(
+                    left=Compartment(; initial=(solution=2,), volume=1.0e-4, current_density=i),
+                    right=Compartment(; initial=(solution=2, equilibrium_phases=2), volume=1.0e-4, potential=0.0),
+                ),
                 database,
                 input,
                 potential=Electroneutrality(),
-                porosity=0.4,
-                tortuosity=0.5,
-                area=1.0e-3,
             )
             @test abs(selected_output(model, 0.0)["pH"][end] - 3) < 1.0e-6   # initial catholyte
             run!(model, [300.0]; coupling_step=60.0, progress=false)
