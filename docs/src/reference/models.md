@@ -3,6 +3,7 @@
 ```@docs
 SimEK
 Model1D
+solve_flow!
 run!
 ```
 
@@ -17,6 +18,7 @@ voltage
 current_density
 species_flux
 water_flow
+head
 darcy_flow
 electroosmotic_flow
 amount
