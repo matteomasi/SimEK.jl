@@ -182,16 +182,19 @@ q = \frac{K_h}{L} \left[ h(0) - h(L) \right] + \frac{k_{eo}}{L} \left[ \phi(0) -
 ```
 
 where ``h(0)`` and ``h(L)`` are the heads prescribed at the boundaries. The first term is
-the Darcy flux due to the imposed head difference, which is constant. The second term is
+the Darcy flux due to the hydraulic head gradient imposed across the column, which is
+constant. The second term is
 the electroosmotic flux, the mean of ``-k_{eo} \partial\phi/\partial x`` over the column;
-for equal heads at both ends, the expression reduces to the one reported by 
+without a hydraulic head gradient, the expression reduces to the one reported by
 [Masi et al. (2017)](@ref model-references).
 
 In a column that consists of layers ``j`` of length ``\ell_j`` (m), with hydraulic
 conductivities ``K_{h,j}`` and electroosmotic permeabilities ``k_{eo,j}``, the same
-expression is integrated over each layer. The head difference between the two ends of layer
-``j`` is ``(q \ell_j - k_{eo,j} \Delta\phi_j) / K_{h,j}``, where ``\Delta\phi_j`` is the
-potential difference between the two ends of the layer. The sum over the layers gives
+expression is integrated over each layer. The mean hydraulic head gradient in layer ``j`` is
+``-(q - k_{eo,j} \Delta\phi_j / \ell_j) / K_{h,j}``, where ``\Delta\phi_j`` (V) is the
+difference between the potentials at the left and right ends of the layer. The integration
+of the hydraulic head gradient over all layers, with the heads prescribed at the
+boundaries, gives
 
 ```math
 q = \frac{h(0) - h(L) + \sum_j \left( k_{eo,j} / K_{h,j} \right) \Delta\phi_j}

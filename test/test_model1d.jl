@@ -321,16 +321,16 @@ end
     end
     @test water_flow(model, 1.0e6) ≈ q                 # no Darcy flux
     @test darcy_flow(model) == 0
-    # Without electroosmotic permeability and head difference, there is no water flow
+    # Without electroosmotic permeability and hydraulic head gradient, there is no water flow
     @test electroosmotic_flow(solve_flow!(small_model()), 0.0) == 0
     @test water_flow(solve_flow!(small_model()), 0.0) == 0
     @test_throws ArgumentError PorousMedium(; electroosmotic_permeability=Inf)
 end
 
 @testset "Darcy flow" begin
-    # Trace species in a column with two reservoirs at its ends, at different heads: Darcy
-    # flux alone, and Darcy flux against electroosmosis under a uniform field (Laplace
-    # formulation). The water flux is q = [K_h (h(0) − h(L)) + k_eo U] / L, and the steady
+    # Trace species in a column with two reservoirs at its ends and a hydraulic head gradient
+    # imposed across the column: Darcy flux alone, and Darcy flux against electroosmosis
+    # under a uniform field (Laplace formulation). The water flux is q = [K_h (h(0) − h(L)) + k_eo U] / L, and the steady
     # states are those of the testset "Electroosmosis", with negative Péclet numbers for
     # flow in the −x direction.
     L, n, τ, K_h, c0 = 0.01, 0.4, 0.5, 1.0e-7, 0.01
@@ -364,7 +364,8 @@ end
         end
     end
     @test occursin("Darcy flow", sprint(show, MIME("text/plain"), solve_flow!(column(; head=0.02))))
-    # Equal heads give no Darcy flux; different heads require a hydraulic conductivity
+    # Without a hydraulic head gradient, there is no Darcy flux; a hydraulic head gradient
+    # requires a hydraulic conductivity
     @test water_flow(solve_flow!(column(; head=0.0)), 0.0) == 0
     @test_throws ArgumentError column(; head=0.02, hydraulic_conductivity=0.0)
     @test_throws ArgumentError column(; head=0.02, hydraulic_conductivity=-1.0e-7)
@@ -373,8 +374,9 @@ end
 end
 
 @testset "Water flow through layers" begin
-    # Sand column with a layer of silt and two reservoirs at its ends, at different heads and
-    # potentials, under a uniform field (Laplace formulation). The water flux is uniform,
+    # Sand column with a layer of silt and two reservoirs at its ends, with a hydraulic head
+    # gradient and a potential gradient imposed across the column, under a uniform field
+    # (Laplace formulation). The water flux is uniform,
     #     q = [h_left − h_right + Σⱼ (k_eo,ⱼ / K_h,ⱼ) Δφⱼ] / Σⱼ (ℓⱼ / K_h,ⱼ),
     # with the potential drop Δφⱼ = U ℓⱼ / L across each layer.
     L, U, Δh = 0.01, 0.2, 0.05

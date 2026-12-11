@@ -106,7 +106,7 @@ The following table summarises the main features of SimEK and their implementati
 | Inflow, outflow and impermeable boundaries (no current) | implemented |
 | Inflow boundaries in models with geochemical reactions | not implemented |
 | Electroosmosis (electroosmotic permeability per domain) | implemented |
-| Darcy flow driven by the heads at the boundaries or by a prescribed inflow (hydraulic conductivity per domain) | implemented |
+| Darcy flow driven by a hydraulic head gradient imposed across the column or by a prescribed inflow (hydraulic conductivity per domain) | implemented |
 | Prescribed water flux combined with electroosmosis | not implemented |
 | Longitudinal mechanical dispersion (dispersivity or compound-specific model, per domain) | implemented |
 | `Model2D`, `Model3D` | not implemented |
