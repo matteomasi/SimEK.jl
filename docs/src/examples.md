@@ -31,8 +31,8 @@ solutions or with PHREEQC.
   coupled Nernst–Planck–Poisson equations. The transient and steady-state concentration
   profiles are compared with the solution of
   [Krabbenhøft and Krabbenhøft (2008)](@ref examples-references).
-- [PHREEQC Ampere benchmark](examples/benchmarks/1D/1D_benchmark_phreeqc.md)
-  (`1D_benchmark_phreeqc.jl`): verification of the coupling with PhreeqcRM. An acid front
+- [Surface complexation: PHREEQC benchmark](examples/benchmarks/1D/1D_complexation_phreeqc.md)
+  (`1D_complexation_phreeqc.jl`): verification of the coupling with PhreeqcRM. An acid front
   generated at the anode promotes the desorption of nickel from the porous medium. The
   results are compared with the Nernst–Planck module of PHREEQC
   ([Appelo, 2017](@ref examples-references)).
