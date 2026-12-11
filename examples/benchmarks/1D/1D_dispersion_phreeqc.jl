@@ -23,8 +23,9 @@ potential alone, as in [Coulombic interactions in a flow-through column](1D_coul
 ## Setup
 
 The column (``L`` = 10 cm, ``n`` = 0.4, ``\tau`` = 0.5, ``K_h`` = 10⁻⁵ m/s) is the same as in
-[Coulombic interactions in a flow-through column](1D_coulombic_interactions.md): a head
-difference of 0.8 mm drives a pore-water velocity ``v`` = 2 × 10⁻⁷ m/s. The pore water
+[Coulombic interactions in a flow-through column](1D_coulombic_interactions.md): a hydraulic
+head gradient of 8 × 10⁻³, imposed across the column, drives a pore-water velocity
+``v`` = 2 × 10⁻⁷ m/s. The pore water
 initially contains 0.01 mol/m³ of MgCl₂ at pH 7, and a solution with ``c_0`` = 1 mol/m³ of
 MgCl₂ enters the column at ``x = 0``. The mechanical dispersion coefficients for
 ``\alpha_L`` = 1 mm and 10 mm, ``\alpha_L v`` = 2 × 10⁻¹⁰ and 2 × 10⁻⁹ m²/s, are
@@ -90,7 +91,7 @@ close(chemistry)
 L = 0.1                                # column length (m)
 porosity, tortuosity = 0.4, 0.5
 K_h = 1.0e-5                           # hydraulic conductivity (m/s)
-Δh = 8.0e-4                            # head difference (m)
+i_h = 8.0e-3                           # hydraulic head gradient (–)
 c0 = 1.0                               # Mg²⁺ in the inflow (mol/m³)
 dispersivities = [1.0e-3, 1.0e-2]      # m
 tags = ["1mm", "10mm"]                 # suffixes of the reference files
@@ -113,7 +114,7 @@ function column(α_L)
         species,
         initial=(solution=1,),
         medium,
-        boundaries=(left=Reservoir(; solution=2, potential=0.0, head=Δh), right=Outflow()),
+        boundaries=(left=Reservoir(; solution=2, potential=0.0, head=i_h * L), right=Outflow()),
         database,
         input,
     )

@@ -13,7 +13,8 @@ are compared with the corresponding analytical solutions. The resulting diffusio
 
 A column of length ``L`` = 10 cm (porosity ``n`` = 0.4, tortuosity factor ``\tau`` = 0.5,
 hydraulic conductivity ``K_h`` = 10⁻⁵ m/s) initially contains a MgCl₂ solution with
-``c_b`` = 0.1 mol/m³ of Mg²⁺. A head difference of 0.8 mm drives a Darcy flux
+``c_b`` = 0.1 mol/m³ of Mg²⁺. A hydraulic head gradient of 8 × 10⁻³, imposed across the
+column, drives a Darcy flux
 ``q`` = 8 × 10⁻⁸ m/s, i.e. a pore-water velocity ``v = q/n`` = 2 × 10⁻⁷ m/s. From ``t = 0``,
 a MgCl₂ solution with ``c_0`` = 10 mol/m³ of Mg²⁺ enters the column at ``x = 0``, 
 and the pore water leaves the column at ``x = L``. 
@@ -77,7 +78,7 @@ mkpath(output) #src
 L = 0.1                                # column length (m)
 porosity, tortuosity = 0.4, 0.5
 K_h = 1.0e-5                           # hydraulic conductivity (m/s)
-Δh = 8.0e-4                            # head difference (m)
+i_h = 8.0e-3                           # hydraulic head gradient (–)
 cb, c0 = 0.1, 10.0                     # Mg²⁺ initially in the column and in the inflow (mol/m³)
 times = collect(2.0:2.0:288.0) .* 3600 # output times (s), every 2 h for 12 d
 profile_times = [16.0, 32.0, 48.0] .* 3600
@@ -102,7 +103,7 @@ function column(potential)
         species=ions,
         initial=mgcl2(cb),
         medium,
-        boundaries=(left=Reservoir(mgcl2(c0); potential=0.0, head=Δh), right=Outflow()),
+        boundaries=(left=Reservoir(mgcl2(c0); potential=0.0, head=i_h * L), right=Outflow()),
         potential,
     )
 end

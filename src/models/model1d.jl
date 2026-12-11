@@ -110,7 +110,7 @@ flux do not depend on time, they are returned by [`head`](@ref) and [`darcy_flow
 without a time argument.
 
 # Mechanical dispersion
-Mechanical dispersion is described by the dispersion model of the medium (keyword
+Mechanical dispersion is computed using a dispersion model (keyword
 `dispersion` of [`PorousMedium`](@ref); see [Mechanical dispersion](@ref dispersion)). In
 one dimension, only the longitudinal coefficient ``D_D^L`` is used.
 
@@ -485,9 +485,9 @@ end
 # integration over the column gives
 #     q = [h_left − h_right + Σₑ (k_eo,ₑ / K_h,ₑ)(φₑ − φₑ₊₁)] / Σₑ (ℓₑ / K_h,ₑ)
 # if K_h > 0 in all cells, where ℓₑ is the length of cell e, and q = k_eo (φ_left − φ_right) / L
-# in a uniform medium with K_h = 0 and equal heads. The head is that of the Darcy flux, which
-# decreases by q_D ℓₑ / K_h,ₑ across cell e; it is uniform without Darcy flux, and zero if
-# no boundary prescribes it.
+# in a uniform medium with K_h = 0 and no hydraulic head gradient. The head is that of the
+# Darcy flux, with the hydraulic head gradient −q_D / K_h,ₑ in cell e; it is uniform without
+# Darcy flux, and zero if no boundary prescribes it.
 function _water_flow(media, regions, x, conditions)
     ℓ = diff(x)
     K = [media[r].hydraulic_conductivity for r in regions]
@@ -502,7 +502,7 @@ function _water_flow(media, regions, x, conditions)
             q_D = Δh / R
             weights .= (k_eo ./ K) ./ R
         else
-            # Uniform medium, or domains without electroosmosis, with equal heads
+            # Uniform medium, or domains without electroosmosis, without hydraulic head gradient
             q_D = 0.0
             weights .= k_eo ./ sum(ℓ)
         end

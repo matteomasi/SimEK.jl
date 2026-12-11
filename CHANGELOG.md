@@ -30,7 +30,7 @@ version 1.0.0, a minor version may contain breaking changes.
 ### Changed
 
 - `electroosmotic_flow` returns the electroosmotic part of the water flux; the total is
-  returned by `water_flow`. Without a head difference, the two are equal.
+  returned by `water_flow`. Without a hydraulic head gradient, the two are equal.
 
 ## [0.1.0] - 2026-12-01
 
