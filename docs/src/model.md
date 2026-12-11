@@ -187,10 +187,33 @@ the electroosmotic flux, the mean of ``-k_{eo} \partial\phi/\partial x`` over th
 for equal heads at both ends, the expression reduces to the one reported by 
 [Masi et al. (2017)](@ref model-references).
 
-The electroosmotic flux is computed from the boundary potentials at the start of each time
-step and held fixed over the step; under voltage control it is constant. In an
-electroneutral solution, the water flux carries no net charge and does not contribute
-to the current.
+In a column that consists of layers ``j`` of length ``\ell_j`` (m), with hydraulic
+conductivities ``K_{h,j}`` and electroosmotic permeabilities ``k_{eo,j}``, the same
+expression is integrated over each layer. The head difference between the two ends of layer
+``j`` is ``(q \ell_j - k_{eo,j} \Delta\phi_j) / K_{h,j}``, where ``\Delta\phi_j`` is the
+potential difference between the two ends of the layer. The sum over the layers gives
+
+```math
+q = \frac{h(0) - h(L) + \sum_j \left( k_{eo,j} / K_{h,j} \right) \Delta\phi_j}
+         {\sum_j \ell_j / K_{h,j}}.
+```
+
+The denominator is the hydraulic resistance of the layers in series. In the electroosmotic
+term, each layer is weighted by its inverse hydraulic conductivity: electroosmosis in a
+layer of low hydraulic conductivity induces a large pressure gradient, which drives the
+water through the other layers. The expression requires a positive hydraulic conductivity in
+all layers, and it reduces to the previous one in a uniform medium. In the discrete
+equations, the sums run over the cells of the grid.
+
+The water flux is prescribed instead at an inflow boundary with a given flux
+([`Inflow`](@ref)), and it is zero at an impermeable boundary ([`NoFlux`](@ref)). The water
+flux in the column is then equal to the prescribed flux. The combination of a prescribed
+water flux with electroosmosis is not implemented.
+
+The electroosmotic flux is computed from the potentials at the start of each time step and
+held fixed over the step. In a uniform medium under voltage control, it depends only on the
+potentials prescribed at the boundaries and is therefore constant. In an electroneutral
+solution, the water flux carries no net charge and does not contribute to the current.
 
 ## [Electric potential](@id electric-potential)
 
@@ -260,8 +283,8 @@ equation
 which is solved subject to the potentials prescribed at the boundaries. The potential is
 therefore independent of the concentrations. In one dimension, the electric field,
 ``E = [\phi(0) - \phi(L)] / L``, is uniform and constant in time (constant field
-approximation). Without applied current, the potential is prescribed at one boundary only,
-and the solution is a uniform potential: the species do not migrate, and each one is
+approximation). Without applied current, the potential is prescribed at one boundary at
+most, and the solution is a uniform potential: the species do not migrate, and each one is
 transported independently, without Coulombic interactions.
 
 The decoupling of the electric potential from the species concentrations results in linear
@@ -273,8 +296,11 @@ solutions based on the constant-field approximation.
 
 ## [Boundary conditions](@id boundary-conditions)
 
-The solution of the governing equations requires boundary conditions for both the species
-concentrations and the electric potential.
+The solution of the governing equations requires boundary conditions for the species
+concentrations, the electric potential and the water flow. The conditions are assigned to
+the named boundaries of the geometry, `left` and `right` in one dimension (keyword
+`boundaries` of [`Model1D`](@ref)). A boundary to which no condition is assigned is
+impermeable ([`NoFlux`](@ref)).
 
 ### Reservoirs ([`Reservoir`](@ref))
 
@@ -338,10 +364,36 @@ at the outlet would instead produce a boundary layer, with a thickness of the or
 the reservoir concentration.
 
 The electric current across an outflow boundary is zero. In one dimension, the current density is
-consequently zero along the column, and the potential is prescribed at the other boundary.
-This configuration describes flow-through experiments without an applied electric field, in
-which the potential results from the different mobilities of the ions (diffusion
-potential).
+consequently zero along the column. This configuration describes flow-through experiments
+without an applied electric field, in which the potential results from the different
+mobilities of the ions (diffusion potential).
+
+### Inflow boundary condition ([`Inflow`](@ref))
+
+An inflow boundary represents an inlet through which an electrolyte of constant
+composition enters the domain, such as the inlet of a column supplied by a pump.
+Unlike at a [`Reservoir`](@ref) boundary, the fluxes of the species are prescribed instead of
+the concentrations. The total flux of each species across the boundary is
+determined by the **Danckwerts** boundary condition:
+
+```math
+\mathbf{J}_i \cdot \boldsymbol{\nu} = -q_\mathrm{in} c_{i,\mathrm{in}},
+```
+
+where ``q_\mathrm{in} \ge 0`` (m s⁻¹) is the water flux into the domain and
+``c_{i,\mathrm{in}}`` (mol m⁻³) the concentration of species ``i`` in the inflowing water.
+The concentration at the boundary results from the balance between this flux and the
+diffusive and dispersive fluxes into the domain. A [`Reservoir`](@ref) at the inlet would
+instead fix the concentration at the boundary, so that the solutes would also enter by
+diffusion against the flow. The water flux into the domain is either prescribed or computed
+from the head at the boundary. The composition of the inflowing water is required to be
+electroneutral, and the electric current across the boundary is zero.
+
+### Impermeable boundary ([`NoFlux`](@ref))
+
+At an impermeable and electrically insulating boundary, the fluxes of solutes, water, and  electric current are zero:
+``\mathbf{J}_i \cdot \boldsymbol{\nu} = 0``, ``\mathbf{q} \cdot \boldsymbol{\nu} = 0`` and
+``\mathbf{i} \cdot \boldsymbol{\nu} = 0``.
 
 ### Operating mode
 
@@ -361,11 +413,21 @@ along the column, and the potential at the boundary where the current is applied
 the solution.
 
 A system without an externally applied current can be represented either as a particular case of 
-current control, with ``i_\mathrm{app} = 0``, or by using an outflow boundary condition. The current
-density is then zero throughout the column, and the electric field arises solely from the diffusion
-potential generated by Coulombic interactions between ions with different mobilities. With the
-[`Laplace`](@ref) formulation (uniform conductivity), the potential is instead uniform, and each
-species is transported independently.
+current control, with ``i_\mathrm{app} = 0``, or by electrically insulating boundaries (inflow,
+outflow and impermeable boundaries). The current density is then zero throughout the column,
+and the electric field arises solely from the diffusion potential generated by Coulombic
+interactions between ions with different mobilities. With the [`Laplace`](@ref) formulation
+(uniform conductivity), the potential is instead uniform, and each species is transported
+independently.
+
+### [Reference potential](@id reference-potential)
+
+If the potential is not prescribed at any boundary, a reference potential of zero is
+assigned to a single node, called the reference node. By default, the reference node is the
+node of the first outflow boundary or, in the absence of an outflow boundary, the node of the
+left boundary. Alternatively, the reference node can be assigned with the keyword `reference`
+of [`Model1D`](@ref) to the node nearest to the specified coordinate. Since a change of the
+reference node shifts the potential by a constant, it does not affect the concentrations.
 
 
 ## [Discretisation](@id discretisation)
@@ -389,6 +451,15 @@ ensures that the electromigration term contains the effective diffusion coeffici
 without mechanical dispersion, ``D_{h,i} = D_i^*``. The expression is exact for a constant
 flux, a linear potential and a constant water flux along the edge. It reduces to central differences where diffusion dominates and to
 upwinding where electromigration or advection dominates.
+
+The modelled region may consist of several domains with different properties of the porous
+medium, for example layers of sand and clay. Each cell of the grid is assigned to one domain,
+and the ends of the domains are nodes of the grid ([`mesh`](@ref)). The flux along an edge is
+computed with the properties of the cell that contains the edge, and the storage term of a
+node is the sum of the contributions of the parts of its control volume that lie in the
+adjacent cells, each with the porosity of its cell. Because the pore-water concentrations and
+the potential are defined at the nodes, they are continuous at an interface between domains,
+and the fluxes across the interface are conserved.
 
 ### [Time integration](@id time-integration)
 
