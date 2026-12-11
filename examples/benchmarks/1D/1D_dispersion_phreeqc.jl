@@ -135,7 +135,7 @@ end #src
 #md end
 #md nothing #hide
 
-# The reference solution of PHREEQC (Ampere) contains the profiles at ``t_p`` = 3 × 10⁵ s
+# Read the output from PHREEQC (Ampere), which contains the profiles at ``t_p`` = 3 × 10⁵ s
 # and the concentrations at the outlet after each time step.
 #hide-begin
 function read_table(file)
