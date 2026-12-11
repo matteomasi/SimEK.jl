@@ -66,7 +66,7 @@ const WATER_SPECIES = [
             electroosmotic_permeability=k_eo,
         )
         t = collect(0.0:60.0:1800.0)
-        run!(eo, t[2:end]; progress=false)
+        run!(solve_flow!(eo), t[2:end]; progress=false)
         q = [electroosmotic_flow(eo, tk) for tk in t]
         @test q ≈ [k_eo * voltage(eo, tk) / 0.02 for tk in t]
         @test all(q .> 0)

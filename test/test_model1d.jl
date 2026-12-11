@@ -109,11 +109,11 @@ end
 end
 
 @testset "Ohm's law in a layered column" begin
-    # Uniform NaCl in a sand column with a layer of clay, between two reservoirs. The
-    # transference numbers of the ions do not depend on the medium, so that the fluxes of the
-    # ions are uniform and the concentrations remain uniform. The current density is
-    # i = U / Σⱼ (ℓⱼ / σⱼ), with the bulk conductivity σⱼ of each layer, and the potential
-    # drop across each layer is proportional to its resistance ℓⱼ / σⱼ.
+    # Sand column with a layer of clay and two reservoirs at its ends, all containing the
+    # same NaCl solution. The transference numbers of the ions do not depend on the medium,
+    # so that the fluxes of the ions are uniform and the concentrations remain uniform. The
+    # current density is i = U / Σⱼ (ℓⱼ / σⱼ), with the bulk conductivity σⱼ of each layer,
+    # and the potential drop across each layer is proportional to its resistance ℓⱼ / σⱼ.
     electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
     U, x = 0.5, collect(range(0, 0.01; length=21))
     sand = PorousMedium(; porosity=0.35, tortuosity=0.6)
@@ -154,8 +154,9 @@ end
 end
 
 @testset "No applied current" begin
-    # MgCl₂ diffuses between two reservoirs without applied current. With electroneutrality,
-    # the zero-current condition gives the diffusion potential of a binary electrolyte,
+    # MgCl₂ diffuses through a column from the reservoir at one end to the reservoir at the
+    # other end, without applied current. With electroneutrality, the zero-current condition
+    # gives the diffusion potential of a binary electrolyte,
     # φ(0) − φ(L) = −β (RT/F) ln(c(0)/c(L)), which depends only on the compositions of the
     # reservoirs. The discrete solution converges to it with second order in the grid spacing.
     ions = [Species("Mg+2", 2, 0.705e-9), Species("Cl-", -1, 2.03e-9)]
@@ -267,8 +268,8 @@ end
         boundaries=(left=Reservoir(electrolyte; potential=U, head=0.01), right=Reservoir(electrolyte; potential=0.0)),
         temperature=T,
     )
-    run!(model, [100.0]; progress=false)
-    q_D, q_eo = darcy_flow(model, 100.0), electroosmotic_flow(model, 100.0)
+    run!(solve_flow!(model), [100.0]; progress=false)
+    q_D, q_eo = darcy_flow(model), electroosmotic_flow(model, 100.0)
     @test q_D > 0 && q_eo > 0
     for s in SPECIES[1:2]
         flux = species_flux(model, s.name, 100.0)
@@ -287,9 +288,10 @@ end
 end
 
 @testset "Electroosmosis" begin
-    # Trace species between two reservoirs (c₀ at x = 0, none at x = L) under a uniform field
-    # (Laplace formulation) and the electroosmotic water flux q = k_eo U / L. Each species
-    # moves with the velocity v = q/n + τ D z F E / (R T), and its steady state is
+    # Trace species in a column with two reservoirs at its ends (c₀ at x = 0, none at
+    # x = L), under a uniform field (Laplace formulation) and the electroosmotic water flux
+    # q = k_eo U / L. Each species moves with the velocity v = q/n + τ D z F E / (R T), and
+    # its steady state is
     #     c(x) = c₀ (e^Pe − e^(Pe x/L)) / (e^Pe − 1),    Pe = v L / (τ D),
     # which the Scharfetter–Gummel flux reproduces at the nodes (constant velocity).
     L, U, n, τ, k_eo, c0 = 0.01, 0.2, 0.4, 0.5, 2.0e-8, 0.01
@@ -308,7 +310,7 @@ end
         potential=Laplace(),
     )
     q = k_eo * U / L
-    @test electroosmotic_flow(model, 0.0) ≈ q
+    @test electroosmotic_flow(solve_flow!(model), 0.0) ≈ q
     run!(model, [1.0e6]; progress=false)
     @test electroosmotic_flow(model, 1.0e6) ≈ q
     for s in trace
@@ -318,18 +320,19 @@ end
         @test concentration(model, s.name, 1.0e6) ≈ exact atol = 1.0e-6 * c0
     end
     @test water_flow(model, 1.0e6) ≈ q                 # no Darcy flux
-    @test darcy_flow(model, 1.0e6) == 0
+    @test darcy_flow(model) == 0
     # Without electroosmotic permeability and head difference, there is no water flow
-    @test electroosmotic_flow(small_model(), 0.0) == 0
-    @test water_flow(small_model(), 0.0) == 0
+    @test electroosmotic_flow(solve_flow!(small_model()), 0.0) == 0
+    @test water_flow(solve_flow!(small_model()), 0.0) == 0
     @test_throws ArgumentError PorousMedium(; electroosmotic_permeability=Inf)
 end
 
 @testset "Darcy flow" begin
-    # Trace species between two reservoirs with different heads: Darcy flux alone, and Darcy
-    # flux against electroosmosis under a uniform field (Laplace formulation). The water
-    # flux is q = [K_h (h(0) − h(L)) + k_eo U] / L, and the steady states are those of the
-    # testset "Electroosmosis", with negative Péclet numbers for flow in the −x direction.
+    # Trace species in a column with two reservoirs at its ends, at different heads: Darcy
+    # flux alone, and Darcy flux against electroosmosis under a uniform field (Laplace
+    # formulation). The water flux is q = [K_h (h(0) − h(L)) + k_eo U] / L, and the steady
+    # states are those of the testset "Electroosmosis", with negative Péclet numbers for
+    # flow in the −x direction.
     L, n, τ, K_h, c0 = 0.01, 0.4, 0.5, 1.0e-7, 0.01
     trace = [Species("N", 0, 1.0e-9), Species("T+", 1, 1.0e-9), Species("A-", -1, 2.0e-9)]
     background = Dict("Na+" => 100.0, "Cl-" => 100.0)
@@ -346,10 +349,10 @@ end
         potential=Laplace(),
     )
     for (head, U, k_eo) in ((0.02, 0.0, 0.0), (-0.06, 0.2, 2.0e-8))
-        model = column(; head, U, k_eo)
+        model = solve_flow!(column(; head, U, k_eo))
         q_D, q_eo = K_h * head / L, k_eo * U / L
         @test water_flow(model, 0.0) ≈ q_D + q_eo
-        @test darcy_flow(model, 0.0) ≈ q_D
+        @test darcy_flow(model) ≈ q_D
         @test electroosmotic_flow(model, 0.0) ≈ q_eo atol = 1.0e-20
         run!(model, [1.0e6]; progress=false)
         @test water_flow(model, 1.0e6) ≈ q_D + q_eo
@@ -360,9 +363,9 @@ end
             @test concentration(model, s.name, 1.0e6) ≈ exact atol = 1.0e-6 * c0
         end
     end
-    @test occursin("Darcy flow", sprint(show, MIME("text/plain"), column(; head=0.02)))
+    @test occursin("Darcy flow", sprint(show, MIME("text/plain"), solve_flow!(column(; head=0.02))))
     # Equal heads give no Darcy flux; different heads require a hydraulic conductivity
-    @test water_flow(column(; head=0.0), 0.0) == 0
+    @test water_flow(solve_flow!(column(; head=0.0)), 0.0) == 0
     @test_throws ArgumentError column(; head=0.02, hydraulic_conductivity=0.0)
     @test_throws ArgumentError column(; head=0.02, hydraulic_conductivity=-1.0e-7)
     @test_throws ArgumentError column(; head=NaN)
@@ -370,7 +373,7 @@ end
 end
 
 @testset "Water flow through layers" begin
-    # Sand column with a layer of silt, between two reservoirs with different heads and
+    # Sand column with a layer of silt and two reservoirs at its ends, at different heads and
     # potentials, under a uniform field (Laplace formulation). The water flux is uniform,
     #     q = [h_left − h_right + Σⱼ (k_eo,ⱼ / K_h,ⱼ) Δφⱼ] / Σⱼ (ℓⱼ / K_h,ⱼ),
     # with the potential drop Δφⱼ = U ℓⱼ / L across each layer.
@@ -391,24 +394,82 @@ end
     )
     q_D = Δh / sum(ℓ ./ K)
     q_eo = sum(k ./ K .* U .* ℓ ./ L) / sum(ℓ ./ K)
-    model = column()
-    @test darcy_flow(model, 0.0) ≈ q_D
+    model = solve_flow!(column())
+    @test darcy_flow(model) ≈ q_D
     @test electroosmotic_flow(model, 0.0) ≈ q_eo
+    # The head is prescribed at both boundaries, and the Darcy flux in each cell follows
+    # from Darcy's law with the hydraulic conductivity of its layer
+    h = head(model)
+    @test h[1] == Δh && abs(h[end]) < 1.0e-15
+    K_cell = [x[k] >= 0.003 && x[k + 1] <= 0.005 ? K[2] : K[1] for k in 1:(length(x) - 1)]
+    @test -K_cell .* diff(h) ./ diff(x) ≈ fill(q_D, length(x) - 1)
     run!(model, [100.0]; progress=false)
     @test water_flow(model, 100.0) ≈ q_D + q_eo
     # Two layers with equal properties give the flux of a uniform column
-    @test water_flow(column(; medium=(sand=sand, silt=sand)), 0.0) ≈ (K[1] * Δh + k[1] * U) / L
+    @test water_flow(solve_flow!(column(; medium=(sand=sand, silt=sand))), 0.0) ≈ (K[1] * Δh + k[1] * U) / L
     # Water cannot flow through a layer without hydraulic conductivity
     @test_throws ArgumentError column(; medium=(sand=sand, silt=PorousMedium(; electroosmotic_permeability=k[2])))
 end
 
+@testset "Solution of the water flow" begin
+    # The flow is solved by solve_flow!, or by run! with an information message. The results
+    # that depend on the water flux are not available before.
+    L, Δh, K_h = 0.01, 0.02, 1.0e-6
+    x = collect(range(0, L; length=21))
+    electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
+    column(;
+        head=Δh,
+        left=Reservoir(Dict("Na+" => 20.0, "Cl-" => 20.0); potential=0.1, head),
+        right=Reservoir(electrolyte; potential=0.0),
+        medium=PorousMedium(; porosity=0.4, tortuosity=0.5, hydraulic_conductivity=K_h),
+    ) = Model1D(column_grid(x); species=SPECIES[1:2], initial=electrolyte, medium, boundaries=(left=left, right=right))
+    model = column()
+    @test occursin("not solved", sprint(show, MIME("text/plain"), model))
+    for result in (head, darcy_flow)
+        @test_throws ArgumentError result(model)
+    end
+    for result in (water_flow, electroosmotic_flow, current_density)
+        @test_throws ArgumentError result(model, 0.0)
+    end
+    @test_throws ArgumentError species_flux(model, "Na+", 0.0)
+
+    # Uniform medium: linear head and Darcy flux K_h Δh / L. The water flux enters the
+    # fluxes of the species, and the potential of the initial state is computed again, so
+    # that the current density is uniform (charge conservation, Electroneutrality formulation).
+    φ_before = electric_potential(model, 0.0)
+    solve_flow!(model)
+    @test head(model) ≈ Δh .* (1 .- x ./ L)
+    @test darcy_flow(model) ≈ K_h * Δh / L
+    @test electric_potential(model, 0.0) != φ_before
+    i = current_density(model, 0.0)
+    @test maximum(i) - minimum(i) < 1.0e-6 * maximum(abs, i)
+
+    # Information message only if the flow has not been solved and water flows
+    @test_logs run!(model, [1.0]; progress=false)
+    @test_logs (:info, r"water flow is solved") run!(column(), [1.0]; progress=false)
+    # Without hydraulic conductivity and electroosmotic permeability, the flow step is not
+    # required
+    impermeable = column(; head=0.0, medium=PorousMedium(; porosity=0.4))
+    @test darcy_flow(impermeable) == 0 && head(impermeable) == zeros(length(x))
+    @test_logs run!(impermeable, [1.0]; progress=false)
+
+    # Prescribed water flux: the head decreases from the inlet to the outflow boundary, at
+    # which it is prescribed. In a closed column, the head is not prescribed at any boundary
+    # and is set to zero.
+    q = 1.0e-7
+    fed = solve_flow!(column(; left=Inflow(electrolyte; water_flux=q), right=Outflow(; head=0.01)))
+    @test head(fed) ≈ 0.01 .+ q .* (L .- x) ./ K_h
+    @test darcy_flow(fed) == q
+    @test head(solve_flow!(column(; left=NoFlux(), right=NoFlux()))) == zeros(length(x))
+end
+
 @testset "Mechanical dispersion" begin
-    # Trace species between two reservoirs with Darcy flux q and a uniform field (Laplace
-    # formulation). Mechanical dispersion adds α_L v (v = q/n) to the pore diffusion
-    # coefficient τ D in the term of the concentration gradient, but not in the electromigration
-    # term. Each species therefore moves with the velocity v + τ D z F E / (R T) and spreads
-    # with the coefficient τ D + α_L v; the steady state of the testset "Darcy flow" holds with
-    # the Péclet number based on that coefficient.
+    # Trace species in a column with two reservoirs at its ends, with Darcy flux q and a
+    # uniform field (Laplace formulation). Mechanical dispersion adds α_L v (v = q/n) to the
+    # pore diffusion coefficient τ D in the term of the concentration gradient, but not in
+    # the electromigration term. Each species therefore moves with the velocity
+    # v + τ D z F E / (R T) and spreads with the coefficient τ D + α_L v; the steady state of
+    # the testset "Darcy flow" holds with the Péclet number based on that coefficient.
     L, n, τ, K_h, c0, U, α_L = 0.01, 0.4, 0.5, 1.0e-7, 0.01, 0.2, 2.0e-3
     trace = [Species("N", 0, 1.0e-9), Species("T+", 1, 1.0e-9), Species("A-", -1, 2.0e-9)]
     background = Dict("Na+" => 100.0, "Cl-" => 100.0)
@@ -427,7 +488,7 @@ end
         potential=Laplace(),
     )
     @test occursin("mechanical dispersion", sprint(show, MIME("text/plain"), model))
-    run!(model, [1.0e6]; progress=false)
+    run!(solve_flow!(model), [1.0e6]; progress=false)
     q = water_flow(model, 1.0e6)
     for s in trace
         v = q / n + τ * s.D * s.z * FARADAY / (GAS_CONSTANT * 298.15) * U / L
@@ -453,7 +514,7 @@ end
         medium=dispersive(0.1),
         boundaries=(left=Reservoir(electrolyte; potential=U, head=0.02), right=Reservoir(electrolyte; potential=0.0)),
     )
-    run!(uniform, [100.0]; progress=false)
+    run!(solve_flow!(uniform), [100.0]; progress=false)
     @test all(current_density(uniform, 100.0) .≈ σ * U / L)
 
     # Without applied current, the diffusion potential of a binary electrolyte does not depend
@@ -475,7 +536,7 @@ end
     z, D, ν = [2, -1], [0.705e-9, 2.03e-9], [1, 2]
     β = sum(z .* ν .* D) / sum(z .^ 2 .* ν .* D)
     exact = -β * GAS_CONSTANT * 298.15 / FARADAY * log(10.0)
-    run!(dispersed, [1.0e5]; progress=false)
+    run!(solve_flow!(dispersed), [1.0e5]; progress=false)
     @test voltage(dispersed, 1.0e5) ≈ exact rtol = 2.0e-3
 
     # Input checks
@@ -502,25 +563,25 @@ end
             boundaries=(left=left, right=right),
             potential,
         )
-    model = column()
+    model = solve_flow!(column())
     @test occursin("outflow", sprint(show, MIME("text/plain"), model))
     run!(model, [1.0e3, 1.0e6]; progress=false)
     for s in species
         @test concentration(model, s.name, 1.0e6) ≈ fill(inflow[s.name], length(x)) rtol = 1.0e-6
     end
     # Zero current during the transient, and a diffusion potential that vanishes at steady state
-    @test maximum(abs, current_density(model, 1.0e3)) < 1.0e-6 * FARADAY * darcy_flow(model, 1.0e3) * 20
+    @test maximum(abs, current_density(model, 1.0e3)) < 1.0e-6 * FARADAY * darcy_flow(model) * 20
     @test maximum(abs, electric_potential(model, 1.0e3)) > 1.0e-4
     @test maximum(abs, electric_potential(model, 1.0e6)) < 1.0e-8
     # Without electrostatic interactions (Laplace formulation), the potential is uniform
-    fick = column(; potential=Laplace())
+    fick = solve_flow!(column(; potential=Laplace()))
     run!(fick, [1.0e3]; progress=false)
     @test all(iszero, electric_potential(fick, 1.0e3))
 
     # Without a fixed potential, the potential is zero at the outflow boundary (reference
     # node). Since no current flows, the potential is shifted by a constant, and the
     # concentrations are unchanged up to the tolerance of the time integration.
-    floating = column(; left=Reservoir(inflow; current_density=0.0, head=0.01))
+    floating = solve_flow!(column(; left=Reservoir(inflow; current_density=0.0, head=0.01)))
     φ, φ_fixed = electric_potential(floating, 0.0), electric_potential(model, 0.0)
     @test abs(φ[end]) < 1.0e-12
     @test maximum(abs, φ_fixed) > 1.0e-4
@@ -529,12 +590,12 @@ end
     @test concentration(floating, "N", 1.0e3) ≈ concentration(model, "N", 1.0e3) rtol = 1.0e-3
 
     # The outflow boundary may be on the left, with the flow in the −x direction
-    mirrored = column(; left=Outflow(), right=Reservoir(inflow; potential=0.0, head=0.01))
+    mirrored = solve_flow!(column(; left=Outflow(), right=Reservoir(inflow; potential=0.0, head=0.01)))
     run!(mirrored, [1.0e3]; progress=false)
     @test concentration(mirrored, "N", 1.0e3) ≈ reverse(concentration(model, "N", 1.0e3)) rtol = 1.0e-3
 
     # Input checks: Darcy flux into the column through the outflow boundary
-    @test_throws ArgumentError column(; left=Reservoir(inflow; potential=0.0, head=-0.01))
+    @test_throws ArgumentError solve_flow!(column(; left=Reservoir(inflow; potential=0.0, head=-0.01)))
     @test_throws ArgumentError Outflow(; head=NaN)
     # With geochemical reactions, the nodes of outflow boundaries have the definitions of
     # their domain, and the nodes of reservoirs the definitions of the reservoir
@@ -559,8 +620,8 @@ end
         medium,
         boundaries=(left=left, right=right),
     )
-    model = column()
-    @test darcy_flow(model, 0.0) == q
+    model = solve_flow!(column())
+    @test darcy_flow(model) == q
     @test occursin("inflow", sprint(show, MIME("text/plain"), model))
     run!(model, [200.0, 2.0e4]; progress=false)
     @test amount(model, "N", 200.0) ≈ q * water["N"] * 200.0 rtol = 1.0e-8
@@ -572,7 +633,7 @@ end
     @test abs(electric_potential(model, 200.0)[end]) < 1.0e-12
 
     # Inflow with a prescribed head: Darcy flux K_h (h_left − h_right) / L
-    @test darcy_flow(column(; left=Inflow(water; head=0.02)), 0.0) ≈ 1.0e-5 * 0.02 / L
+    @test darcy_flow(solve_flow!(column(; left=Inflow(water; head=0.02)))) ≈ 1.0e-5 * 0.02 / L
 
     # Input checks
     @test_throws ArgumentError Inflow(water)                                       # neither flux nor head
@@ -583,7 +644,7 @@ end
     @test_throws ArgumentError column(;                                            # not implemented
         medium=PorousMedium(; hydraulic_conductivity=1.0e-5, electroosmotic_permeability=1.0e-9),
     )
-    @test_throws ArgumentError column(; left=Inflow(water; head=-0.02))            # flow toward the inlet
+    @test_throws ArgumentError solve_flow!(column(; left=Inflow(water; head=-0.02)))   # flow toward the inlet
     @test_throws ArgumentError column(; left=Inflow(Dict("Na+" => 20.0); water_flux=q))   # not electroneutral
 end
 
@@ -747,6 +808,7 @@ end
         ),
     ]
     for model in models
+        solve_flow!(model)
         u = copy(model.state)
         u[1:(end - 1), :] .*= 1 .+ 0.1 .* sin.((1:(size(u, 1) - 1)) .+ 7 .* (1:size(u, 2))')   # perturbed state
         u[end, :] .+= 0.01 .* cos.(1:size(u, 2))
