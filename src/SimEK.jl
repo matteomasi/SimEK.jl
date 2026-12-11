@@ -50,7 +50,7 @@ export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
 export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
-export water_flow, darcy_flow, electroosmotic_flow, species_flux
+export solve_flow!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
 export debye_ratio
 export set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 export Chemistry, aqueous_species, species_concentrations, set_species_concentrations!, component_concentrations
