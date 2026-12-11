@@ -88,8 +88,7 @@ struct CompoundSpecific <: DispersionModel
     δ::Float64
     β::Float64
     function CompoundSpecific(; grain_size::Real, δ::Real=6.0, β::Real=0.5)
-        0 < grain_size < Inf ||
-            throw(ArgumentError("The grain size must be finite and positive, got $grain_size"))
+        0 < grain_size < Inf || throw(ArgumentError("The grain size must be finite and positive, got $grain_size"))
         0 < δ < Inf || throw(ArgumentError("The parameter δ must be finite and positive, got $δ"))
         0 < β <= 1 || throw(ArgumentError("The exponent β must satisfy 0 < β ≤ 1, got $β"))
         return new(grain_size, δ, β)

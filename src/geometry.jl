@@ -124,9 +124,8 @@ end
 
 function add_domain!(geometry::Geometry, shape::Shape)
     name = Symbol("domain_", length(geometry.domains) + 1)
-    name in domain_names(geometry) && throw(
-        ArgumentError("The default name $(repr(name)) is already used by another domain; give the domain a name")
-    )
+    name in domain_names(geometry) &&
+        throw(ArgumentError("The default name $(repr(name)) is already used by another domain; give the domain a name"))
     return add_domain!(geometry, name, shape)
 end
 

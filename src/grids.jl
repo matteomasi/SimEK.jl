@@ -193,8 +193,9 @@ function _given_nodes(nodes, ends, outer)
     x = collect(Float64, nodes)
     length(x) >= 2 && all(>(0), diff(x)) || throw(ArgumentError("The nodes must be strictly increasing"))
     tol = 1.0e-9 * (outer.x2 - outer.x1)
-    abs(x[1] - outer.x1) <= tol && abs(x[end] - outer.x2) <= tol ||
-        throw(ArgumentError("The nodes must range from x = $(outer.x1) to x = $(outer.x2), the ends of the first domain"))
+    abs(x[1] - outer.x1) <= tol && abs(x[end] - outer.x2) <= tol || throw(
+        ArgumentError("The nodes must range from x = $(outer.x1) to x = $(outer.x2), the ends of the first domain")
+    )
     for e in ends
         i = argmin(abs.(x .- e))
         abs(x[i] - e) <= tol || throw(ArgumentError("The end x = $e of a domain is not a node of the grid"))

@@ -51,12 +51,7 @@ struct PorousMedium
             ArgumentError("The hydraulic conductivity must be finite and non-negative, got $hydraulic_conductivity")
         )
         return new(
-            porosity,
-            tortuosity,
-            relative_permittivity,
-            electroosmotic_permeability,
-            hydraulic_conductivity,
-            dispersion,
+            porosity, tortuosity, relative_permittivity, electroosmotic_permeability, hydraulic_conductivity, dispersion
         )
     end
 end
