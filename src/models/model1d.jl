@@ -12,42 +12,60 @@ distinct porous-medium properties, for example, to represent alternating layers 
 
 # Arguments
 - `species`: vector of [`Species`](@ref).
-- `initial`: initial pore-water concentrations (mol m⁻³), uniform within each domain. They
-  are given either as a dictionary that maps species names to concentrations, which applies
-  to all domains, or as a named tuple of such dictionaries with one entry per domain name,
-  for example `(sand=…, clay=…)`. A node on an interface between two domains takes the
-  composition of the domain defined last (see [`add_domain!`](@ref)).
+- `initial`: initial pore-water concentrations (mol m⁻³) (see the section Initial
+  conditions).
 - `medium`: properties of the porous medium, given either as a [`PorousMedium`](@ref),
   which applies to all domains, or as a named tuple with one [`PorousMedium`](@ref) per
-  domain name. The default medium is a free solution, with a porosity and a tortuosity
-  factor of 1.
+  domain name. The default is porosity = 1 and tortuosity = 1.
 - `boundaries`: boundary conditions, given as a named tuple with one entry per boundary
-  name, `left` and `right`, for example `(left=Reservoir(…), right=Outflow())`. Each
-  condition is a [`Reservoir`](@ref), a [`Compartment`](@ref), an [`Inflow`](@ref), an
-  [`Outflow`](@ref) or a [`NoFlux`](@ref) boundary, and a boundary that is not listed is a
-  [`NoFlux`](@ref) boundary. Electrode compartments require the cross-sectional area of
-  the column, which is given as `Geometry1D(; area)`.
+  name, `left` and `right`, for example `(left=Reservoir(…), right=Outflow())` (see the
+  section Boundary conditions).
 - `potential`: formulation of the potential equation: [`Electroneutrality`](@ref)
   (default), [`Poisson`](@ref) or [`Laplace`](@ref).
 - `temperature`: temperature (K).
-- `reference`: coordinate ``x`` (m) of the reference node of the potential (see the section
-  Electric potential).
+- `reference`: coordinate ``x`` (m) of the reference potential  (V = 0).
+
+# Initial conditions
+The initial pore-water concentrations (mol m⁻³) are uniform within each domain. They are
+given with the keyword `initial` in one of two forms:
+- a dictionary that maps the species names to their concentrations, which applies to all
+  domains, for example `Dict("Na+" => 1.0, "Cl-" => 1.0)`;
+- a named tuple with one such dictionary per domain name, for example
+  `(sand=Dict("Na+" => 1.0, "Cl-" => 1.0), clay=Dict("Na+" => 10.0, "Cl-" => 10.0))`.
+
+If domains overlap, the composition of the domain defined last takes priority, also at the
+nodes on their interfaces (see [`add_domain!`](@ref)). The initial composition of each domain 
+is required to be electroneutral. When geochemical reactions are also included (PhreeqcRM coupling),
+`initial` is associated with the corresponding SOLUTION of the PHREEQC input by its number, for
+example `(solution=1,)` for SOLUTION 1 (see the section Geochemical reactions).
+
+# Boundary conditions
+The condition at each boundary can be set to one of the following types:
+- [`Reservoir`](@ref): reservoir of constant composition;
+- [`Compartment`](@ref): well-mixed electrode compartment in which water electrolysis occurs;
+- [`Inflow`](@ref): inlet of water of prescribed composition;
+- [`Outflow`](@ref): outlet through which the solutes leave the column by advection;
+- [`NoFlux`](@ref): impermeable and electrically insulating boundary.
+
+A boundary for which no condition is specified in `boundaries` is treated as a
+[`NoFlux`](@ref) boundary. The compositions prescribed at the boundaries are required to be
+electroneutral.
 
 # Electric potential
-When the operation is performed under voltage control, the electric potential is prescribed 
-at both boundaries. With the [`Electroneutrality`](@ref) formulation, current control is also possible 
-by prescribing the current density at one boundary while fixing the potential at the other.
-In the absence of an applied current, either because the prescribed current density is zero 
-or because both boundaries are electrically insulating 
-([`Inflow`](@ref), [`Outflow`](@ref) and [`NoFlux`](@ref)), the current density is zero throughout 
-the column. Under these conditions, the [`Laplace`](@ref) formulation yields a uniform electric potential.
+The electric conditions at the boundaries can be defined among three modes of operation:
+- voltage control: the potential is prescribed at both boundaries;
+- current control: the current density is prescribed at one boundary and the potential at
+  the other (only with the [`Electroneutrality`](@ref) formulation);
+- no applied current: the prescribed current density is zero, or both boundaries are
+  electrically insulating ([`Inflow`](@ref), [`Outflow`](@ref) and [`NoFlux`](@ref)). The
+  current density is then zero throughout the column, and the [`Laplace`](@ref)
+  formulation yields a uniform potential.
 
-If the potential is not prescribed at any boundary, a reference potential of zero is therefore 
-assigned to a single node, called the reference node. By default, the reference node is the node of the
-first [`Outflow`](@ref) boundary or, in the absence of an outflow boundary, the node of the
-left boundary. Alternatively, the reference node can be assigned with the keyword `reference`
-to the node nearest to the specified coordinate. Since a change of the reference node
-shifts the potential by a constant, it does not affect the concentrations.
+If the potential is not prescribed at any boundary, it is set to zero at a single node, the
+reference node:
+- by default, the node of the first [`Outflow`](@ref) boundary or, without an outflow
+  boundary, the node of the left boundary;
+- with the keyword `reference`, the node nearest to the given coordinate.
 
 # Water flow
 The water flux ``q`` (m s⁻¹, volume of water per unit cross-sectional area of the medium
@@ -75,31 +93,26 @@ q = \frac{h_\mathrm{left} - h_\mathrm{right}
   + \sum_j \left( k_{eo,j} / K_{h,j} \right) \Delta\phi_j}{\sum_j \ell_j / K_{h,j}},
 ```
 
-where ``\Delta\phi_j`` is the potential difference between the two ends of layer ``j``.
-This expression requires a positive hydraulic conductivity in all layers, and it reduces to
-the previous one in a uniform medium.
+where ``\Delta\phi_j`` is the potential difference across layer ``j``. This expression,
+which requires a positive hydraulic conductivity in all layers, reduces to the previous one
+for a uniform medium.
 
-The water flux is instead prescribed at an [`Inflow`](@ref) boundary with a given
-`water_flux`, and it is zero at a [`NoFlux`](@ref) boundary. The water flux in the column
-is then equal to the prescribed flux. Water that enters through an inflow boundary leaves
-the column through the other boundary, at which the head must be given. The combination of
-a prescribed water flux with electroosmosis is not implemented.
+Alternatively, the water flux in the column is determined by the flux prescribed at a
+boundary with one of the following conditions:
+- [`Inflow`](@ref) with `water_flux`: the head must be given at the other boundary;
+- [`NoFlux`](@ref): the water flux is zero.
 
-Water enters the domain through one boundary and leaves through the other. 
-The downstream compartment continuously overflows, while the upstream compartment 
-is replenished with deionised water, keeping both volumes constant. 
-At an [`Outflow`](@ref) boundary, the solutes leave the column with the water.
+A prescribed water flux combined with electroosmosis is not implemented yet.
+
+The steady water flow is computed by [`solve_flow!`](@ref) before the transport; if it has not
+been solved, it is computed at the start of [`run!`](@ref). Since the head and the Darcy
+flux do not depend on time, they are returned by [`head`](@ref) and [`darcy_flow`](@ref)
+without a time argument.
 
 # Mechanical dispersion
 Mechanical dispersion is described by the dispersion model of the medium (keyword
 `dispersion` of [`PorousMedium`](@ref); see [Mechanical dispersion](@ref dispersion)). In
 one dimension, only the longitudinal coefficient ``D_D^L`` is used.
-
-The initial and boundary compositions are required to be electroneutral. The model is run
-with [`run!`](@ref), and the results are obtained with [`concentration`](@ref),
-[`electric_potential`](@ref), [`voltage`](@ref), [`current_density`](@ref),
-[`water_flow`](@ref), [`darcy_flow`](@ref) and [`electroosmotic_flow`](@ref) at the times
-in [`output_times`](@ref).
 
 # Geochemical reactions
 The coupling with PhreeqcRM is enabled by passing the two arguments `database`, the path of
@@ -123,9 +136,18 @@ the coupling is enabled, the geochemical reactions are computed by PhreeqcRM in 
   are immobile.
 - `threads` is the number of threads of PhreeqcRM.
 
+# Result evaluation
+The model is run with [`run!`](@ref). The results are then evaluated at the times in
+[`output_times`](@ref) with [`concentration`](@ref), [`electric_potential`](@ref),
+[`voltage`](@ref), [`current_density`](@ref), [`water_flow`](@ref) and
+[`electroosmotic_flow`](@ref).
+
 # Example
-A column of 10 cm with a layer of clay between ``x`` = 4 cm and 6 cm, initially filled with
-a NaCl solution of 1 mol m⁻³, between two reservoirs at 1 V and 0 V:
+The set-up consists of a column of 10 cm and two reservoirs at its ends. The column contains
+a layer of clay between ``x`` = 4 cm and 6 cm and is initially filled with a NaCl solution of
+1 mol m⁻³; the reservoirs contain NaCl solutions of 10 and 1 mol m⁻³ and are held at 1 V and
+0 V. The model is run for one day, with output after 1 h and 1 d, and the concentration of Na⁺, the potential
+and the current density are then evaluated after 1 d:
 ```julia
 species = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
 nacl(c) = Dict("Na+" => c, "Cl-" => c)
@@ -138,6 +160,10 @@ model = Model1D(grid; species, initial=nacl(1.0),
             clay=PorousMedium(; porosity=0.50, tortuosity=0.2)),
     boundaries=(left=Reservoir(nacl(10.0); potential=1.0),
                 right=Reservoir(nacl(1.0); potential=0.0)))
+run!(model, [3600.0, 86400.0])                  # output after 1 h and 1 d
+c = concentration(model, "Na+", 86400.0)        # mol m⁻³ at the nodes
+φ = electric_potential(model, 86400.0)          # V at the nodes
+i = current_density(model, 86400.0)             # A m⁻² between neighbouring nodes
 ```
 """
 mutable struct Model1D
@@ -154,6 +180,7 @@ mutable struct Model1D
     time::Float64
     times::Vector{Float64}
     results::Vector{Matrix{Float64}}
+    head::Union{Vector{Float64},Nothing}    # piezometric head at the nodes (m); nothing until the flow is solved
 end
 
 function Model1D(
@@ -180,7 +207,7 @@ function Model1D(
     conditions = _boundary_conditions(boundaries, grid)
     _check_electric_conditions(potential, conditions)
     ref = _reference_node(conditions, reference, x)
-    q_darcy, eo_weights = _water_flow(media, regions, diff(x), conditions)
+    _check_water_flow(media, regions, conditions)
     domains = _node_domains(grid)
 
     # Concentrations at the nodes (species × nodes); the nodes of reservoirs and compartments
@@ -234,8 +261,6 @@ function Model1D(
         flushing,
         production,
         electrode_current,
-        darcy_flux=q_darcy,
-        eo_weights,
         reference=ref,
     )
 
@@ -245,7 +270,7 @@ function Model1D(
     φ0 = _initial_potential(x, conditions, problem.data, c_mean, temperature)
     state = solve_potential(problem, vcat(c, transpose(φ0)))
 
-    return Model1D(
+    model = Model1D(
         grid,
         x,
         collect(species),
@@ -259,8 +284,15 @@ function Model1D(
         0.0,
         [0.0],
         [copy(state)],
+        nothing,
     )
+    # Without hydraulic conductivity and electroosmotic permeability, water cannot flow, and
+    # the flow is set without a flow step
+    _water_can_flow(media) || solve_flow!(model)
+    return model
 end
+
+_water_can_flow(media) = any(m -> m.hydraulic_conductivity > 0 || !iszero(m.electroosmotic_permeability), media)
 
 # Value of a property in each domain of the grid, in the order of domain_names(grid): one
 # value for all domains, or a named tuple with one value per domain name
@@ -397,67 +429,88 @@ end
 
 _resolved(b::Union{Inflow,Outflow,NoFlux}, species, c) = b
 
-# Water flow in the column: the constant Darcy flux q_D (m s⁻¹) in the +x direction, and the
-# weights wₑ of the cells in the electroosmotic flux, q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where φₑ and
-# φₑ₊₁ are the potentials at the ends of cell e. In each cell, q = −K_h ∂h/∂x − k_eo ∂φ/∂x
-# with a uniform q; the integration over the column gives
-#     q = [h_left − h_right + Σₑ (k_eo,ₑ / K_h,ₑ)(φₑ − φₑ₊₁)] / Σₑ (hₑ / K_h,ₑ)
-# if K_h > 0 in all cells, and q = k_eo (φ_left − φ_right) / L in a uniform medium with
-# K_h = 0 and equal heads.
-function _water_flow(media, regions, h, conditions)
+# Check that the boundary conditions and the media determine the water flow in the column
+# (see `_water_flow`). The direction of the flow at inflow and outflow boundaries is checked
+# when the flow is solved.
+function _check_water_flow(media, regions, conditions)
+    K = [media[r].hydraulic_conductivity for r in regions]
+    k_eo = [media[r].electroosmotic_permeability for r in regions]
+    water = water_condition.(conditions)
+    prescribed = [last(w) for w in water if first(w) === :flux]
+    if !isempty(prescribed)
+        any(!iszero, k_eo) && throw(
+            ArgumentError(
+                "Setting Inflow with `water_flux` or a NoFlux boundary combined with " *
+                "electroosmosis is not implemented yet",
+            ),
+        )
+        length(prescribed) == 2 &&
+            any(!iszero, prescribed) &&
+            throw(
+                ArgumentError(
+                    "The specified boundary fluxes do not ensure the conservation of the water volume"
+                ),
+            )
+        any(!iszero, prescribed) &&
+            !all(>(0), K) &&
+            throw(
+                ArgumentError(
+                    "`hydraulic_conductivity` > 0 should be set in all domains"
+                ),
+            )
+    elseif !all(>(0), K)
+        Δh = last(water[1]) - last(water[2])
+        if allequal(K) && allequal(k_eo)
+            Δh == 0 || throw(
+                ArgumentError(
+                    "`hydraulic_conductivity` > 0 should be set in all domains"
+                ),
+            )
+        else
+            Δh == 0 && all(iszero, k_eo) || throw(
+                ArgumentError(
+                    "Flow computation in domains with different properties requires " *
+                    "`hydraulic_conductivity` > 0 in all domains",
+                ),
+            )
+        end
+    end
+    return nothing
+end
+
+# Water flow in the column, for conditions checked by `_check_water_flow`: the constant Darcy
+# flux q_D (m s⁻¹) in the +x direction, the weights wₑ of the cells in the electroosmotic flux,
+# q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where φₑ and φₑ₊₁ are the potentials at the ends of cell e, and
+# the head at the nodes. In each cell, q = −K_h ∂h/∂x − k_eo ∂φ/∂x with a uniform q; the
+# integration over the column gives
+#     q = [h_left − h_right + Σₑ (k_eo,ₑ / K_h,ₑ)(φₑ − φₑ₊₁)] / Σₑ (ℓₑ / K_h,ₑ)
+# if K_h > 0 in all cells, where ℓₑ is the length of cell e, and q = k_eo (φ_left − φ_right) / L
+# in a uniform medium with K_h = 0 and equal heads. The head is that of the Darcy flux, which
+# decreases by q_D ℓₑ / K_h,ₑ across cell e; it is uniform without Darcy flux, and zero if
+# no boundary prescribes it.
+function _water_flow(media, regions, x, conditions)
+    ℓ = diff(x)
     K = [media[r].hydraulic_conductivity for r in regions]
     k_eo = [media[r].electroosmotic_permeability for r in regions]
     water = water_condition.(conditions)
     prescribed = findall(w -> first(w) === :flux, water)
-    electroosmosis = any(!iszero, k_eo)
-    if !isempty(prescribed)
-        electroosmosis && throw(
-            ArgumentError(
-                "A prescribed water flux (an Inflow with `water_flux`, or a NoFlux boundary) combined with " *
-                "electroosmosis is not implemented",
-            ),
-        )
-        inflow = [last(water[j]) for j in prescribed]
-        if length(prescribed) == 2
-            all(iszero, inflow) || throw(
-                ArgumentError(
-                    "The water fluxes prescribed at both ends of the column are not consistent: the water that " *
-                    "enters the column at one end must leave it at the other end, whose head must be given",
-                ),
-            )
-            q_D = 0.0
-        else
-            q_D = prescribed[1] == 1 ? inflow[1] : -inflow[1]
-        end
-        q_D == 0 ||
-            all(>(0), K) ||
-            throw(
-                ArgumentError(
-                    "A water flux through the column requires a positive `hydraulic_conductivity` in all domains"
-                ),
-            )
-        weights = zeros(length(h))
-    else
+    weights = zeros(length(ℓ))
+    if isempty(prescribed)
         Δh = last(water[1]) - last(water[2])
         if all(>(0), K)
-            R = sum(h ./ K)
+            R = sum(ℓ ./ K)
             q_D = Δh / R
-            weights = (k_eo ./ K) ./ R
-        elseif allequal(K) && allequal(k_eo)
-            Δh == 0 ||
-                throw(ArgumentError("Different heads at the boundaries require a positive `hydraulic_conductivity`"))
-            q_D = 0.0
-            weights = k_eo ./ sum(h)
+            weights .= (k_eo ./ K) ./ R
         else
-            Δh == 0 && !electroosmosis || throw(
-                ArgumentError(
-                    "Water flow through domains with different properties requires a positive " *
-                    "`hydraulic_conductivity` in all domains",
-                ),
-            )
+            # Uniform medium, or domains without electroosmosis, with equal heads
             q_D = 0.0
-            weights = zeros(length(h))
+            weights .= k_eo ./ sum(ℓ)
         end
+    elseif length(prescribed) == 1
+        q_in = last(water[prescribed[1]])
+        q_D = prescribed[1] == 1 ? q_in : -q_in
+    else
+        q_D = 0.0
     end
     for (j, b) in enumerate(conditions)
         inward = j == 1 ? q_D : -q_D
@@ -468,7 +521,15 @@ function _water_flow(media, regions, h, conditions)
             inward < 0 &&
             throw(ArgumentError("The Darcy flux is directed out of the column through the inflow boundary"))
     end
-    return q_D, weights
+    j = findfirst(w -> first(w) === :head, water)
+    h_ref = j === nothing ? 0.0 : last(water[j])
+    if q_D == 0
+        heads = fill(h_ref, length(x))
+    else
+        drop = vcat(0.0, cumsum(q_D .* ℓ ./ K))     # h(x₁) − h(xₖ)
+        heads = j == 1 ? h_ref .- drop : h_ref .+ drop[end] .- drop
+    end
+    return q_D, weights, heads
 end
 
 # Compartment volume and flushing rate per cross-sectional area, and production by water
@@ -609,7 +670,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
         io,
         "Model1D: ",
         length(x),
-        ", x = ",
+        " nodes, x = ",
         x[1],
         " to ",
         x[end],
@@ -629,9 +690,13 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
         print(io, "\n    ", rpad(repr(name), 6), "  ", _summary(b))
     end
     d = m.problem.data
-    d.q_darcy == 0 || print(io, "\n  Darcy flow: q_D = ", d.q_darcy, " m/s")
-    any(!iszero, d.eo_weights) &&
-        print(io, "\n  Electroosmosis: q_eo = ", electroosmotic_flux(d, m.state), " m/s at t = ", m.time, " s")
+    if m.head === nothing
+        print(io, "\n  Water flow: not solved (see solve_flow!)")
+    else
+        d.q_darcy[] == 0 || print(io, "\n  Darcy flow: q_D = ", d.q_darcy[], " m/s")
+        any(!iszero, d.eo_weights) &&
+            print(io, "\n  Electroosmosis: q_eo = ", electroosmotic_flux(d, m.state), " m/s at t = ", m.time, " s")
+    end
     m.chemistry === nothing ||
         print(io, "\n  Reactions: PhreeqcRM, ", length(m.chemistry.chemistry.components), " components")
     d.reference == 0 || print(io, "\n  reference potential: φ = 0 at x = ", x[d.reference], " m")
@@ -641,12 +706,58 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
     return nothing
 end
 
+@doc raw"""
+    solve_flow!(model) -> model
+
+Solve the steady water flow in the model, and store the piezometric head and the Darcy
+flux, which are returned by [`head`](@ref) and [`darcy_flow`](@ref). The flow depends only on
+the boundary conditions and on the properties of the porous medium; it can therefore be
+computed and inspected before the transport. If the flow has not been solved,
+[`run!`](@ref) solves it before the transport. If no hydraulic conductivity or
+electroosmotic permeability is specified for any domain (both are zero by default
+in [`PorousMedium`](@ref)), the water flux is zero, and the flow need not be solved.
+
+In one dimension, the conservation of the water volume requires a uniform water flux, which
+is computed as described in the section Water flow of [`Model1D`](@ref). The Darcy flux is
+constant in time, whereas the electroosmotic flux changes with the potential and is
+updated during the transport. An error is raised if the Darcy flux is directed into the
+column through an [`Outflow`](@ref) boundary, or out of the column through an
+[`Inflow`](@ref) boundary.
+
+Because the water flux contributes to species transport through advection and mechanical dispersion, 
+it also affects the electric potential. Therefore, if water flow is solved before the first transport 
+simulation, the initial electric potential is recomputed using the resulting water flux.
+"""
+function solve_flow!(model::Model1D)
+    d = model.problem.data
+    q_D, weights, heads = _water_flow(model.media, d.cell_region, model.x, model.boundaries)
+    d.q_darcy[] = q_D
+    d.eo_weights .= weights
+    model.head = heads
+    if model.time == 0 && _water_flows(model)
+        model.state = solve_potential(model.problem, model.state)
+        model.results[1] = copy(model.state)
+    end
+    return model
+end
+
+# Whether water flows in a model whose flow has been solved
+_water_flows(model::Model1D) = model.problem.data.q_darcy[] != 0 || any(!iszero, model.problem.data.eo_weights)
+
+# Error if the flow of the model has not been solved
+function _check_flow(model::Model1D)
+    model.head === nothing &&
+        throw(ArgumentError("The water flow has not been solved: use solve_flow!(model) or run!(model, times) first"))
+    return nothing
+end
+
 """
     run!(model, times; coupling_step=nothing, solver=:Rodas5P, reltol=1e-4, abstol=1e-6,
          progress=true) -> model
 
 Run the model from its current time to the largest of `times` (s), storing the
-solution at each point of `times` vector. Repeated calls continue from the last state.
+solution at each point of `times` vector. Repeated calls continue from the last state. If
+the water flow has not been solved, it is solved first by [`solve_flow!`](@ref).
 
 The time step is adapted automatically. `reltol` is the relative error tolerance of the
 time integration of the concentrations, and `abstol` the absolute tolerance relative to the
@@ -700,14 +811,22 @@ function run!(
     t[1] > model.time || throw(ArgumentError("Output times must be later than the current time $(model.time) s"))
     if model.chemistry === nothing
         coupling_step === nothing || throw(ArgumentError("`coupling_step` requires geochemical reactions"))
+    else
+        coupling_step === nothing && throw(ArgumentError("Geochemical reactions require a `coupling_step`"))
+        coupling_step > 0 || throw(ArgumentError("The coupling step must be positive"))
+    end
+    if model.head === nothing
+        solve_flow!(model)
+        _water_flows(model) &&
+            @info "The water flow is solved before the transport, since solve_flow! has not been called"
+    end
+    if model.chemistry === nothing
         states = solve_transport(model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress)
         for (k, tk) in enumerate(t)
             push!(model.times, tk)
             push!(model.results, copy(states[k + 1]))
         end
     else
-        coupling_step === nothing && throw(ArgumentError("Geochemical reactions require a `coupling_step`"))
-        coupling_step > 0 || throw(ArgumentError("The coupling step must be positive"))
         _run_coupled!(model, t, coupling_step; solver, reltol, abstol, progress)
     end
     model.state = copy(model.results[end])
@@ -821,6 +940,7 @@ With the [`Electroneutrality`](@ref) formulation, the current density is uniform
 where the Debye length is not resolved by the grid.
 """
 function current_density(model::Model1D, t::Real)
+    _check_flow(model)
     u = model.results[_time_index(model, t)]
     d = model.problem.data
     iφ = d.nspecies + 1
@@ -875,11 +995,12 @@ approximations of these contributions.
 function species_flux(model::Model1D, name::AbstractString, t::Real)
     s = findfirst(sp -> sp.name == name, model.species)
     s === nothing && throw(ArgumentError("Unknown species \"$name\""))
+    _check_flow(model)
     u = model.results[_time_index(model, t)]
     d = model.problem.data
     iφ = d.nspecies + 1
     q_eo = electroosmotic_flux(d, u)
-    q = d.q_darcy + q_eo
+    q = d.q_darcy[] + q_eo
     n = length(model.x) - 1
     total, darcy, electroosmosis, electromigration, dispersion = (zeros(n) for _ in 1:5)
     for k in 1:n
@@ -888,7 +1009,7 @@ function species_flux(model::Model1D, name::AbstractString, t::Real)
         c = (u[s, k] + u[s, k + 1]) / 2
         Δφ = u[iφ, k + 1] - u[iφ, k]
         total[k] = species_edge_flux(d, s, r, u[s, k], u[s, k + 1], d.f_RT * Δφ, q * h, q) / h
-        darcy[k] = d.q_darcy * c
+        darcy[k] = d.q_darcy[] * c
         electroosmosis[k] = q_eo * c
         electromigration[k] = -d.Deff[s, r] * d.z[s] * d.f_RT * c * Δφ / h
         dispersion[k] = -d.dispersivity[r] * abs(q) * (u[s, k + 1] - u[s, k]) / h
@@ -906,19 +1027,36 @@ and time) in the ``+x`` direction at output time `t` (s): the sum of the Darcy f
 the section Water flow of [`Model1D`](@ref). The mean pore-water velocity in a domain with 
 porosity ``n`` is ``q / n``.
 """
-water_flow(model::Model1D, t::Real) = water_flux(model.problem.data, model.results[_time_index(model, t)])
+function water_flow(model::Model1D, t::Real)
+    _check_flow(model)
+    return water_flux(model.problem.data, model.results[_time_index(model, t)])
+end
 
 @doc raw"""
-    darcy_flow(model, t) -> Float64
+    darcy_flow(model) -> Float64
 
-Darcy flux (pressure-driven flow) ``q_D`` (m s⁻¹) in the ``+x`` direction at output time
-`t` (s). The Darcy flux is constant in time: it is computed from the heads at the
-boundaries, or it is equal to the water flux prescribed at a boundary (see the section
-Water flow of [`Model1D`](@ref)).
+Return the Darcy flux (pressure-driven flow) ``q_D`` (m s⁻¹) in the ``+x`` direction,
+computed by [`solve_flow!`](@ref). The Darcy flux is constant in time: it is computed from
+the heads at the boundaries, or it is equal to the water flux prescribed at a boundary (see
+the section Water flow of [`Model1D`](@ref)).
 """
-function darcy_flow(model::Model1D, t::Real)
-    _time_index(model, t)
-    return model.problem.data.q_darcy
+function darcy_flow(model::Model1D)
+    _check_flow(model)
+    return model.problem.data.q_darcy[]
+end
+
+@doc raw"""
+    head(model) -> Vector{Float64}
+
+Return the piezometric head ``h`` (m) at the nodes, computed by [`solve_flow!`](@ref). The
+head varies linearly within each domain, and its gradient gives the Darcy flux,
+``q_D = -K_h \partial h/\partial x`` ([`darcy_flow`](@ref)). The head does not include the
+pressure induced by electroosmosis, which changes with the potential. If the head is not
+prescribed at any boundary, as in a closed column, it is set to zero.
+"""
+function head(model::Model1D)
+    _check_flow(model)
+    return copy(model.head)
 end
 
 @doc raw"""
@@ -929,5 +1067,6 @@ uniform medium, it is ``k_{eo} (\phi_\mathrm{left} - \phi_\mathrm{right}) / L``;
 section Water flow of [`Model1D`](@ref) for a column of several layers.
 """
 function electroosmotic_flow(model::Model1D, t::Real)
+    _check_flow(model)
     return electroosmotic_flux(model.problem.data, model.results[_time_index(model, t)])
 end
