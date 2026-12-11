@@ -1,13 +1,13 @@
-# Plots of the model geometry and of the computational grid.
+# Functions for plotting the model geometry and computational grid.
 #
-# The plots are defined as "recipes" of RecipesBase.jl, the interface through which Plots.jl
-# draws types defined by other packages. `plot(geometry)` and `plot(grid)` therefore work when
-# Plots.jl is loaded, although SimEK does not depend on Plots.jl.
-#
-# In one dimension, the domains are drawn as a band of unit height along the x axis, with one
-# colour per domain name, and the boundaries as markers at mid-height. The domains are drawn
-# in the order of definition, so that a domain defined later covers the earlier ones. The plot
-# of the grid also shows the nodes, as ticks below the band.
+# Plotting is implemented through the RecipesBase.jl interface, which allows Plots.jl to
+# draw types defined by other packages. Thus, `plot(geometry)` and `plot(grid)` are available
+# when Plots.jl is loaded, without making it a dependency of SimEK.
+
+# Lower and upper y of the band that represents the column (the plot has unit height)
+const _BAND = (0.475, 0.525)
+# Lower and upper y of the vertical ticks that mark the nodes of the grid
+const _TICKS = (0.35, 0.65)
 
 @recipe function f(geometry::Geometry1D)
     isempty(geometry.domains) && throw(ArgumentError("The geometry contains no domains"))
@@ -15,18 +15,19 @@
     xguide --> "x (m)"
     yticks --> false
     yshowaxis --> false
-    ylims --> (-0.5, 1.5)
+    ylims --> (0.0, 1.0)
     grid --> false
     legend --> :outerright
+    size --> (700, 220)
+    lo, hi = _BAND
     for (i, (name, shape)) in enumerate(geometry.domains)
         first_shape = findfirst(p -> first(p) == name, geometry.domains) == i
         @series begin
             seriestype := :shape
             seriescolor := findfirst(==(name), names)
-            linecolor --> :black
-            linewidth --> 0.5
+            linewidth := 0
             label := first_shape ? string(name) : ""
-            [shape.x1, shape.x2, shape.x2, shape.x1], [0.0, 0.0, 1.0, 1.0]
+            [shape.x1, shape.x2, shape.x2, shape.x1], [lo, lo, hi, hi]
         end
     end
     for (j, (name, x)) in enumerate(zip(boundary_names(geometry), _boundary_coordinates(geometry)))
@@ -47,17 +48,27 @@ end
     xguide --> "x (m)"
     yticks --> false
     yshowaxis --> false
-    ylims --> (-0.5, 1.5)
+    ylims --> (0.0, 1.0)
     grid --> false
     legend --> :outerright
-    # Cells of each domain, drawn as one rectangle per group of consecutive cells
+    size --> (700, 240)
+    # Nodes
+    @series begin
+        seriestype := :path
+        seriescolor := :black
+        linewidth --> 0.5
+        label := ""
+        vec(permutedims(hcat(x, x, fill(NaN, length(x))))), repeat([_TICKS..., NaN], length(x))
+    end
+    # Cells of each domain, drawn as one band per group of consecutive cells
+    lo, hi = _BAND
     runs = _region_runs(regions)
     for (k, name) in enumerate(g.domains)
         xs, ys = Float64[], Float64[]
         for (region, i, j) in runs
             region == k || continue
             append!(xs, (x[i], x[j + 1], x[j + 1], x[i], NaN))
-            append!(ys, (0.0, 0.0, 1.0, 1.0, NaN))
+            append!(ys, (lo, lo, hi, hi, NaN))
         end
         isempty(xs) && continue
         @series begin
@@ -67,14 +78,6 @@ end
             label := string(name)
             xs, ys
         end
-    end
-    # Nodes, drawn as ticks below the domains
-    @series begin
-        seriestype := :path
-        seriescolor := :black
-        linewidth --> 0.5
-        label := ""
-        vec(permutedims(hcat(x, x, fill(NaN, length(x))))), repeat([-0.3, 0.0, NaN], length(x))
     end
     for (j, (name, node)) in enumerate(zip(g.boundaries, (1, length(x))))
         @series begin
