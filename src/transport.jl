@@ -15,11 +15,13 @@
 # Both dispersion models give a coefficient proportional to |q|: α_L is the longitudinal
 # dispersivity of `Dispersivity` and half the grain diameter of `CompoundSpecific`. The
 # mechanical dispersion acts on the concentration gradient only.
-# In one dimension, the water flux is uniform, and its
-# integration over the column gives
-#     q = [K_h (h(0) − h(L)) + k_eo (φ(0) − φ(L))] / L
-# The Darcy flux is constant; the electroosmotic flux is the mean of −k_eo ∂φ/∂x over the
-# column (Masi et al., 2017, Eq. 8).
+# Each cell is assigned the properties of the medium (n, Dᵢ*, α_L, ε_eff) from those set to 
+# the corresponding domain. 
+# In one dimension, the water flux is uniform, and is the sum of a constant Darcy flux q_D and
+# of the electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where the sum runs over the cells and
+# φₑ, φₑ₊₁ are the potentials at the ends of cell e. In a uniform medium, wₑ = k_eo / L, and
+# q_eo is the mean of −k_eo ∂φ/∂x over the column (Masi et al., 2017, Eq. 8); the weights of
+# layered media are derived in `_water_flow` (src/models/model1d.jl).
 # At a boundary with an electrode compartment (well-mixed solution of volume V per
 # cross-sectional area A), the boundary node represents the compartment:
 #     (V/A) ∂cᵢ/∂t + Jᵢ·ν + (Q/A + q_out) cᵢ = Rᵢ / A
@@ -28,8 +30,12 @@
 # upstream is refilled with deionised water) and Rᵢ the production by electrolysis. Under
 # current control, Rᵢ follows from the applied current; under voltage control, from the
 # current through the edge next to the compartment (see `electrode_production!`).
-# When an outflow boundary is present, the solutes leave the domain with the water only, J·ν = q_out c,
-# with q_out ≥ 0 the water flux out of the domain; the electric current across the boundary is zero.
+# At an inflow or outflow boundary, the solutes cross the boundary with the water only,
+# J·ν = q_out c − q_in c_in, with q_out ≥ 0 and q_in ≥ 0 the water fluxes out of and into the
+# domain and c_in the concentrations of the inflowing water (zero at an outflow boundary).
+# A no-flux boundary is impermeable to the solutes. The electric current across these
+# boundaries is zero. If no boundary fixes the potential, φ = 0 is imposed at a single
+# reference node.
 # One of the following equations is solved for the potential:
 #     −∇·((ε_eff / F) ∇φ) = n Σᵢ zᵢ cᵢ          Poisson equation divided by F
 #     ∇·(Σᵢ zᵢ Jᵢ) = 0                         charge conservation divided by F
@@ -40,9 +46,9 @@
 """
     PROGRESS_INTERVAL
 
-Minimum wall-clock time (s) between two successive updates of the progress line, which is
-shown during a run when `progress=true`. The default value is 0.5 s; it can be changed by
-assignment, for example `SimEK.PROGRESS_INTERVAL[] = 5.0`.
+This setting defines the minimum wall-clock time (s) between two successive updates of the
+progress line, which is shown during a run when `progress=true`. Its default value is 0.5 s,
+and it can be changed by assignment, for example `SimEK.PROGRESS_INTERVAL[] = 5.0`.
 """
 const PROGRESS_INTERVAL = Ref(0.5)
 
@@ -55,34 +61,56 @@ formulation_code(::Poisson) = POISSON
 formulation_code(::Electroneutrality) = ELECTRONEUTRALITY
 formulation_code(::Laplace) = LAPLACE
 
+# Types of boundary conditions in NPPData
+const FIXED_BOUNDARY = 1          # Reservoir: prescribed concentrations
+const COMPARTMENT_BOUNDARY = 2    # Compartment: well-mixed electrode compartment
+const ADVECTIVE_BOUNDARY = 3      # Inflow or Outflow: solutes cross the boundary with the water
+const CLOSED_BOUNDARY = 4         # NoFlux: impermeable boundary
+
+boundary_type(::Reservoir) = FIXED_BOUNDARY
+boundary_type(::Compartment) = COMPARTMENT_BOUNDARY
+boundary_type(::Union{Inflow,Outflow}) = ADVECTIVE_BOUNDARY
+boundary_type(::NoFlux) = CLOSED_BOUNDARY
+
 "Parameters of the transport problem that are passed to the VoronoiFVM callback functions."
 struct NPPData
     nspecies::Int
     formulation::Int            # POISSON, ELECTRONEUTRALITY or LAPLACE
-    porosity::Float64
-    Deff::Vector{Float64}       # n τ D (m² s⁻¹)
-    dispersivity::Float64       # α_L (m), with D_D^L = α_L |q| (see `longitudinal_dispersivity`)
+    # Properties of the medium, per domain (cell region)
+    porosity::Vector{Float64}
+    Deff::Matrix{Float64}       # n τ D (m² s⁻¹), species × domain
+    dispersivity::Vector{Float64}   # α_L (m), with D_D^L = α_L |q| (see `longitudinal_dispersivity`)
+    ε_F::Vector{Float64}        # ε_eff / F (mol V⁻¹ m⁻¹)
     z::Vector{Float64}
     f_RT::Float64               # F / (R T) (V⁻¹)
-    ε_F::Float64                # ε_eff / F (mol V⁻¹ m⁻¹)
-    bvalues::Matrix{Float64}    # boundary values (unknown × boundary region), see TransportProblem
-    fixed_potential::Vector{Bool}   # per boundary region: potential (true) or current density (false)
-    compartment::Vector{Bool}       # per boundary region: electrode compartment
-    outflow::Vector{Bool}           # per boundary region: outflow boundary
+    cell_region::Vector{Int}    # domain of each cell of the one-dimensional grid
+    # Boundary conditions, per boundary region
+    boundary::Vector{Int}           # FIXED_BOUNDARY, COMPARTMENT_BOUNDARY, ADVECTIVE_BOUNDARY or CLOSED_BOUNDARY
+    bvalues::Matrix{Float64}        # boundary values (unknown × boundary region), see TransportProblem
+    fixed_potential::Vector{Bool}   # potential (true) or current density (false)
     depth::Vector{Float64}          # compartment volume per cross-sectional area V/A (m)
     flushing::Vector{Float64}       # flushing rate per cross-sectional area Q/A (m s⁻¹)
     production::Matrix{Float64}     # production by electrolysis R/A (mol m⁻² s⁻¹), species × region
-    keo_L::Float64                  # electroosmotic permeability / column length (m V⁻¹ s⁻¹)
-    q_darcy::Float64                # Darcy flux K_h (h(0) − h(L)) / L (m s⁻¹)
-    q_water::Base.RefValue{Float64} # water flux q (m s⁻¹), see `update_water_flux!`
-    electrode_current::Vector{Bool} # per region: production from the current of the adjacent edge
+    electrode_current::Vector{Bool} # production from the current of the adjacent edge
     h_boundary::Vector{Float64}     # length of the edge next to each boundary region (m)
+    reference::Int                  # node at which φ = 0 is imposed (0 if a boundary fixes φ)
+    # Water flux
+    q_darcy::Float64                # Darcy flux (m s⁻¹), constant
+    eo_weights::Vector{Float64}     # per cell: q_eo = Σₑ wₑ (φₑ − φₑ₊₁) (m V⁻¹ s⁻¹)
+    q_water::Base.RefValue{Float64} # water flux q (m s⁻¹), see `update_water_flux!`
     iH::Int                         # indices of H+ and OH- (0 if absent)
     iOH::Int
 end
 
-# Electroosmotic flux from the boundary potentials of the state `u` (unknowns × nodes)
-electroosmotic_flux(d::NPPData, u::AbstractMatrix) = d.keo_L * (u[end, 1] - u[end, end])
+# Electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁) from the potentials of the state `u`
+# (unknowns × nodes)
+function electroosmotic_flux(d::NPPData, u::AbstractMatrix)
+    q = 0.0
+    for (e, w) in enumerate(d.eo_weights)
+        iszero(w) || (q += w * (u[end, e] - u[end, e + 1]))
+    end
+    return q
+end
 
 # Water flux q: sum of the Darcy flux and of the electroosmotic flux
 water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy + electroosmotic_flux(d, u)
@@ -93,8 +121,10 @@ water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy + electroosmotic_flux(d, u
 Update the water flux stored in the callback data for the state `u`, given as a matrix with
 one row per unknown and one column per node, or as the corresponding vector. The water flux
 is the sum of the Darcy flux, which is constant, and of the electroosmotic flux, which is
-computed from the potentials of the two boundary nodes. The water flux is held constant
-over each time step and updated at the end of the step (see [`solve_transport`](@ref)).
+computed from the potential differences across the cells. In a uniform medium, the
+electroosmotic flux depends only on the potentials of the two boundary nodes. The water flux
+is held constant over each time step and updated at the end of the step (see
+[`solve_transport`](@ref)).
 """
 function update_water_flux!(d::NPPData, u::AbstractVector)
     d.q_water[] = water_flux(d, reshape(u, d.nspecies + 1, :))
@@ -103,19 +133,18 @@ end
 
 update_water_flux!(d::NPPData, u::AbstractMatrix) = update_water_flux!(d, vec(u))
 
-# Product of the water flux and the edge vector from node k to node l (VoronoiFVM edge, or
-# the edge length on the one-dimensional grid of `residual!`)
+# Product of the water flux and the edge vector from node k to node l
 edge_water_flux(edge::VoronoiFVM.Edge, d::NPPData) = VoronoiFVM.project(edge, (d.q_water[],))
-edge_water_flux(h::Real, d::NPPData) = d.q_water[] * h
 
 @doc raw"""
-    species_edge_flux(data, i, c_k, c_l, Δψ, qh, q)
+    species_edge_flux(data, i, r, c_k, c_l, Δψ, qh, q)
 
 Compute the Nernst–Planck flux of species `i` from node ``k`` to node ``l``, multiplied by
-the edge length ``h``. The arguments are the concentrations `c_k` and `c_l` (mol m⁻³), the
-difference `Δψ` of the dimensionless potential ``\psi = F \phi / (R T)``, the product `qh`
-of the water flux and the edge length (m² s⁻¹), and the water flux `q` (m s⁻¹). The flux
-is given by
+the edge length ``h``, with the properties of the porous medium of domain `r`, to which the
+cell of the edge is assigned. The other arguments are the concentrations `c_k` and `c_l`
+(mol m⁻³), the difference `Δψ` of the dimensionless potential ``\psi = F \phi / (R T)``,
+the product `qh` of the water flux and the edge length (m² s⁻¹), and the water flux `q`
+(m s⁻¹). The flux is given by
 
 ```math
 J_i = -(D_i^* + D_D^L) \nabla c_i - D_i^* z_i c_i \nabla\psi + q c_i,
@@ -130,23 +159,27 @@ dispersion coefficient ``D_h = D_i^* + D_D^L`` and the reduced charge number
 ``z_i D_i^* / D_h``, so that the electromigration term is unchanged. Without mechanical
 dispersion, ``D_h = D_i^*``, and the reduced charge number is equal to ``z_i``.
 """
-@inline function species_edge_flux(d::NPPData, i, c_k, c_l, Δψ, qh, q)
-    Dh = d.Deff[i] + d.dispersivity * abs(q)
-    z = iszero(Dh) ? d.z[i] : d.z[i] * d.Deff[i] / Dh
+@inline function species_edge_flux(d::NPPData, i, r, c_k, c_l, Δψ, qh, q)
+    D = d.Deff[i, r]
+    Dh = D + d.dispersivity[r] * abs(q)
+    z = iszero(Dh) ? d.z[i] : d.z[i] * D / Dh
     return sg_flux(Dh, z, c_k, c_l, Δψ, qh)
 end
 
-function npp_flux!(f, u, edge, d::NPPData)
+npp_flux!(f, u, edge, d::NPPData) = edge_flux!(f, u, edge.region, edge_water_flux(edge, d), d)
+
+# Fluxes along an edge of a cell of domain r, multiplied by the edge length, with qh the
+# product of the water flux and the edge vector
+function edge_flux!(f, u, r, qh, d::NPPData)
     iφ = d.nspecies + 1
     Δψ = d.f_RT * (u[iφ, 2] - u[iφ, 1])
-    qh = edge_water_flux(edge, d)
     charge_flux = zero(Δψ)
     for i in 1:(d.nspecies)
-        f[i] = species_edge_flux(d, i, u[i, 1], u[i, 2], Δψ, qh, d.q_water[])
+        f[i] = species_edge_flux(d, i, r, u[i, 1], u[i, 2], Δψ, qh, d.q_water[])
         charge_flux += d.z[i] * f[i]
     end
     if d.formulation == POISSON
-        f[iφ] = d.ε_F * (u[iφ, 1] - u[iφ, 2])
+        f[iφ] = d.ε_F[r] * (u[iφ, 1] - u[iφ, 2])
     elseif d.formulation == ELECTRONEUTRALITY
         f[iφ] = charge_flux
     else
@@ -156,22 +189,29 @@ function npp_flux!(f, u, edge, d::NPPData)
 end
 
 function npp_storage!(f, u, node, d::NPPData)
+    n = d.porosity[node.region]
     for i in 1:(d.nspecies)
-        f[i] = d.porosity * u[i]
+        f[i] = n * u[i]
     end
     return nothing
 end
 
-function npp_reaction!(f, u, node, d::NPPData)
+npp_reaction!(f, u, node, d::NPPData) = node_reaction!(f, u, node.index, node.region, d)
+
+# Reaction terms of node k in a cell of domain r: the charge density in the Poisson equation,
+# and the penalty term that sets φ = 0 at the reference node
+function node_reaction!(f, u, k, r, d::NPPData)
+    iφ = d.nspecies + 1
     if d.formulation == POISSON
-        f[d.nspecies + 1] = -d.porosity * sum(d.z[i] * u[i] for i in 1:(d.nspecies))
+        f[iφ] = -d.porosity[r] * sum(d.z[i] * u[i] for i in 1:(d.nspecies))
     end
+    k == d.reference && (f[iφ] += PENALTY * u[iφ])
     return nothing
 end
 
 function npp_bstorage!(f, u, bnode, d::NPPData)
     ireg = bnode.region
-    if d.compartment[ireg]
+    if d.boundary[ireg] == COMPARTMENT_BOUNDARY
         for i in 1:(d.nspecies)
             f[i] = d.depth[ireg] * u[i]
         end
@@ -198,11 +238,13 @@ function electrode_production!(f, u, d::NPPData)
         d.electrode_current[ireg] || continue
         k, l = ireg == 1 ? (1, 2) : (nnodes - 1, nnodes)   # edge from k to l
         h = d.h_boundary[ireg]
+        r = d.cell_region[k]
         uk(s) = u[(k - 1) * n + s]
         ul(s) = u[(l - 1) * n + s]
         Δψ = d.f_RT * (ul(n) - uk(n))
         qh = d.q_water[] * h
-        current = sum(d.z[s] * species_edge_flux(d, s, uk(s), ul(s), Δψ, qh, d.q_water[]) for s in 1:(d.nspecies)) / h
+        current =
+            sum(d.z[s] * species_edge_flux(d, s, r, uk(s), ul(s), Δψ, qh, d.q_water[]) for s in 1:(d.nspecies)) / h
         # Current from the electrode into the column (mol m⁻² s⁻¹ of charge)
         i = ireg == 1 ? current : -current
         node = ireg == 1 ? k : l
@@ -239,15 +281,18 @@ end
 # Terms of the boundary region `ireg`. Fixed values (Dirichlet conditions) are imposed by a
 # penalty, as in VoronoiFVM.
 function boundary_terms!(f, u, ireg, d::NPPData)
-    # Water flux out of the domain (region 1 at x = 0, region 2 at x = L)
-    q_out = max(ireg == 1 ? -d.q_water[] : d.q_water[], 0.0)
+    # Water fluxes out of and into the domain (region 1 at the left end, region 2 at the
+    # right end of the column)
+    q_normal = ireg == 1 ? -d.q_water[] : d.q_water[]
+    q_out, q_in = max(q_normal, 0.0), max(-q_normal, 0.0)
+    btype = d.boundary[ireg]
     for i in 1:(d.nspecies)
-        if d.compartment[ireg]
-            f[i] += (d.flushing[ireg] + q_out) * u[i] - d.production[i, ireg]
-        elseif d.outflow[ireg]
-            f[i] += q_out * u[i]
-        else
+        if btype == FIXED_BOUNDARY
             f[i] += PENALTY * (u[i] - d.bvalues[i, ireg])
+        elseif btype == COMPARTMENT_BOUNDARY
+            f[i] += (d.flushing[ireg] + q_out) * u[i] - d.production[i, ireg]
+        elseif btype == ADVECTIVE_BOUNDARY
+            f[i] += q_out * u[i] - q_in * d.bvalues[i, ireg]
         end
     end
     iφ = d.nspecies + 1
@@ -276,51 +321,54 @@ struct TransportProblem
 end
 
 @doc raw"""
-    TransportProblem(grid, species, medium, potential, bvalues, fixed_potential, scales;
+    TransportProblem(grid, species, media, potential, conditions, bvalues, scales;
                      temperature, depth, flushing, production, electrode_current,
-                     outflow, darcy_flux=0.0)
+                     darcy_flux=0.0, eo_weights, reference=0)
 
-Assemble the Nernst–Planck system of the `species` in the porous `medium`, with the
-formulation `potential` of the potential equation. The boundary values are given by
-`bvalues`, a matrix with one row per unknown (the ``N`` concentrations and the potential)
-and one column per boundary region. Each column contains the prescribed concentrations
-and, as indicated by the vector `fixed_potential`, either the potential (V) or the current
-density applied at the boundary (A m⁻²). The vector `scales` contains the characteristic
-scale of each unknown.
+Assemble the Nernst–Planck system of the `species` on the one-dimensional `grid`, with the
+formulation `potential` of the potential equation. The vector `media` contains the porous
+medium of each domain, in the order of the domain numbers by which the cells of the grid are
+labelled. The vector `scales` contains the characteristic scale of each unknown.
 
-The boundary regions with a positive `depth` ``V/A`` (m), where ``V`` (m³) is the volume
-of the compartment and ``A`` (m²) the cross-sectional area, represent electrode
-compartments, and their concentrations are not prescribed. In these regions, `flushing` is
-the flushing rate per unit area ``Q/A`` (m s⁻¹), and `production` is the production by
-electrolysis per unit area ``R/A`` (mol m⁻² s⁻¹), given as a matrix with one row per
-species and one column per region. In the regions where `electrode_current` is true, which
-correspond to compartments under voltage control, the production is instead computed from
-the current (see [`electrode_production!`](@ref)).
+The vector `conditions` contains the boundary condition of each boundary region, and
+`bvalues` the corresponding boundary values, as a matrix with one row per unknown (the
+``N`` concentrations and the potential) and one column per boundary region. Each column
+contains the concentrations of the reservoir or of the inflowing water, and either the
+potential (V) or the current density applied at the boundary (A m⁻²). The concentrations
+are not used at the other types of boundaries, and the current density is zero at the
+boundaries that carry no current.
 
-In the regions where `outflow` is true, the concentrations are not prescribed, and the
-solutes leave the domain with the water at the rate ``q_\mathrm{out} c_i``, where
-``q_\mathrm{out} \ge 0`` (m s⁻¹) is the water flux out of the domain. The applied current
-density in `bvalues` is zero in these regions.
+At electrode compartments, `depth` is the ratio ``V/A`` (m) of the volume ``V`` (m³) of the
+compartment to the cross-sectional area ``A`` (m²), `flushing` is the flushing rate per
+unit area ``Q/A`` (m s⁻¹), and `production` is the production by electrolysis per unit area
+``R/A`` (mol m⁻² s⁻¹), given as a matrix with one row per species and one column per
+region. In the regions where `electrode_current` is true, which correspond to compartments
+under voltage control, the production is instead computed from the current (see
+[`electrode_production!`](@ref)).
 
-The Darcy flux `darcy_flux` (m s⁻¹), positive in the ``+x`` direction, is uniform and
-constant on the one-dimensional grid. The water flux is obtained by adding the
-electroosmotic flux to the Darcy flux.
+The water flux is uniform on the one-dimensional grid. It is the sum of the constant Darcy
+flux `darcy_flux` (m s⁻¹), positive in the ``+x`` direction, and of the electroosmotic flux
+``\sum_e w_e (\phi_e - \phi_{e+1})``, where the weights ``w_e`` (m V⁻¹ s⁻¹) of the cells
+are given by `eo_weights`, and ``\phi_e`` and ``\phi_{e+1}`` are the potentials at the two
+ends of cell ``e``. If `reference` is positive, the potential is set to zero at the node
+with this index.
 """
 function TransportProblem(
     grid::ExtendableGrid,
     species::AbstractVector{Species},
-    medium::PorousMedium,
+    media::AbstractVector{PorousMedium},
     potential::PotentialModel,
+    conditions::AbstractVector{<:BoundaryCondition},
     bvalues::AbstractMatrix,
-    fixed_potential::AbstractVector{Bool},
     scales::AbstractVector;
     temperature::Real,
-    depth::AbstractVector=zeros(size(bvalues, 2)),
-    flushing::AbstractVector=zeros(size(bvalues, 2)),
-    production::AbstractMatrix=zeros(length(species), size(bvalues, 2)),
-    electrode_current::AbstractVector{Bool}=falses(size(bvalues, 2)),
-    outflow::AbstractVector{Bool}=falses(size(bvalues, 2)),
+    depth::AbstractVector=zeros(length(conditions)),
+    flushing::AbstractVector=zeros(length(conditions)),
+    production::AbstractMatrix=zeros(length(species), length(conditions)),
+    electrode_current::AbstractVector{Bool}=falses(length(conditions)),
     darcy_flux::Real=0.0,
+    eo_weights::AbstractVector=zeros(num_cells(grid)),
+    reference::Integer=0,
 )
     nspecies = length(species)
     x = vec(grid[ExtendableGrids.Coordinates])
@@ -328,24 +376,25 @@ function TransportProblem(
     data = NPPData(
         nspecies,
         formulation_code(potential),
-        medium.porosity,
-        [effective_diffusion(medium, s) for s in species],
-        longitudinal_dispersivity(medium.dispersion),
+        [m.porosity for m in media],
+        [effective_diffusion(m, s) for s in species, m in media],
+        [longitudinal_dispersivity(m.dispersion) for m in media],
+        [effective_permittivity(m) / FARADAY for m in media],
         [Float64(s.z) for s in species],
         FARADAY / (GAS_CONSTANT * temperature),
-        effective_permittivity(medium) / FARADAY,
+        Vector{Int}(grid[CellRegions]),
+        [boundary_type(b) for b in conditions],
         Matrix{Float64}(bvalues),
-        Vector{Bool}(fixed_potential),
-        depth .> 0,
-        Vector{Bool}(outflow),
+        [fixed_potential(b) for b in conditions],
         Vector{Float64}(depth),
         Vector{Float64}(flushing),
         Matrix{Float64}(production),
-        medium.electroosmotic_permeability / (x[end] - x[1]),
-        Float64(darcy_flux),
-        Ref(Float64(darcy_flux)),
         Vector{Bool}(electrode_current),
         [x[2] - x[1], x[end] - x[end - 1]],
+        Int(reference),
+        Float64(darcy_flux),
+        Vector{Float64}(eo_weights),
+        Ref(Float64(darcy_flux)),
         index("H+"),
         index("OH-"),
     )
@@ -452,10 +501,11 @@ ResidualWorkspace(n) = ResidualWorkspace(zeros(n, 2), zeros(n))
 
 Compute the residual `r` of the semi-discrete equations, excluding the storage terms, for
 the state vector `u` on the one-dimensional grid of the problem. The state vector contains
-the unknowns of each node in turn. The residual is assembled as in VoronoiFVM: the edge
-fluxes are divided by the edge length ``h``, the reaction terms are multiplied by the
-Voronoi volumes of the nodes, and the boundary terms are added. Unlike VoronoiFVM, the
-function does not compute derivatives.
+the unknowns of each node in turn. The residual is assembled cell by cell, as in
+VoronoiFVM: the edge fluxes are divided by the edge length ``h``, the reaction terms are
+multiplied by the parts of the Voronoi volumes of the nodes that lie in the cell, and the
+boundary terms are added. Each cell takes the properties of the medium from its domain.
+Unlike VoronoiFVM, the function does not compute derivatives.
 """
 function residual!(r, u, problem::TransportProblem, w::ResidualWorkspace)
     d, x = problem.data, problem.x
@@ -465,16 +515,17 @@ function residual!(r, u, problem::TransportProblem, w::ResidualWorkspace)
     fill!(R, 0.0)
     for k in 1:(length(x) - 1)
         h = x[k + 1] - x[k]
+        reg = d.cell_region[k]
         @views w.u[:, 1] .= U[:, k]
         @views w.u[:, 2] .= U[:, k + 1]
         fill!(w.f, 0.0)
-        npp_flux!(w.f, w.u, h, d)
+        edge_flux!(w.f, w.u, reg, d.q_water[] * h, d)
         @views R[:, k] .+= w.f ./ h
         @views R[:, k + 1] .-= w.f ./ h
-        # Reaction terms over the two halves of the edge (Voronoi volumes)
+        # Reaction terms over the two halves of the cell (parts of the Voronoi volumes)
         for j in (k, k + 1)
             fill!(w.f, 0.0)
-            @views npp_reaction!(w.f, U[:, j], nothing, d)
+            @views node_reaction!(w.f, U[:, j], j, reg, d)
             @views R[:, j] .+= w.f .* (h / 2)
         end
     end
@@ -560,10 +611,12 @@ magnitude is smaller than the absolute tolerance are accepted, whereas time step
 produce larger negative concentrations are rejected and repeated with a smaller step.
 
 The water flux is held constant over each time step, and the electroosmotic flux is
-computed from the boundary potentials at the start of the step (see
-[`update_water_flux!`](@ref)). Under voltage control, this procedure is exact. Under
-current control, the error of the electroosmotic flux is of first order in the time step,
-and it is small where the voltage changes slowly over a time step.
+computed from the potentials at the start of the step (see [`update_water_flux!`](@ref)).
+In a uniform medium under voltage control, the electroosmotic flux depends only on the
+fixed potentials of the boundaries, and this procedure is exact. Under current control, or
+in a column whose layers differ in hydraulic conductivity or electroosmotic permeability,
+the error of the electroosmotic flux is of first order in the time step, and it is small
+where the potential changes slowly over a time step.
 
 With `progress=true`, the simulated fraction of the period and the elapsed time are
 printed at intervals of [`PROGRESS_INTERVAL`](@ref) seconds.
@@ -584,8 +637,10 @@ function solve_transport(
     state, f = ode_function(problem, u0, t[1])
     u_start = solve_potential!(vec(Matrix{Float64}(u0)), problem, f, state, t[1])
     update_water_flux!(problem.data, u_start)
-    # The water flux changes only if the potential of a boundary is not fixed
-    water_update = problem.data.keo_L != 0 && !all(problem.data.fixed_potential)
+    # The electroosmotic flux changes with time unless it depends only on the fixed
+    # potentials of the boundaries (uniform weights)
+    w = problem.data.eo_weights
+    water_update = any(!iszero, w) && !(all(problem.data.fixed_potential) && allequal(w))
     prob = SciMLBase.ODEProblem(f, u_start, (t[1], t[end]), state)
     atol = repeat(problem.scales .* abstol, nnodes)
     atol[nunknowns:nunknowns:end] .= Inf   # potential excluded from the error control
