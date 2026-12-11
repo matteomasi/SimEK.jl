@@ -16,6 +16,16 @@ The solver time step is adapted automatically. `reltol` is the relative error to
 concentrations, and `abstol` the absolute tolerance relative to the largest concentration
 of each species.
 
+!!! note "Functions ending with `!`"
+    In Julia, an exclamation mark at the end of a function name indicates, by convention,
+    that the function modifies one or more of its arguments, usually the first, instead of
+    returning a new object (see the
+    [Julia style guide](https://docs.julialang.org/en/v1/manual/style-guide/)). In SimEK,
+    [`run!`](@ref) advances the model and stores the results in it; a further call
+    continues the simulation from the last state. The same convention
+    applies to [`solve_flow!`](@ref), which stores the water flow in the model, and to
+    [`add_domain!`](@ref), which adds a domain to the geometry.
+
 ## Time integration methods
 
 | `solver` | Method | Suited to |
