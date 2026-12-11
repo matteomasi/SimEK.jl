@@ -3,12 +3,12 @@
 """
     Grid
 
-Describe the computational grid on which the equations of a model are discretised. The grid
-is generated from the model geometry by [`mesh`](@ref). The equations are discretised by a
-vertex-centred finite-volume method, in which the concentrations and the electric potential
-are defined at the nodes of the grid. Each cell is assigned to one domain, and the properties
-of the porous medium of this domain are applied to the cell. In one dimension, a cell is the
-interval between two consecutive nodes.
+`Grid` is a structure that contains the computational grid used to discretise the model 
+equations. The grid is generated from the model geometry with [`mesh`](@ref) function. 
+A vertex-centred finite-volume method is used, with concentrations and electric potential 
+defined at the grid nodes. Each cell is assigned to a domain, whose porous-medium properties 
+are applied to that cell. In one dimension, each cell is an interval between two 
+consecutive nodes.
 
 The names of the domains and of the boundaries are returned by [`domain_names`](@ref) and
 [`boundary_names`](@ref), and the coordinates of the nodes by [`coordinates`](@ref).
@@ -40,8 +40,8 @@ boundary_names(grid::Grid) = copy(grid.boundaries)
 """
     coordinates(grid::Grid{Geometry1D}) -> Vector{Float64}
 
-Return the coordinates ``x`` (m) of the nodes of the computational grid of a one-dimensional
-model, from the left to the right end of the column.
+Returns the coordinates ``x`` (m) of the computational grid nodes along the column (`Model1D`), 
+ordered from left to right.
 """
 coordinates(grid::Grid{Geometry1D}) = vec(copy(grid.grid[Coordinates]))
 
@@ -138,8 +138,8 @@ function _domain_ends(geometry::Geometry1D)
     return ends
 end
 
-# Nodes of the column. Each interval between consecutive ends of domains is divided by
-# `generator`, which returns the nodes on [0, L] for an interval of length L.
+# Return the nodes of the column, obtained by applying `generator` (a function of the length
+# L that returns nodes on [0, L]) to each interval between consecutive ends of domains.
 function _piecewise_nodes(ends, generator)
     x = [ends[1]]
     for (a, b) in zip(ends[1:(end - 1)], ends[2:end])
@@ -161,9 +161,8 @@ function _check_refinement(h_min, h_max, growth)
     return nothing
 end
 
-# Nodes on [0, L], symmetric and refined toward both ends: the cell size is h_min at the ends
-# and increases geometrically by the factor `growth` toward the centre, up to h_max. An
-# interval not longer than 2 h_min is divided into cells of equal size, not larger than h_min.
+# Return the nodes on [0, L], with cells of size h_min at both ends that grow by the factor
+# `growth` toward the centre, up to h_max.
 function _refined_nodes(L, h_min, h_max, growth)
     h_min < L / 2 || return _uniform_nodes(L, h_min)
     half = L / 2
@@ -188,9 +187,8 @@ function _refined_nodes(L, h_min, h_max, growth)
     return vcat(left, right)
 end
 
-# Nodes given by the user. They must increase from one end of the column to the other and
-# include the ends of all domains; nodes that differ from these ends by round-off only are
-# replaced by the exact values.
+# Check the nodes given by the user and return them, with the nodes closest to the ends of
+# the domains set exactly to these ends.
 function _given_nodes(nodes, ends, outer)
     x = collect(Float64, nodes)
     length(x) >= 2 && all(>(0), diff(x)) || throw(ArgumentError("The nodes must be strictly increasing"))
@@ -209,7 +207,7 @@ function Base.show(io::IO, ::MIME"text/plain", grid::Grid{Geometry1D})
     x = coordinates(grid)
     regions = grid.grid[CellRegions]
     h = diff(x)
-    print(io, "Computational grid of a one-dimensional model: ", length(x), " nodes, ", length(regions), " cells")
+    print(io, "Model1D grid: ", length(x), " nodes, ", length(regions), " cells")
     print(io, "\n  Cell size: ", @sprintf("%.3g", minimum(h)), " to ", @sprintf("%.3g", maximum(h)), " m")
     print(io, "\n  Domains:")
     width = maximum(length ∘ repr, grid.domains)
@@ -223,18 +221,19 @@ function Base.show(io::IO, ::MIME"text/plain", grid::Grid{Geometry1D})
     return nothing
 end
 
-"""
-    grid_refined(L; h_min, h_max=h_min, growth=1.1) -> Vector{Float64}
-
-Build a one-dimensional grid on the interval ``[0, L]`` and return its node coordinates.
-The grid is symmetric and can be refined toward both ends: the cell size is `h_min` at
-``x = 0`` and ``x = L`` and increases geometrically by the factor `growth` toward the
-centre, up to `h_max`. With the default `h_max = h_min`, a uniform grid is generated.
-"""
-function grid_refined(L::Real; h_min::Real, h_max::Real=h_min, growth::Real=1.1)
-    L > 0 || throw(ArgumentError("The length must be positive, got $L"))
-    0 < h_min <= h_max || throw(ArgumentError("The cell sizes must satisfy 0 < h_min ≤ h_max"))
-    growth >= 1 || throw(ArgumentError("The growth factor must be ≥ 1, got $growth"))
-    h_min < L / 2 || throw(ArgumentError("h_min must be smaller than L/2"))
-    return _refined_nodes(L, h_min, h_max, growth)
+# Return the domain number of each node. Where domains overlap, 
+# the last defined domain that contains the node is returned.
+function _node_domains(grid::Grid{Geometry1D})
+    x = coordinates(grid)
+    shapes = grid.geometry.domains
+    outer = last(first(shapes))
+    tol = 1.0e-9 * (outer.x2 - outer.x1)
+    domain = zeros(Int, length(x))
+    for (name, shape) in shapes
+        k = findfirst(==(name), grid.domains)
+        for i in eachindex(x)
+            shape.x1 - tol <= x[i] <= shape.x2 + tol && (domain[i] = k)
+        end
+    end
+    return domain
 end

@@ -4,7 +4,7 @@
     PorousMedium(; porosity=1.0, tortuosity=1.0, relative_permittivity=WATER_RELATIVE_PERMITTIVITY,
                  electroosmotic_permeability=0.0, hydraulic_conductivity=0.0, dispersion=nothing)
 
-Collect the transport and electrical properties of the water-saturated porous medium. The
+Collect the transport and electrical properties of the porous medium. The
 properties are specified by the following keyword arguments:
 
 - `porosity` ``n`` (–);
@@ -59,6 +59,15 @@ struct PorousMedium
             dispersion,
         )
     end
+end
+
+# Summary of the properties for the display of a model
+function _summary(m::PorousMedium)
+    s = "n = $(m.porosity), τ = $(m.tortuosity), εr = $(m.relative_permittivity)"
+    m.hydraulic_conductivity == 0 || (s *= ", K_h = $(m.hydraulic_conductivity) m/s")
+    m.electroosmotic_permeability == 0 || (s *= ", k_eo = $(m.electroosmotic_permeability) m²/(V s)")
+    m.dispersion === nothing || (s *= ", mechanical dispersion: " * _summary(m.dispersion))
+    return s
 end
 
 @doc raw"Effective permittivity ``\varepsilon_\mathrm{eff} = n \varepsilon_0 \varepsilon_r`` (F m⁻¹) of the medium."
