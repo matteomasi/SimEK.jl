@@ -94,8 +94,8 @@ struct NPPData
     electrode_current::Vector{Bool} # production from the current of the adjacent edge
     h_boundary::Vector{Float64}     # length of the edge next to each boundary region (m)
     reference::Int                  # node at which φ = 0 is imposed (0 if a boundary fixes φ)
-    # Water flux
-    q_darcy::Float64                # Darcy flux (m s⁻¹), constant
+    # Water flux, set by the flow solution of the model (zero until then)
+    q_darcy::Base.RefValue{Float64} # Darcy flux (m s⁻¹), constant in time
     eo_weights::Vector{Float64}     # per cell: q_eo = Σₑ wₑ (φₑ − φₑ₊₁) (m V⁻¹ s⁻¹)
     q_water::Base.RefValue{Float64} # water flux q (m s⁻¹), see `update_water_flux!`
     iH::Int                         # indices of H+ and OH- (0 if absent)
@@ -113,7 +113,7 @@ function electroosmotic_flux(d::NPPData, u::AbstractMatrix)
 end
 
 # Water flux q: sum of the Darcy flux and of the electroosmotic flux
-water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy + electroosmotic_flux(d, u)
+water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy[] + electroosmotic_flux(d, u)
 
 """
     update_water_flux!(data, u)
@@ -323,7 +323,7 @@ end
 @doc raw"""
     TransportProblem(grid, species, media, potential, conditions, bvalues, scales;
                      temperature, depth, flushing, production, electrode_current,
-                     darcy_flux=0.0, eo_weights, reference=0)
+                     reference=0)
 
 Assemble the Nernst–Planck system of the `species` on the one-dimensional `grid`, with the
 formulation `potential` of the potential equation. The vector `media` contains the porous
@@ -336,7 +336,7 @@ The vector `conditions` contains the boundary condition of each boundary region,
 contains the concentrations of the reservoir or of the inflowing water, and either the
 potential (V) or the current density applied at the boundary (A m⁻²). The concentrations
 are not used at the other types of boundaries, and the current density is zero at the
-boundaries that carry no current.
+electrically insulating boundaries (inflow, outflow and impermeable boundaries).
 
 At electrode compartments, `depth` is the ratio ``V/A`` (m) of the volume ``V`` (m³) of the
 compartment to the cross-sectional area ``A`` (m²), `flushing` is the flushing rate per
@@ -346,11 +346,13 @@ region. In the regions where `electrode_current` is true, which correspond to co
 under voltage control, the production is instead computed from the current (see
 [`electrode_production!`](@ref)).
 
-The water flux is uniform on the one-dimensional grid. It is the sum of the constant Darcy
-flux `darcy_flux` (m s⁻¹), positive in the ``+x`` direction, and of the electroosmotic flux
-``\sum_e w_e (\phi_e - \phi_{e+1})``, where the weights ``w_e`` (m V⁻¹ s⁻¹) of the cells
-are given by `eo_weights`, and ``\phi_e`` and ``\phi_{e+1}`` are the potentials at the two
-ends of cell ``e``. If `reference` is positive, the potential is set to zero at the node
+The water flux is uniform on the one-dimensional grid. It is the sum of the Darcy flux
+`data.q_darcy[]` (m s⁻¹), positive in the ``+x`` direction and constant in time, and of the
+electroosmotic flux ``\sum_e w_e (\phi_e - \phi_{e+1})``, where the weights ``w_e``
+(m V⁻¹ s⁻¹) of the cells are stored in `data.eo_weights`, and ``\phi_e`` and
+``\phi_{e+1}`` are the potentials at the two ends of cell ``e``. Both are zero when the
+problem is assembled, and they are set when the flow of the model is solved (see
+[`solve_flow!`](@ref)). If `reference` is positive, the potential is set to zero at the node
 with this index.
 """
 function TransportProblem(
@@ -366,8 +368,6 @@ function TransportProblem(
     flushing::AbstractVector=zeros(length(conditions)),
     production::AbstractMatrix=zeros(length(species), length(conditions)),
     electrode_current::AbstractVector{Bool}=falses(length(conditions)),
-    darcy_flux::Real=0.0,
-    eo_weights::AbstractVector=zeros(num_cells(grid)),
     reference::Integer=0,
 )
     nspecies = length(species)
@@ -392,9 +392,9 @@ function TransportProblem(
         Vector{Bool}(electrode_current),
         [x[2] - x[1], x[end] - x[end - 1]],
         Int(reference),
-        Float64(darcy_flux),
-        Vector{Float64}(eo_weights),
-        Ref(Float64(darcy_flux)),
+        Ref(0.0),
+        zeros(num_cells(grid)),
+        Ref(0.0),
         index("H+"),
         index("OH-"),
     )
