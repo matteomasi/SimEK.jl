@@ -1,12 +1,12 @@
 #=
 # Binary electrolyte under a fixed current
 
-A 1 cm column of a water-saturated porous medium (porosity 0.4, tortuosity factor 0.5) lies
-between two reservoirs with NaCl at 10 mol/m³ (anolyte) and 100 mol/m³ (catholyte). A
-current density of 5 A/m² is applied at the anode, and the potential at the cathode is
-fixed at 0 V. The potential is described by the charge-conservation equation. The model is
-run until the steady state is reached, and the result is compared with the analytical
-solution.
+The set-up consists of a 1 cm column of a water-saturated porous medium (porosity 0.4,
+tortuosity factor 0.5) with two reservoirs at its ends, which contain NaCl at 10 mol/m³
+(anolyte) and 100 mol/m³ (catholyte). A current density of 5 A/m² is applied at the anode,
+and the potential at the cathode is fixed at 0 V. The potential is described by the
+charge-conservation equation. The model is run until the steady state is reached, and the
+result is compared with the analytical solution.
 
 At steady state, the flux of each ion,
 ``J_i = -D_i^* \left( \mathrm{d}c_i/\mathrm{d}x + z_i c_i \, \mathrm{d}\psi/\mathrm{d}x \right)``
