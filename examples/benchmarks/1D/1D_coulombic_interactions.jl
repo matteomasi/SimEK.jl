@@ -107,12 +107,14 @@ function column(potential)
     )
 end
 np = column(Electroneutrality())
+solve_flow!(np)                 # steady water flow, solved before the transport
 display(np) #src
 println() #src
 #md np
 
 # The same column described by the SSM:
 ssm = column(Laplace())
+solve_flow!(ssm)
 cases = (("NP", np, :solid), ("SSM", ssm, :dot))
 start = time() #src
 for (_, model, _) in cases
@@ -122,7 +124,7 @@ end
 
 # The analytical solutions, with the second term of the Ogata–Banks solution written with
 # the scaled complementary error function to avoid overflow:
-v = darcy_flow(np, times[end]) / porosity                          # pore-water velocity (m/s)
+v = darcy_flow(np) / porosity                                      # pore-water velocity (m/s)
 z, D, ν = [s.z for s in ions], [s.D for s in ions], [1, 2]
 D_e = (z[1] - z[2]) * D[1] * D[2] / (z[1] * D[1] - z[2] * D[2])     # electrolyte (m²/s)
 RT_F = GAS_CONSTANT * 298.15 / FARADAY

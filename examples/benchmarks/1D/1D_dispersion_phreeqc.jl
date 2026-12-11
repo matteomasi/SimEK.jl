@@ -209,7 +209,7 @@ end #src
 
 #hide-begin
 x = coordinates(models[1])
-v = darcy_flow(models[1], t_p) / porosity        # pore-water velocity (m/s)
+v = darcy_flow(models[1]) / porosity             # pore-water velocity (m/s)
 colors = ["#0072B2", "#D55E00"]                  # dispersivities (Okabe–Ito palette, colour-blind safe)
 styles = [:solid, :dot]                          # dispersivities
 component_colors = ["#009E73", "#0072B2", "#CC79A7"]
