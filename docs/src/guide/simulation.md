@@ -9,6 +9,9 @@ run!(model, [3600.0, 86400.0])               # output after 1 h and 1 d
 run!(model, [7 * 86400.0]; solver=:FBDF)     # continue up to 7 d with FBDF
 ```
 
+If the water flow has not been solved with [`solve_flow!`](@ref), the first call of `run!`
+solves it before the transport.
+
 The solver time step is adapted automatically. `reltol` is the relative error tolerance of the
 concentrations, and `abstol` the absolute tolerance relative to the largest concentration
 of each species.
@@ -43,12 +46,13 @@ After a simulation, results can be retrieved using the functions listed in the f
 | [`current_density`](@ref) | current density between neighbouring nodes (A m⁻²) |
 | [`species_flux`](@ref) | species fluxes (advection by Darcy flow, electroosmosis, electromigration, mechanical dispersion and diffusion) (mol m⁻² s⁻¹) |
 | [`water_flow`](@ref) | water flux, sum of the Darcy and electroosmotic fluxes (m s⁻¹) |
+| [`head`](@ref) | piezometric head at the nodes (m) |
 | [`darcy_flow`](@ref) | Darcy flux, pressure-driven (m s⁻¹) |
 | [`electroosmotic_flow`](@ref) | electroosmotic flux (m s⁻¹) |
 | [`amount`](@ref) | amount of a species in the column and the compartments (mol m⁻²) |
 | [`selected_output`](@ref) | PHREEQC selected output at the nodes |
 
-Except for `coordinates` and `output_times`, all functions require the model and the desired output time as arguments:
+Except for `coordinates`, `output_times`, `head` and `darcy_flow`, whose results do not depend on time, all functions require the model and the desired output time as arguments:
 
 ```julia
 x = coordinates(model)
