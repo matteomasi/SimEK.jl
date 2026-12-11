@@ -3,7 +3,7 @@
 # are then computed in every node with the transported concentrations.
 
 """
-The struct Coupling contains the information needed for the coupling of transport 
+`Coupling` is a structure that contains the information needed for the coupling of transport 
 and geochemical reactions, i.e., a chemistry object, the columns of the transported
 species in PhreeqcRM, the list of nodes where reactions are computed, and the 
 PhreeqcRM selected output.
@@ -50,25 +50,14 @@ function transported_species(chemistry::Chemistry, species)
     return collect(Species, selected), columns
 end
 
-# PHREEQC definition numbers at every node, taken from `initial`, except at a boundary node
-# with its own definitions (reservoir or compartment). An outflow boundary is given as `nothing`.
-function node_conditions(
-    initial::NamedTuple, nnodes::Integer, left::Union{NamedTuple,Nothing}, right::Union{NamedTuple,Nothing}
-)
-    for conditions in (initial, left, right), key in keys(something(conditions, (;)))
+# PHREEQC definition numbers at the nodes, as a named tuple with one vector of numbers per
+# entity (-1 where the entity is absent), from the vector of the definitions of each node
+function node_conditions(definitions::AbstractVector{<:NamedTuple})
+    for d in definitions, key in keys(d)
         key in INITIAL_KEYS ||
             throw(ArgumentError("Unknown initial condition `$key`; the keys are $(join(INITIAL_KEYS, ", "))"))
     end
-    conditions = map(INITIAL_KEYS) do key
-        value = get(initial, key, -1)
-        value isa Integer ||
-            length(value) == nnodes ||
-            throw(ArgumentError("`$key` must be a number or a vector of $nnodes numbers (one per node)"))
-        v = collect(Int, value isa Integer ? fill(value, nnodes) : value)
-        left === nothing || (v[1] = get(left, key, -1))
-        right === nothing || (v[end] = get(right, key, -1))
-        return v
-    end
+    conditions = map(key -> Int[get(d, key, -1) for d in definitions], INITIAL_KEYS)
     return NamedTuple{INITIAL_KEYS}(conditions)
 end
 
