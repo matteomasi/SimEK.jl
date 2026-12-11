@@ -5,7 +5,6 @@ Species
 PorousMedium
 Dispersivity
 CompoundSpecific
-grid_refined
 ```
 
 ## Electrolyte properties

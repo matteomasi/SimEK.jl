@@ -15,7 +15,9 @@ Laplace
 BoundaryCondition
 Reservoir
 Compartment
+Inflow
 Outflow
+NoFlux
 ```
 
 ## Numerical flux
