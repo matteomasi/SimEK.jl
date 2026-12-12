@@ -141,7 +141,7 @@ makedocs(;
         "User guide" => [
             "Installation" => "guide/installation.md",
             "Model set-up" => "guide/model.md",
-            "Geochemical reactions" => "guide/reactions.md",
+            "Reactions" => "guide/reactions.md",
             "Simulation and results" => "guide/simulation.md",
         ],
         "Examples" => ["Overview" => "examples.md"; example_pages],
@@ -150,7 +150,7 @@ makedocs(;
             "Geometry and grid" => "reference/geometry.md",
             "Species and porous medium" => "reference/medium.md",
             "Potential and boundaries" => "reference/boundaries.md",
-            "Geochemistry" => "reference/geochemistry.md",
+            "Reactions" => "reference/geochemistry.md",
         ],
         "Development" => ["Development set-up" => "development.md", "Private functions" => "private.md"],
     ],
