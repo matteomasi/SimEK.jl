@@ -61,7 +61,15 @@ END
             (left=Reservoir(; solution=left, potential=0.5), right=Reservoir(; solution=right, potential=0.0))
         column(
             input, initial, left, right; grid=uniform, boundaries=reservoirs(left, right), medium=porous, kwargs...
-        ) = Model1D(grid; initial, medium, boundaries, database, input, potential=Electroneutrality(), kwargs...)
+        ) = Model1D(
+            grid;
+            initial,
+            medium,
+            boundaries,
+            reactions=PhreeqcRM(; database, input),
+            potential=Electroneutrality(),
+            kwargs...,
+        )
 
         @testset "Non-reactive solution" begin
             # NaCl only: the coupled model agrees with transport alone (Na+ and Cl-, with the
@@ -124,6 +132,37 @@ END
             @test all(i .≈ i[1])
         end
 
+        @testset "Inflow of a PHREEQC solution" begin
+            # Solution 2 enters the column, which initially contains solution 1, at a constant
+            # water flux q. The inflowing water has the composition of a node that contains
+            # solution 2 (left reservoir of a second model). Before the front reaches the
+            # outlet, the amount of sodium in the column increases as q (c_in − c_out) t,
+            # where c_in and c_out are the total concentrations of sodium in the inflowing
+            # water and at the outlet.
+            q = 1.0e-6
+            permeable = PorousMedium(; porosity=0.4, tortuosity=0.5, hydraulic_conductivity=1.0e-5)
+            fed = column(
+                NACL_SYSTEM,
+                (solution=1,),
+                2,
+                1;
+                boundaries=(left=Inflow(; solution=2, water_flux=q), right=Outflow()),
+                medium=permeable,
+            )
+            reservoir = column(NACL_SYSTEM, (solution=1,), 2, 1)
+            c_in = fed.boundaries[1].concentrations
+            for s in fed.species
+                @test c_in[s.name] ≈ concentration(reservoir, s.name, 0.0)[1] rtol = 1.0e-10
+            end
+            sodium = [s.name for s in fed.species if startswith(s.name, "Na")]
+            total(t, k) = sum(concentration(fed, name, t)[k] for name in sodium)
+            na(t) = sum(amount(fed, name, t) for name in sodium)
+            run!(solve_flow!(fed), [1000.0]; coupling_step=100.0, progress=false)
+            @test total(1000.0, 21) ≈ total(0.0, 21) rtol = 1.0e-4          # front far from the outlet
+            @test na(1000.0) - na(0.0) ≈ q * (sum(c_in[name] for name in sodium) - total(0.0, 21)) * 1000.0 rtol =
+                1.0e-4
+        end
+
         @testset "Input checks" begin
             model = column(NACL_SYSTEM, (solution=1,), 2, 1)
             @test_throws ArgumentError run!(model, [100.0]; progress=false)                 # no coupling step
@@ -141,9 +180,13 @@ END
                 boundaries=(left=Reservoir(; solution=2, potential=0.5), right=fixed.right),
             )
             @test_throws ArgumentError Model1D(
-                uniform; species, initial=electrolyte, boundaries=fixed, database, input=NACL_SYSTEM
+                uniform;
+                species,
+                initial=electrolyte,
+                boundaries=fixed,
+                reactions=PhreeqcRM(; database, input=NACL_SYSTEM),
             )
-            # Inflow boundaries are not implemented with geochemical reactions
+            # With PhreeqcRM, the inflowing water is given by a PHREEQC solution
             @test_throws ArgumentError column(
                 NACL_SYSTEM,
                 (solution=1,),
@@ -152,6 +195,19 @@ END
                 boundaries=(left=Inflow(electrolyte; water_flux=1.0e-6), right=Outflow()),
                 medium=PorousMedium(; hydraulic_conductivity=1.0e-5),
             )
+            # PhreeqcRM is given directly, not in a vector, cannot be combined with built-in
+            # reactions, and requires existing files
+            for reactions in (
+                [PhreeqcRM(; database, input=NACL_SYSTEM)],
+                [WaterDissociation(), PhreeqcRM(; database, input=NACL_SYSTEM)],
+            )
+                @test_throws ArgumentError Model1D(
+                    uniform; initial=(solution=1,), boundaries=reservoirs(2, 1), reactions
+                )
+            end
+            @test_throws ArgumentError PhreeqcRM(; database="missing.dat", input=NACL_SYSTEM)
+            @test_throws ArgumentError PhreeqcRM(; database, input="missing.pqi")
+            @test occursin("text of", sprint(show, PhreeqcRM(; database, input=NACL_SYSTEM)))
             transport = Model1D(uniform; species, initial=electrolyte, boundaries=fixed)
             @test_throws ArgumentError run!(transport, [100.0]; coupling_step=10.0, progress=false)
             @test_throws ArgumentError selected_output(transport, 0.0)

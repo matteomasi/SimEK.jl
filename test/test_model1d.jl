@@ -648,6 +648,48 @@ end
     )
     @test_throws ArgumentError solve_flow!(column(; left=Inflow(water; head=-0.02)))   # flow toward the inlet
     @test_throws ArgumentError column(; left=Inflow(Dict("Na+" => 20.0); water_flux=q))   # not electroneutral
+    @test_throws ArgumentError column(; left=Inflow(; solution=2, water_flux=q))   # requires PhreeqcRM
+end
+
+@testset "Water dissociation" begin
+    # Column with an electrode compartment without current, closed at the right end. H+ and
+    # OH- are initially in excess of the ionic product K_w and recombine. Since the reaction
+    # rate per volume of water is the same in the pore water and in the compartment, the
+    # uniform initial state remains uniform. At equilibrium, c_H c_OH = K_w, and the
+    # difference between the amounts of H+ and OH- is conserved. The rate constant k
+    # (m³/mol/s) is given explicitly, since the relaxation time, of the order of 1/(k c_OH),
+    # sets the output times.
+    water = [SPECIES; Species("H+", 1, 9.31e-9)]
+    c0 = Dict("Na+" => 1.0, "Cl-" => 1.01, "H+" => 0.02, "OH-" => 0.01)
+    Kw = 1.0e-14 * 1.0e6                                  # pKw = 14, in (mol/m³)²
+    closed(; reactions=[WaterDissociation(; rate=1.0e5)], species=water) = Model1D(
+        column_grid(range(0, 0.01; length=11); area=1.0e-3);
+        species,
+        initial=c0,
+        medium=PorousMedium(; porosity=0.4),
+        boundaries=(left=Compartment(c0; volume=1.0e-5, current_density=0.0),),
+        reactions,
+    )
+    model = closed()
+    @test occursin("water dissociation", sprint(show, MIME("text/plain"), model))
+    run!(model, [2.0e-3, 1.0]; progress=false)
+    cH, cOH = concentration(model, "H+", 2.0e-3), concentration(model, "OH-", 2.0e-3)
+    @test all(cH .* cOH .> 100 * Kw)                      # relaxation in progress
+    @test cOH ≈ fill(cOH[end], length(cOH)) rtol = 1.0e-6   # compartment (node 1) and pore water
+    cH, cOH = concentration(model, "H+", 1.0), concentration(model, "OH-", 1.0)
+    @test cH .* cOH ≈ fill(Kw, length(cH)) rtol = 1.0e-3
+    excess(t) = amount(model, "H+", t) - amount(model, "OH-", t)
+    @test excess(1.0) ≈ excess(0.0) rtol = 1.0e-9
+    @test_throws ArgumentError run!(model, [2.0]; coupling_step=0.1, progress=false)   # no coupling step
+
+    # Input checks
+    @test_throws ArgumentError WaterDissociation(; rate=0.0)
+    @test_throws ArgumentError WaterDissociation(; pKw=NaN)
+    @test_throws ArgumentError closed(; species=SPECIES)                       # no H+
+    @test_throws ArgumentError closed(; reactions=[WaterDissociation(), WaterDissociation()])
+    @test_throws ArgumentError closed(; reactions=[1.0])
+    @test_throws ArgumentError closed(; reactions=WaterDissociation())        # not a vector
+    @test closed(; reactions=nothing).reactions === nothing
 end
 
 @testset "Progress report" begin
@@ -712,7 +754,8 @@ end
 @testset "Residual of the transport equations" begin
     # The residual evaluated by SimEK (without derivatives) agrees with the assembly of
     # VoronoiFVM, for the three formulations, with electroosmosis, with Darcy flow, for
-    # electrode compartments, for layered columns and for a reference node
+    # electrode compartments, for layered columns, for a reference node and with water
+    # dissociation
     c = Dict("Na+" => 10.0, "Cl-" => 10.0, "OH-" => 1.0e-3)
     species = [SPECIES; Species("H+", 1, 9.31e-9)]
     c["H+"] = 1.0e-3
@@ -807,6 +850,14 @@ end
             initial=(sand=nacl, clay=naoh),
             medium=(sand=PorousMedium(; porosity=0.35), clay=PorousMedium(; porosity=0.5, tortuosity=0.2)),
             reference=0.005,
+        ),
+        Model1D(                                       # water dissociation, compartment without current
+            grid;
+            species,
+            initial=c,
+            medium=PorousMedium(; porosity=0.4),
+            boundaries=(left=Compartment(c; volume=1.0e-4, current_density=0.0), right=Reservoir(c; potential=0.0)),
+            reactions=[WaterDissociation()],
         ),
     ]
     for model in models

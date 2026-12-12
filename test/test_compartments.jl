@@ -163,8 +163,7 @@ const WATER_SPECIES = [
                     left=Compartment(; initial=(solution=2,), volume=1.0e-4, current_density=i),
                     right=Compartment(; initial=(solution=2, equilibrium_phases=2), volume=1.0e-4, potential=0.0),
                 ),
-                database,
-                input,
+                reactions=PhreeqcRM(; database, input),
                 potential=Electroneutrality(),
             )
             @test abs(selected_output(model, 0.0)["pH"][end] - 3) < 1.0e-6   # initial catholyte
