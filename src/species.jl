@@ -8,21 +8,44 @@ aqueous diffusion coefficient ``D`` (m² s⁻¹, `D`). In the porous medium, the
 effective diffusion coefficient is given by ``D^* = n \tau D``, where ``n`` is the porosity
 and ``\tau`` the tortuosity factor (see [`PorousMedium`](@ref)).
 
+The diffusion coefficient can be changed after a species is created, but its name and 
+charge number are immutable. When a model is created, it stores its own copy of each 
+species. Subsequent changes to the original species therefore do not affect the model.
+
+
 # Example
 ```julia
-Species("Na+", 1, 1.33e-9)
+na = Species("Na+", 1, 1.33e-9)
+na.D = 1.2e-9
 ```
 """
-struct Species
-    name::String
-    z::Int
+mutable struct Species
+    const name::String
+    const z::Int
     D::Float64
     function Species(name::AbstractString, z::Integer, D::Real)
         isempty(name) && throw(ArgumentError("The species name must not be empty"))
-        D >= 0 || throw(ArgumentError("The diffusion coefficient of $name must be non-negative, got $D"))
-        return new(String(name), Int(z), Float64(D))
+        return new(String(name), Int(z), _diffusion_coefficient(name, D))
     end
 end
+
+# The diffusion coefficient D as a Float64, or an error if D is negative
+function _diffusion_coefficient(name, D::Real)
+    D >= 0 || throw(ArgumentError("The diffusion coefficient of $name must be non-negative, got $D"))
+    return Float64(D)
+end
+
+# A new diffusion coefficient is checked as in the constructor; the name and the charge
+# number are constant fields, which Julia does not allow to be changed
+function Base.setproperty!(s::Species, field::Symbol, value)
+    field === :D && return setfield!(s, :D, _diffusion_coefficient(s.name, value))
+    return setfield!(s, field, value)
+end
+
+# Two species are equal if their name, charge number and diffusion coefficient are equal
+Base.:(==)(a::Species, b::Species) = a.name == b.name && a.z == b.z && a.D == b.D
+Base.hash(s::Species, h::UInt) = hash(s.D, hash(s.z, hash(s.name, hash(:Species, h))))
+Base.copy(s::Species) = Species(s.name, s.z, s.D)
 
 Base.show(io::IO, s::Species) = print(io, "Species(\"", s.name, "\", z = ", s.z, ", D = ", s.D, " m²/s)")
 
