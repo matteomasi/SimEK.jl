@@ -4,7 +4,7 @@
 
 SimEK is a Julia package for the simulation of multicomponent electrokinetic transport and
 biogeochemical reactions in porous media. It is designed primarily for the simulation
-and design of (bio)electrokinetic remediation of contaminated soils and sediments.
+and design of electrokinetic (bio)remediation of contaminated soils and sediments.
 
 ![Conceptual scheme of electrokinetic remediation of a low-permeability contaminated zone](assets/EKR_scheme.png)
 

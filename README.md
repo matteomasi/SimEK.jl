@@ -8,7 +8,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24713334.svg)](https://doi.org/10.5281/zenodo.24713334)
 
 
-SimEK is an open-source Julia package for modelling multicomponent electrokinetic transport and biogeochemical reactions in porous media, developed to support the analysis, simulation, and design of (bio)electrokinetic remediation of contaminated soils and sediments. Transport is solved with [VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl) and geochemical reactions with [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm).
+SimEK is an open-source Julia package for modelling multicomponent electrokinetic transport and biogeochemical reactions in porous media, developed to support the analysis, simulation, and design of electrokinetic (bio)remediation of contaminated soils and sediments. Transport is solved with [VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl) and geochemical reactions with [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm).
 
 Electrokinetic remediation (EKR) is a technique for removing contaminants from porous media by applying an electric field, which induces the transport of contaminants through the medium (Reddy and Cameselle, 2009). EKR has been successfully employed for the treatment of soils, sediments and groundwater contaminated by a wide variety of pollutants such as heavy metals, organic compounds, and radionuclides (Masi et al., 2017; Wen et al., 2021).
 
