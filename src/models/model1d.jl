@@ -3,7 +3,7 @@
 @doc raw"""
     Model1D(grid; species, initial, medium=PorousMedium(), boundaries=(;),
             potential=Electroneutrality(), temperature=298.15, reference=nothing,
-            database=nothing, input=nothing, threads=1)
+            reactions=nothing)
 
 Create an instance of a one-dimensional model, e.g., a laboratory column or cell. 
 The model is defined on the computational grid `grid`, which is generated from [`Geometry1D`](@ref) 
@@ -24,6 +24,9 @@ distinct porous-medium properties, for example, to represent alternating layers 
   (default), [`Poisson`](@ref) or [`Laplace`](@ref).
 - `temperature`: temperature (K).
 - `reference`: coordinate ``x`` (m) of the reference potential  (V = 0).
+- `reactions`: `nothing` (default), a vector of built-in
+  reactions, e.g., `[WaterDissociation()]`, or the coupling with PhreeqcRM,
+  [`PhreeqcRM`](@ref) (see the section Reactions).
 
 # Initial conditions
 The initial pore-water concentrations (mol m⁻³) are uniform within each domain. They are
@@ -35,9 +38,9 @@ given with the keyword `initial` in one of two forms:
 
 If domains overlap, the composition of the domain defined last takes priority, also at the
 nodes on their interfaces (see [`add_domain!`](@ref)). The initial composition of each domain 
-is required to be electroneutral. When geochemical reactions are also included (PhreeqcRM coupling),
+is required to be electroneutral. When the model is coupled with PhreeqcRM,
 `initial` is associated with the corresponding SOLUTION of the PHREEQC input by its number, for
-example `(solution=1,)` for SOLUTION 1 (see the section Geochemical reactions).
+example `(solution=1,)` for SOLUTION 1 (see the section Reactions).
 
 # Boundary conditions
 The condition at each boundary can be set to one of the following types:
@@ -114,27 +117,30 @@ Mechanical dispersion is computed using a dispersion model (keyword
 `dispersion` of [`PorousMedium`](@ref); see [Mechanical dispersion](@ref dispersion)). In
 one dimension, only the longitudinal coefficient ``D_D^L`` is used.
 
-# Geochemical reactions
-The coupling with PhreeqcRM is enabled by passing the two arguments `database`, the path of
-the PHREEQC database file, and `input`, the PHREEQC input given as the path of a file or as
-text. Both arguments are required; without them, the model simulates transport only. When
-the coupling is enabled, the geochemical reactions are computed by PhreeqcRM in every node
-(see [`Chemistry`](@ref)), and the other arguments are interpreted as follows:
+# Reactions
+Reactions are configured with the keyword `reactions`, which takes one of
+the following values:
+- `nothing` (default): the species do not react, and the model simulates transport only;
+- a vector of built-in reactions, at present [`WaterDissociation`](@ref);
+- [`PhreeqcRM`](@ref): the geochemical reactions are computed by PhreeqcRM.
+
+When the model is coupled with PhreeqcRM, the other arguments are interpreted as follows:
 - `initial` contains the numbers of the PHREEQC definitions, for example
-  `(solution=1, kinetics=1)`, as for [`Chemistry`](@ref). The definitions are given either
-  for all domains, with one number for all nodes or one per node, or as a named tuple with
-  one entry per domain name, for example `(sand=(solution=1,), clay=(solution=1, exchange=1))`.
-  The amounts of reactants are per litre of pore water.
-- The reservoirs and compartments are given by PHREEQC definitions, for example
-  `Reservoir(; solution=2, potential=0.0)`. Because no composition is prescribed at an
-  [`Outflow`](@ref) or a [`NoFlux`](@ref) boundary, its node is treated as a node of the
+  `(solution=1, kinetics=1)`. The definitions are given either for all domains, with one
+  number for all nodes or one per node, or as a named tuple with one entry per domain name,
+  for example `(sand=(solution=1,), clay=(solution=1, exchange=1))`. The amounts of
+  reactants are per litre of pore water.
+- The compositions at the boundaries are given by PHREEQC definitions, for example
+  `Reservoir(; solution=2, potential=0.0)` or `Inflow(; solution=2, water_flux=1.0e-6)`.
+  Since the concentrations are not prescribed at the node of an [`Inflow`](@ref), an
+  [`Outflow`](@ref) or a [`NoFlux`](@ref) boundary, this node is treated as a node of the
   column, and its initial composition is given by the definitions of its domain.
-  [`Inflow`](@ref) boundaries are not implemented in models with geochemical reactions.
 - `species` is optional: by default, all aqueous species except H2O are transported, with
-  the diffusion coefficients of the database. A vector of names or of [`Species`](@ref)
-  selects the transported species (and their diffusion coefficients); the other species
-  are immobile.
-- `threads` is the number of threads of PhreeqcRM.
+  the diffusion coefficients of the database and 10⁻⁹ m² s⁻¹ for the species without a
+  coefficient. These species are returned by [`transported_species`](@ref), which allows
+  them to be inspected and modified. A vector of names or of [`Species`](@ref) selects the
+  transported species (and their diffusion coefficients); the other aqueous species remain
+  in the PhreeqcRM cells and are not transported.
 
 # Result evaluation
 The model is run with [`run!`](@ref). The results are then evaluated at the times in
@@ -174,6 +180,7 @@ mutable struct Model1D
     temperature::Float64
     potential::PotentialModel
     boundaries::Vector{BoundaryCondition}
+    reactions::Union{Nothing,Vector{KineticReaction},PhreeqcRM}
     problem::TransportProblem
     chemistry::Union{Coupling,Nothing}
     state::Matrix{Float64}
@@ -192,11 +199,10 @@ function Model1D(
     potential::PotentialModel=Electroneutrality(),
     temperature::Real=298.15,
     reference::Union{Real,Nothing}=nothing,
-    database::Union{AbstractString,Nothing}=nothing,
-    input::Union{AbstractString,Nothing}=nothing,
-    threads::Integer=1,
+    reactions=nothing,
 )
     0 < temperature < Inf || throw(ArgumentError("The temperature must be finite and positive, got $temperature K"))
+    reactions = _reactions(reactions)
     x = coordinates(grid)
     nnodes = length(x)
     bnodes = [1, nnodes]                    # nodes of the boundaries, in the order of boundary_names
@@ -212,19 +218,19 @@ function Model1D(
 
     # Concentrations at the nodes (species × nodes); the nodes of reservoirs and compartments
     # have the compositions of the boundaries
-    if database === nothing && input === nothing
+    if reactions isa PhreeqcRM
+        coupling, species, c, c_boundaries = _chemistry(species, initial, conditions, domains, grid, reactions)
+        conditions = [_resolved(b, species, cb) for (b, cb) in zip(conditions, c_boundaries)]
+    else
         species isa AbstractVector{Species} || throw(ArgumentError("`species` must be a vector of Species"))
         any(_phreeqc_boundary, conditions) &&
-            throw(ArgumentError("Boundaries given by PHREEQC definitions require a PHREEQC `database` and `input`"))
+            throw(ArgumentError("Boundaries given by PHREEQC definitions require `reactions=PhreeqcRM(…)`"))
         compositions = _initial_compositions(initial, grid)
         c = reduce(hcat, [concentration_vector(species, compositions[domains[k]]) for k in 1:nnodes])
         for (b, k) in zip(conditions, bnodes)
             b isa Union{Reservoir,Compartment} && (c[:, k] = concentration_vector(species, b.concentrations))
         end
         coupling = nothing
-    else
-        coupling, species, c = _chemistry(species, initial, conditions, domains, grid, database, input, threads)
-        conditions = [_resolved(b, species, c[:, k]) for (b, k) in zip(conditions, bnodes)]
     end
     names = [s.name for s in species]
     allunique(names) || throw(ArgumentError("Species names must be unique"))
@@ -262,6 +268,7 @@ function Model1D(
         production,
         electrode_current,
         reference=ref,
+        water_dissociation=_water_dissociation(reactions),
     )
 
     # Initial state. The potential is computed from the potential equation, starting from an
@@ -273,11 +280,12 @@ function Model1D(
     model = Model1D(
         grid,
         x,
-        collect(species),
+        [copy(s) for s in species],   # later changes of the user's species do not affect the model
         media,
         Float64(temperature),
         potential,
         conditions,
+        reactions,
         problem,
         coupling,
         state,
@@ -368,12 +376,12 @@ function _check_electroneutrality(species, c, inflow, conditions, domains, grid)
     return nothing
 end
 
-# PhreeqcRM cells at the nodes, transported species, and their concentrations at the nodes
-function _chemistry(species, initial, conditions, domains, grid, database, input, threads)
-    database !== nothing && input !== nothing ||
-        throw(ArgumentError("Geochemical reactions require both a PHREEQC `database` and an `input`"))
+# PhreeqcRM cells at the nodes, transported species, their concentrations at the nodes, and
+# their concentrations at each boundary: those of the boundary node, or those of the inflowing
+# water at an inflow boundary
+function _chemistry(species, initial, conditions, domains, grid, reactions::PhreeqcRM)
     initial isa NamedTuple ||
-        throw(ArgumentError("With geochemical reactions, `initial` contains the numbers of PHREEQC definitions"))
+        throw(ArgumentError("In a model coupled with PhreeqcRM, `initial` contains the numbers of PHREEQC definitions"))
     nnodes = length(domains)
     per_domain = !isempty(initial) && all(v -> v isa NamedTuple, values(initial))
     definitions = NamedTuple[]
@@ -388,14 +396,39 @@ function _chemistry(species, initial, conditions, domains, grid, database, input
         boundary = phreeqc_definitions(b)
         boundary === nothing || (definitions[k] = boundary)
     end
+    (; database, input, threads) = reactions
     chemistry = Chemistry(nnodes; database, input, initial=node_conditions(definitions), threads)
-    transported, columns = transported_species(chemistry, species)
+    transported, columns = select_species(chemistry, species)
     c = Matrix(transpose(species_concentrations(chemistry)[:, columns]))
+    c_boundaries = [c[:, k] for k in bnodes]
+    for (j, c_in) in _inflow_concentrations(reactions, conditions, transported)
+        c_boundaries[j] = c_in
+    end
     # Nodes whose concentrations change by the reactions: all nodes except those of the
     # reservoirs
     nodes = setdiff(1:nnodes, [k for (b, k) in zip(conditions, bnodes) if b isa Reservoir])
     coupling = Coupling(chemistry, columns, nodes, [_selected_output(chemistry)])
-    return coupling, transported, c
+    return coupling, transported, c, c_boundaries
+end
+
+# Concentrations of the transported species in the water that enters through each inflow
+# boundary, as pairs of the boundary index and the concentrations. They are computed in a
+# separate PhreeqcRM instance with one cell per inflow boundary, which contains the solution
+# of the boundary; the concentrations are therefore converted in the same way as at the
+# nodes.
+function _inflow_concentrations(reactions::PhreeqcRM, conditions, species)
+    inflows = findall(b -> b isa Inflow, conditions)
+    isempty(inflows) && return Pair{Int,Vector{Float64}}[]
+    solutions = [inflow_solution(conditions[j]) for j in inflows]
+    (; database, input) = reactions
+    chemistry = Chemistry(length(inflows); database, input, initial=(solution=solutions,))
+    try
+        c = species_concentrations(chemistry)
+        columns = [findfirst(==(s.name), chemistry.species) for s in species]
+        return [j => c[i, columns] for (i, j) in enumerate(inflows)]
+    finally
+        close(chemistry)
+    end
 end
 
 # PHREEQC definitions of node k from a named tuple whose values are numbers for all nodes or
@@ -412,9 +445,9 @@ function _node_definitions(initial::NamedTuple, k, nnodes)
     end
 end
 
-_phreeqc_boundary(b::Reservoir) = b.solution !== nothing
+_phreeqc_boundary(b::Union{Reservoir,Inflow}) = b.solution !== nothing
 _phreeqc_boundary(b::Compartment) = b.initial !== nothing
-_phreeqc_boundary(::Union{Inflow,Outflow,NoFlux}) = false
+_phreeqc_boundary(::Union{Outflow,NoFlux}) = false
 
 # Boundary condition with the initial concentrations computed by PhreeqcRM
 function _resolved(b::Reservoir, species, c)
@@ -427,7 +460,12 @@ function _resolved(b::Compartment, species, c)
     return Compartment(concentrations, b.initial, b.volume, b.flow, b.potential, b.current_density, b.head)
 end
 
-_resolved(b::Union{Inflow,Outflow,NoFlux}, species, c) = b
+function _resolved(b::Inflow, species, c)
+    concentrations = Dict(s.name => ci for (s, ci) in zip(species, c))
+    return Inflow(concentrations, b.solution, b.water_flux, b.head)
+end
+
+_resolved(b::Union{Outflow,NoFlux}, species, c) = b
 
 # Check that the boundary conditions and the media determine the water flow in the column
 # (see `_water_flow`). The direction of the flow at inflow and outflow boundaries is checked
@@ -446,26 +484,14 @@ function _check_water_flow(media, regions, conditions)
         )
         length(prescribed) == 2 &&
             any(!iszero, prescribed) &&
-            throw(
-                ArgumentError(
-                    "The specified boundary fluxes do not ensure the conservation of the water volume"
-                ),
-            )
+            throw(ArgumentError("The specified boundary fluxes do not ensure the conservation of the water volume"))
         any(!iszero, prescribed) &&
             !all(>(0), K) &&
-            throw(
-                ArgumentError(
-                    "`hydraulic_conductivity` > 0 should be set in all domains"
-                ),
-            )
+            throw(ArgumentError("`hydraulic_conductivity` > 0 should be set in all domains"))
     elseif !all(>(0), K)
         Δh = last(water[1]) - last(water[2])
         if allequal(K) && allequal(k_eo)
-            Δh == 0 || throw(
-                ArgumentError(
-                    "`hydraulic_conductivity` > 0 should be set in all domains"
-                ),
-            )
+            Δh == 0 || throw(ArgumentError("`hydraulic_conductivity` > 0 should be set in all domains"))
         else
             Δh == 0 && all(iszero, k_eo) || throw(
                 ArgumentError(
@@ -691,7 +717,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
     end
     d = m.problem.data
     if m.head === nothing
-        print(io, "\n  Water flow: not solved (see solve_flow!)")
+        print(io, "\n  Darcy's flow: not solved (run solve_flow!)")
     else
         d.q_darcy[] == 0 || print(io, "\n  Darcy flow: q_D = ", d.q_darcy[], " m/s")
         any(!iszero, d.eo_weights) &&
@@ -699,6 +725,9 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
     end
     m.chemistry === nothing ||
         print(io, "\n  Reactions: PhreeqcRM, ", length(m.chemistry.chemistry.components), " components")
+    water = _water_dissociation(m.reactions)
+    water === nothing ||
+        print(io, "\n  Reactions: water dissociation, pKw = ", water.pKw, ", k = ", water.rate, " m³/(mol s)")
     d.reference == 0 || print(io, "\n  reference potential: φ = 0 at x = ", x[d.reference], " m")
     print(
         io, "\n  Potential: ", nameof(typeof(m.potential)), "; λ_D,max / h_min = ", round(debye_ratio(m); sigdigits=3)
@@ -785,12 +814,13 @@ tolerance, with relative errors typically of the order of `reltol` (see
 Solvers can be mixed for different parts of the simulation by calling `run!` multiple
 times with different `solver` arguments, e.g., see the example below.
 
-In a model with geochemical reactions, the `coupling_step` (s) is required. Each
+In a model coupled with PhreeqcRM, the `coupling_step` (s) is required. Each
 interval between output times is divided into equal coupling steps, over which transport
 and reactions are computed in sequence (see
 [Coupling with geochemical reactions](@ref coupling)). Since the splitting error increases
 with the coupling step, its value is verified by comparison with a simulation using a
-shorter step.
+shorter step. The built-in reactions, e.g., [`WaterDissociation`](@ref), are part of the
+transport equations and require no coupling step.
 
 # Example
 ```julia
@@ -810,15 +840,15 @@ function run!(
     t = sort(unique(collect(Float64, times)))
     t[1] > model.time || throw(ArgumentError("Output times must be later than the current time $(model.time) s"))
     if model.chemistry === nothing
-        coupling_step === nothing || throw(ArgumentError("`coupling_step` requires geochemical reactions"))
+        coupling_step === nothing ||
+            throw(ArgumentError("`coupling_step` applies only to models coupled with PhreeqcRM"))
     else
-        coupling_step === nothing && throw(ArgumentError("Geochemical reactions require a `coupling_step`"))
+        coupling_step === nothing && throw(ArgumentError("A model coupled with PhreeqcRM requires a `coupling_step`"))
         coupling_step > 0 || throw(ArgumentError("The coupling step must be positive"))
     end
     if model.head === nothing
         solve_flow!(model)
-        _water_flows(model) &&
-            @info "The water flow is solved before the transport, since solve_flow! has not been called"
+        _water_flows(model) && @info "Solving Darcy's flow"
     end
     if model.chemistry === nothing
         states = solve_transport(model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress)
@@ -909,10 +939,10 @@ electric_potential(model::Model1D, t::Real) = model.results[_time_index(model, t
     selected_output(model, t) -> Dict{String, Vector{Float64}}
 
 Columns of the PHREEQC selected output at the nodes, indexed by their headings (e.g.
-`"pH"`), at output time `t` (s). Only for models with geochemical reactions.
+`"pH"`), at output time `t` (s). Only for models coupled with PhreeqcRM.
 """
 function selected_output(model::Model1D, t::Real)
-    model.chemistry === nothing && throw(ArgumentError("The model has no geochemical reactions"))
+    model.chemistry === nothing && throw(ArgumentError("The model is not coupled with PhreeqcRM"))
     return model.chemistry.selected[_time_index(model, t)]
 end
 
