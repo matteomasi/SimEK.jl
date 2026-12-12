@@ -5,6 +5,7 @@
 ```@docs
 WaterDissociation
 PhreeqcRM
+transported_species
 ```
 
 ## PhreeqcRM library
