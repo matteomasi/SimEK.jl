@@ -50,7 +50,7 @@ export Geometry1D, Interval1D, add_domain!, domain_names, boundary_names, Grid, 
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
-export WaterDissociation, PhreeqcRM
+export WaterDissociation, PhreeqcRM, transported_species
 export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
 export solve_flow!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
 export debye_ratio
