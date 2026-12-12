@@ -127,7 +127,7 @@ end
 function _reactions(r)
     return throw(
         ArgumentError(
-            "`reactions` must be `nothing`, a vector of built-in reactions, e.g., [WaterDissociation()], or PhreeqcRM(…)"
+            "`reactions` must be `nothing`, a vector of built-in reactions, e.g., [WaterDissociation()], or PhreeqcRM(…)",
         ),
     )
 end
