@@ -104,12 +104,13 @@ END
 """
 #md nothing #hide
 
-# Definition of the transported species
-# All aqueous species except water are selected. For the species without a diffusion coefficient
-# in the database, a value of 1e-9 m²/s is used.
-chemistry = Chemistry(1; database, input, initial=(solution=1,))
-species = [Species(s.name, s.z, s.D > 0 ? s.D : 1.0e-9) for s in aqueous_species(chemistry) if s.name != "H2O"]
-close(chemistry)
+# Create an instance of PhreeqcRM and read the database, and the input file.
+reactions = PhreeqcRM(; database, input)
+
+# Get the list of all aqueous species (except water) to be transported.
+# The default diffusion coefficient of 10⁻⁹ m²/s is assigned to the
+# species without `-dw`.
+species = transported_species(reactions)
 
 # The electric field reaches about 80 V/m, and the potential drop along an edge of length h
 # is ``|z \Delta\psi| \approx 3 \times 10^3 h`` (h in m). Where this cell Péclet number is
@@ -134,7 +135,7 @@ model = Model1D(
         right=Reservoir(; solution=1, potential=0.0),                               # cathode
     ),
     potential=Electroneutrality(),
-    reactions=PhreeqcRM(; database, input),
+    reactions,
 )
 display(model) #src
 println() #src

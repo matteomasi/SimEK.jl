@@ -82,11 +82,13 @@ END
 """
 #md nothing #hide
 
-# All aqueous species except water are transported. For the species without a diffusion
-# coefficient in the database, a value of 10⁻⁹ m²/s is used.
-chemistry = Chemistry(1; database, input, initial=(solution=1,))
-species = [Species(s.name, s.z, s.D > 0 ? s.D : 1.0e-9) for s in aqueous_species(chemistry) if s.name != "H2O"]
-close(chemistry)
+# Create an instance of PhreeqcRM and read the database, and the input file.
+reactions = PhreeqcRM(; database, input)
+
+# Get the list of all aqueous species (except water) to be transported.
+# The default diffusion coefficient of 10⁻⁹ m²/s is assigned to the
+# species without `-dw`.
+species = transported_species(reactions)
 
 L = 0.1                                # column length (m)
 porosity, tortuosity = 0.4, 0.5
@@ -94,7 +96,7 @@ K_h = 1.0e-5                           # hydraulic conductivity (m/s)
 i_h = 8.0e-3                           # hydraulic head gradient (–)
 c0 = 1.0                               # Mg²⁺ in the inflow (mol/m³)
 dispersivities = [1.0e-3, 1.0e-2]      # m
-tags = ["1mm", "10mm"]                 # suffixes of the reference files
+ref_files = ["1mm", "10mm"]            # suffixes of the reference files (dispersivities in mm)
 
 # Define the geometry and create the mesh. 
 # The column consists of a single domain, discretised on a uniform grid of 0.25 mm.
@@ -115,7 +117,7 @@ function column(α_L)
         initial=(solution=1,),
         medium,
         boundaries=(left=Reservoir(; solution=2, potential=0.0, head=i_h * L), right=Outflow()),
-        reactions=PhreeqcRM(; database, input),
+        reactions,
     )
 end
 models = [column(α) for α in dispersivities]
@@ -146,8 +148,8 @@ function read_table(file)
     return Dict(String(h) => [row[k] for row in rows] for (k, h) in enumerate(header))
 end
 data = joinpath(pkgdir(SimEK), "examples", "benchmarks", "1D", "data")
-profiles = [read_table(joinpath(data, "1D_dispersion_phreeqc_profiles_$tag.tsv")) for tag in tags]
-outlets = [read_table(joinpath(data, "1D_dispersion_phreeqc_outlet_$tag.tsv")) for tag in tags]
+profiles = [read_table(joinpath(data, "1D_dispersion_phreeqc_profiles_$suffix.tsv")) for suffix in ref_files]
+outlets = [read_table(joinpath(data, "1D_dispersion_phreeqc_outlet_$suffix.tsv")) for suffix in ref_files]
 #hide-end
 #md nothing #hide
 
