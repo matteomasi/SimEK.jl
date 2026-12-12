@@ -115,8 +115,7 @@ function column(α_L)
         initial=(solution=1,),
         medium,
         boundaries=(left=Reservoir(; solution=2, potential=0.0, head=i_h * L), right=Outflow()),
-        database,
-        input,
+        reactions=PhreeqcRM(; database, input),
     )
 end
 models = [column(α) for α in dispersivities]

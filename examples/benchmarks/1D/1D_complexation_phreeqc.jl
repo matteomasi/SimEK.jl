@@ -134,8 +134,7 @@ model = Model1D(
         right=Reservoir(; solution=1, potential=0.0),                               # cathode
     ),
     potential=Electroneutrality(),
-    database,
-    input,
+    reactions=PhreeqcRM(; database, input),
 )
 display(model) #src
 println() #src
