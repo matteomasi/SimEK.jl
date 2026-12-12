@@ -22,7 +22,7 @@ const DEFAULT_DIFFUSION = 1.0e-9
 """
     transported_species(reactions::PhreeqcRM; default_diffusion=1.0e-9) -> Vector{Species}
 
-Return the species that are transported in a model with PhreeqcRM couling, i.e., all
+Return the species that are transported in a model with PhreeqcRM coupling, i.e., all
 aqueous species of the PHREEQC system defined by `reactions` except H2O. 
 
 The species of the system are determined by the elements of the solutions and reactants defined 
@@ -30,7 +30,7 @@ in the input. Each [`Species`](@ref) contains the charge number and the diffusio
 at 25 °C, as defined by `-dw` in the database or in a `SOLUTION_SPECIES` block of the input. The
 species without `-dw` are assigned the diffusion coefficient `default_diffusion`
 (m² s⁻¹); the default value, 10⁻⁹ m² s⁻¹ (same as in PHREEQC when using
-multicomponent diffusion , with option `-multi_d` of `TRANSPORT`).
+multicomponent diffusion, with option `-multi_d` of `TRANSPORT`).
 
 The vector can be inspected and modified before it is passed to [`Model1D`](@ref) with the
 keyword `species`. The diffusion coefficient of a species can be changed by assigning a new
