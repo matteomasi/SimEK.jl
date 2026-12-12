@@ -6,7 +6,7 @@ reactions in porous media. Species fluxes are described by the Nernst–Planck e
 while the electric potential is determined from charge conservation under the electroneutrality 
 assumption (Electroneutrality), or alternatively by solving the Poisson equation ([`Poisson`](@ref))  
 or the Laplace equation under the uniform-conductivity assumption ([`Laplace`](@ref)). 
-Geochemical reactions are simulated using PhreeqcRM ([`Chemistry`](@ref)).
+Geochemical reactions are simulated using PhreeqcRM ([`PhreeqcRM`](@ref)).
 
 Models are organised by spatial dimension (`Model1D`, `Model2D`, `Model3D`).
 """
@@ -34,6 +34,7 @@ include("plotrecipes.jl")
 include("physics/fluxes.jl")
 include("physics/potential.jl")
 include("physics/boundaries.jl")
+include("reactions.jl")
 include("transport.jl")
 include("phreeqcrm/capi.jl")
 include("chemistry.jl")
@@ -49,6 +50,7 @@ export Geometry1D, Interval1D, add_domain!, domain_names, boundary_names, Grid, 
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
+export WaterDissociation, PhreeqcRM
 export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
 export solve_flow!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
 export debye_ratio
