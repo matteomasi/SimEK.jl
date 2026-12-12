@@ -9,12 +9,14 @@ abstract type BoundaryCondition end
     Reservoir(; solution, potential, head=0.0)
     Reservoir(; solution, current_density, head=0.0)
 
-Create a boundary condition for an end of the domain that is in contact with a well-mixed
-reservoir of constant composition (Dirichlet boundary conditions). 
-They are given by `concentrations`, a dictionary that maps species names to concentrations 
-(mol m⁻³); species that are not listed are assumed to be absent. The composition of the 
-reservoir is required to be electroneutral. In a model with geochemical reactions, 
-the composition is instead defined by the number of a `solution` in the PHREEQC input.
+Defines a boundary condition at an end of the domain in contact with a well-mixed reservoir 
+of constant composition (Dirichlet condition). 
+
+The `concentrations` keyword accepts a dictionary mapping species names to concentrations (mol m⁻³); 
+species not listed are assumed to be absent. The reservoir composition must satisfy electroneutrality.
+
+In models coupled with PhreeqcRM (using the `reactions` keyword of [`Model1D`](@ref))), the composition is 
+specified by the number of a `SOLUTION` defined in the PHREEQC input.
 
 The boundary condition for the electric potential is specified using one of the
 following keyword arguments:
@@ -29,9 +31,10 @@ following keyword arguments:
    in which case the potential is uniform.
 
 The piezometric head of the reservoir (m, `head`) is assumed to be constant. A Darcy flux
-(pressure-driven flow) is established when the heads prescribed at the boundaries differ;
-this flux requires that positive hydraulic conductivity of the porous medium is specified 
-(see the section Water flow of [`Model1D`](@ref)).
+(pressure-driven flow) is established when a hydraulic head gradient is imposed across the
+column by the heads prescribed at the boundaries; this flux requires that a positive
+hydraulic conductivity of the porous medium is specified (see the section Water flow of
+[`Model1D`](@ref)).
 
 # Examples
 ```julia
@@ -111,10 +114,12 @@ Electrolysis produces H⁺ at the anode
 (``\mathrm{2\,H_2O + 2\,e^- \to H_2 + 2\,OH^-}``), at the rate ``R_i = I / F``, where ``I``
 is the current; the gases are assumed to escape.
 
-The initial composition is given by `concentrations` (mol m⁻³) or, in a model with
-geochemical reactions, by the numbers of PHREEQC definitions, e.g.
-`initial=(solution=2, equilibrium_phases=2)`; with geochemical reactions, the solution of
-the compartment reacts at every coupling step, like the pore water.
+The initial composition is given by `concentrations` (mol m⁻³) or, in a model coupled with
+PhreeqcRM, by the numbers of PHREEQC definitions, e.g.,
+`initial=(solution=2, equilibrium_phases=2)`; the solution of the compartment then reacts at
+every coupling step, like the pore water. In a model with [`WaterDissociation`](@ref), the
+rate of the reaction in the solution of the compartment is subtracted from the mass
+balances of H⁺ and OH⁻.
 
 The boundary condition for the electric potential is specified as for a
 [`Reservoir`](@ref), by either `potential` or `current_density`. Under current control, the
@@ -207,6 +212,8 @@ Outflow(; head::Real=0.0) = Outflow(_head(head))
 @doc raw"""
     Inflow(concentrations; water_flux)
     Inflow(concentrations; head)
+    Inflow(; solution, water_flux)
+    Inflow(; solution, head)
 
 Defines a boundary condition for water entering the domain with a constant composition, 
 such as at the inlet of a column supplied by a pump. The composition of the inflowing water
@@ -224,7 +231,11 @@ concentrations of the inflowing water.
 
 The concentrations of the inflowing water are given by `concentrations`, a dictionary that
 maps species names to concentrations; species that are not listed are assumed to be absent.
-The composition of the inflowing water is required to be electroneutral.
+The composition of the inflowing water is required to be electroneutral. In a model coupled
+with PhreeqcRM (keyword `reactions` of [`Model1D`](@ref)), the composition is instead
+defined by the number of a `solution` in the PHREEQC input. The concentrations of the
+transported species in this solution are computed by PhreeqcRM when the model is created,
+and they remain constant.
 
 The water flow through the boundary is specified by one of the following keyword
 arguments:
@@ -237,17 +248,18 @@ arguments:
 
 If water leaves the domain through the boundary, for example by electroosmosis, the
 solutes leave with it, as at an [`Outflow`](@ref) boundary. The electric current across the
-boundary is assumed to be zero. Inflow boundaries are not yet implemented in models with
-geochemical reactions.
+boundary is assumed to be zero.
 
 # Examples
 ```julia
 Inflow(Dict("Na+" => 10.0, "Cl-" => 10.0); water_flux=1.0e-6)
 Inflow(Dict("Na+" => 10.0, "Cl-" => 10.0); head=0.05)
+Inflow(; solution=2, water_flux=1.0e-6)
 ```
 """
 struct Inflow <: BoundaryCondition
     concentrations::Dict{String,Float64}
+    solution::Union{Int,Nothing}
     water_flux::Union{Float64,Nothing}
     head::Union{Float64,Nothing}
 end
@@ -255,13 +267,26 @@ end
 function Inflow(
     concentrations::AbstractDict; water_flux::Union{Real,Nothing}=nothing, head::Union{Real,Nothing}=nothing
 )
+    c = Dict(String(k) => Float64(v) for (k, v) in concentrations)
+    return _inflow(c, nothing, water_flux, head)
+end
+
+function Inflow(; solution::Integer, water_flux::Union{Real,Nothing}=nothing, head::Union{Real,Nothing}=nothing)
+    return _inflow(Dict{String,Float64}(), Int(solution), water_flux, head)
+end
+
+function _inflow(concentrations, solution, water_flux, head)
     xor(water_flux === nothing, head === nothing) ||
         throw(ArgumentError("An Inflow requires either a water flux or a head, but not both"))
     water_flux === nothing ||
         0 <= water_flux < Inf ||
         throw(ArgumentError("The water flux of an Inflow must be finite and non-negative, got $water_flux"))
-    c = Dict(String(k) => Float64(v) for (k, v) in concentrations)
-    return Inflow(c, water_flux === nothing ? nothing : Float64(water_flux), head === nothing ? nothing : _head(head))
+    return Inflow(
+        concentrations,
+        solution,
+        water_flux === nothing ? nothing : Float64(water_flux),
+        head === nothing ? nothing : _head(head),
+    )
 end
 
 @doc raw"""
@@ -322,9 +347,14 @@ function phreeqc_definitions(b::Compartment)
     return b.initial
 end
 
-# The node of an outflow or no-flux boundary has the initial definitions of its domain
-phreeqc_definitions(::Union{Outflow,NoFlux}) = nothing
+# The node of an inflow, outflow or no-flux boundary has the initial definitions of its
+# domain; the composition of the inflowing water is computed separately (see
+# `inflow_solution`)
+phreeqc_definitions(::Union{Inflow,Outflow,NoFlux}) = nothing
 
-function phreeqc_definitions(::Inflow)
-    return throw(ArgumentError("Inflow boundaries are not implemented in models with geochemical reactions"))
+# Number of the PHREEQC solution that defines the composition of the inflowing water
+function inflow_solution(b::Inflow)
+    b.solution === nothing &&
+        throw(ArgumentError("A PHREEQC solution should be specified: use Inflow(; solution=n, …)"))
+    return b.solution
 end
