@@ -1,4 +1,11 @@
-# Geochemistry
+# Reactions
+
+## Reactions of a model
+
+```@docs
+WaterDissociation
+PhreeqcRM
+```
 
 ## PhreeqcRM library
 
