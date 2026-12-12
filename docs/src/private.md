@@ -46,6 +46,6 @@ SimEK.transverse_dispersion
 ```@docs
 SimEK.fixed_potential
 SimEK.Coupling
-SimEK.transported_species
+SimEK.select_species
 SimEK.react_nodes!
 ```
