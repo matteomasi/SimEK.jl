@@ -32,7 +32,7 @@ the numerical methods are described on the [Model description](model.md) page.
 Geochemical reactions, including homogeneous and heterogeneous equilibrium and kinetic reactions, 
 are computed using [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm) as the reaction module. 
 Transport and reactions are coupled through a sequential non-iterative operator-splitting approach 
-(see [Geochemical reactions](@ref reactions-guide)).
+(see [Reactions](@ref reactions-guide)).
 
 SimEK provides three model configurations according to the spatial dimension of the problem: 
 [`Model1D`](@ref) for columns and laboratory setups, and `Model2D` and `Model3D` for pilot- and 
@@ -102,9 +102,10 @@ The following table summarises the main features of SimEK and their implementati
 | Potential: electroneutrality (default), Poisson, Laplace equation (uniform conductivity) | implemented |
 | Voltage control, current control, and no applied current (Coulombic interactions) | implemented |
 | Geochemical reactions (PhreeqcRM), sequential non-iterative coupling | implemented |
+| Water dissociation as a kinetic reaction, in models without PhreeqcRM | implemented |
 | Reservoirs, and electrode compartments under current or voltage control | implemented |
 | Inflow, outflow and impermeable boundaries (no current) | implemented |
-| Inflow boundaries in models with geochemical reactions | not implemented |
+| Inflow boundaries in models with geochemical reactions | implemented |
 | Electroosmosis (electroosmotic permeability per domain) | implemented |
 | Darcy flow driven by a hydraulic head gradient imposed across the column or by a prescribed inflow (hydraulic conductivity per domain) | implemented |
 | Prescribed water flux combined with electroosmosis | not implemented |
