@@ -99,6 +99,27 @@ END
             @test subset.species[1].D == 1.0e-9
         end
 
+        @testset "Transported species" begin
+            # All aqueous species except H2O, with the diffusion coefficients of the database
+            # and the default value for the species without a coefficient
+            reactions = PhreeqcRM(; database, input=NACL_SYSTEM)
+            chemistry = Chemistry(1; database, input=NACL_SYSTEM, initial=(solution=1,))
+            aqueous = filter(s -> s.name != "H2O", aqueous_species(chemistry))
+            close(chemistry)
+            for default_diffusion in (1.0e-9, 2.5e-9)
+                species = transported_species(reactions; default_diffusion)
+                @test [s.name for s in species] == [s.name for s in aqueous]
+                @test [s.z for s in species] == [s.z for s in aqueous]
+                @test [s.D for s in species] == [s.D > 0 ? s.D : default_diffusion for s in aqueous]
+            end
+            # The same species are transported by default
+            @test column(NACL_SYSTEM, (solution=1,), 2, 1).species == transported_species(reactions)
+            # A coefficient defined in the input replaces the value of the database
+            input = "SOLUTION_SPECIES\nNa+ = Na+; log_k 0; -dw 1.0e-10\n" * NACL_SYSTEM
+            sodium = only(filter(s -> s.name == "Na+", transported_species(PhreeqcRM(; database, input))))
+            @test sodium.D == 1.0e-10
+        end
+
         @testset "Initial definitions per domain" begin
             # Solution 2 in a layer of clay, solution 1 elsewhere; the nodes of the clay have the
             # composition of the left reservoir (solution 2), the other interior nodes the
