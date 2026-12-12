@@ -22,6 +22,38 @@ function small_model(;
     )
 end
 
+@testset "Species" begin
+    # The diffusion coefficient can be changed and is checked as in the constructor; the name
+    # and the charge number are constant
+    na = Species("Na+", 1, 1.33e-9)
+    na.D = 1.2e-9
+    @test na.D == 1.2e-9
+    na.D = 0
+    @test na.D === 0.0
+    @test_throws ArgumentError (na.D = -1.0e-9)
+    @test_throws ArgumentError Species("Na+", 1, -1.0e-9)
+    @test_throws ArgumentError Species("", 1, 1.0e-9)
+    @test_throws ErrorException (na.z = 2)
+    @test_throws ErrorException (na.name = "K+")
+    # Species are compared by their values
+    @test Species("Na+", 1, 1.0e-9) == Species("Na+", 1, 1.0e-9)
+    @test hash(Species("Na+", 1, 1.0e-9)) == hash(Species("Na+", 1, 1.0e-9))
+    @test Species("Na+", 1, 1.0e-9) != Species("Na+", 1, 2.0e-9)
+    @test copy(na) == na && copy(na) !== na
+    # A model stores a copy of its species: a later change does not affect the model
+    species = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
+    nacl = Dict("Na+" => 1.0, "Cl-" => 1.0)
+    model = Model1D(
+        column_grid(range(0, 0.01; length=11));
+        species,
+        initial=nacl,
+        boundaries=(left=Reservoir(nacl; potential=1.0), right=Reservoir(nacl; potential=0.0)),
+    )
+    @test model.species == species
+    species[1].D = 1.0e-10
+    @test model.species[1].D == 1.33e-9
+end
+
 @testset "Model1D" begin
     model = small_model()
     @test coordinates(model) == collect(range(0, 0.01; length=21))
@@ -448,7 +480,7 @@ end
 
     # Information message only if the flow has not been solved and water flows
     @test_logs run!(model, [1.0]; progress=false)
-    @test_logs (:info, r"water flow is solved") run!(column(), [1.0]; progress=false)
+    @test_logs (:info, r"Solving Darcy's flow") run!(column(), [1.0]; progress=false)
     # Without hydraulic conductivity and electroosmotic permeability, the flow step is not
     # required
     impermeable = column(; head=0.0, medium=PorousMedium(; porosity=0.4))
