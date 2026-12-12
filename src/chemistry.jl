@@ -46,9 +46,8 @@ function Chemistry(
     threads::Integer=1,
     output::Union{AbstractString,Nothing}=nothing,
 )
-    isfile(database) || throw(ArgumentError("PHREEQC database not found: $database"))
+    _check_phreeqc_files(database, input)
     run_input = isfile(input) ? LibPhreeqcRM.RM_RunFile : LibPhreeqcRM.RM_RunString
-    isfile(input) || occursin('\n', input) || throw(ArgumentError("PHREEQC input file not found: $input"))
     ic = _initial_conditions(initial, ncells)
 
     chemistry = Chemistry(LibPhreeqcRM.RM_Create(ncells, threads), ncells)
