@@ -129,8 +129,8 @@ unit bulk area), for the water flux `q` (m s⁻¹), the aqueous diffusion coeffi
 For a [`Dispersivity`](@ref) model, the coefficient is ``\alpha_T |q|`` and does not depend
 on the species. For a [`CompoundSpecific`](@ref) model, the coefficient depends on the
 species through its grain Péclet number, ``Pe_i = v d / D``. For a species with ``D = 0``,
-which occurs for PHREEQC species without a diffusion coefficient in the database, the
-Péclet number is infinite and the equation cannot be evaluated. The function then returns
+which is not transported by diffusion, the Péclet number is infinite and the equation
+cannot be evaluated. The function then returns
 the value that the coefficient approaches as ``D`` tends to zero: ``D_{D,i}^T = 0`` for
 ``\beta < 1``, and ``D_{D,i}^T = |q| d`` for ``\beta = 1``. Without mechanical dispersion
 (`nothing`), the coefficient is zero.
