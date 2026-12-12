@@ -26,11 +26,24 @@ version 1.0.0, a minor version may contain breaking changes.
   in a flow-through column (MgCl₂, zero current), compared with analytical solutions.
 - Benchmark `examples/benchmarks/1D/1D_dispersion_phreeqc.jl`: benchmark for mechanical dispersion in a
   flow-through column (MgCl₂, zero current, two dispersivities), compared with PHREEQC.
+- Keyword `reactions` in `Model1D` to configure built-in kinetic reactions, or the coupling 
+  with PhreeqcRM.
+- Dissociation of water as a built-in kinetic reaction (`WaterDissociation`), for models
+  without PhreeqcRM.
+- Inflow boundaries in models coupled with PhreeqcRM (`Inflow(; solution, water_flux)`).
+- `transported_species` function, which simplifies the setup of a model with PhreeqcRM coupling.
 
 ### Changed
 
 - `electroosmotic_flow` returns the electroosmotic part of the water flux; the total is
   returned by `water_flow`. Without a hydraulic head gradient, the two are equal.
+- PHREEQC input, database path, and the number of threads are passed to `Model1D` using 
+  `reactions=PhreeqcRM(; database, input, threads)`, replacing the deprecated keywords `database`,
+  `input` and `threads`.
+- `Species` is modified to mutable to allow to change the diffusion coefficient of a species
+  after it is created (`species.D = …`).
+- In models using PhreeqcRM coupling, the species without a diffusion coefficient in the database (`-dw`)
+  are assigned a default diffusion coefficient of 10⁻⁹ m² s⁻¹.
 
 ## [0.1.0] - 2026-12-01
 
