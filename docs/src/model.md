@@ -101,8 +101,11 @@ n \frac{\partial c_i}{\partial t} + \nabla \cdot \mathbf{J}_i = n r_i,
 ```
 
 where ``r_i`` (mol m⁻³ s⁻¹) is the reactive source/sink term per unit volume of pore water.
-The reactive term is not integrated together with transport; it is evaluated by PhreeqcRM in
-a separate step (see [Coupling with geochemical reactions](@ref coupling)).
+The terms of the geochemical reactions computed by PhreeqcRM are not integrated together
+with transport; they are evaluated in a separate step (see
+[Coupling with geochemical reactions](@ref coupling)). In a model without PhreeqcRM, the
+dissociation of water can instead be described by a kinetic rate law, which is integrated
+together with transport (see [Water dissociation](@ref water-dissociation)).
 
 ### [Mechanical dispersion](@id dispersion)
 
@@ -217,6 +220,43 @@ The electroosmotic flux is computed from the potentials at the start of each tim
 held fixed over the step. In a uniform medium under voltage control, it depends only on the
 potentials prescribed at the boundaries and is therefore constant. In an electroneutral
 solution, the water flux carries no net charge and does not contribute to the current.
+
+### [Water dissociation](@id water-dissociation)
+
+In electrokinetic treatments, H⁺ and OH⁻ ions are produced by the electrolysis of water at
+the anode and at the cathode, respectively, and they recombine where the acid and alkaline
+fronts meet. In a model coupled with PhreeqcRM, the recombination is part of the chemical
+equilibrium computed at every node. In a model without PhreeqcRM, it is described by the
+kinetic reaction ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}``
+([`WaterDissociation`](@ref)), whose rate enters the mass balances of H⁺ and OH⁻ as
+
+```math
+r_\mathrm{H} = r_\mathrm{OH} = -k \left( c_\mathrm{H} c_\mathrm{OH} - K_w \right),
+```
+
+where ``k`` (m³ mol⁻¹ s⁻¹) is the rate constant of the recombination and
+``K_w = 10^{-\mathrm{p}K_w} \times 10^6`` (mol² m⁻⁶) is the ionic product of water,
+expressed in terms of concentrations. The source term is negative where the product of the
+concentrations exceeds ``K_w`` (recombination) and positive where it is smaller
+(dissociation). Concentrations are used in place of activities, and ``\mathrm{p}K_w`` is
+not corrected for the temperature; the same applies to ``k``.
+
+Since the reaction changes ``c_\mathrm{H}`` and ``c_\mathrm{OH}`` by the same amount, a
+deviation of the product ``c_\mathrm{H} c_\mathrm{OH}`` from ``K_w`` decays with the
+relaxation time ``1 / [k (c_\mathrm{H} + c_\mathrm{OH})]``. The default rate constant,
+``k = 1.4 \times 10^8`` m³ mol⁻¹ s⁻¹, is the rate constant of the recombination measured at
+25 °C, ``1.4 \times 10^{11}`` L mol⁻¹ s⁻¹ ([Eigen, 1972](@ref model-references)). With
+this value, the relaxation time is about ``4 \times 10^{-5}`` s in pure water, much shorter
+than the characteristic times of transport, so that the reaction maintains local
+equilibrium. Since the equations are integrated with implicit methods (see
+[Time integration](@ref time-integration)), the short relaxation time does not restrict the
+time step. With a smaller rate constant, the product ``c_\mathrm{H} c_\mathrm{OH}`` can
+deviate from ``K_w`` at the nodes where the acid and alkaline fronts meet.
+
+Because one cation and one anion are produced or consumed together, the reaction does not
+change the charge density, and the equations of the electric potential are unchanged. In an
+electrode compartment, the term ``V r_i`` is added to the right-hand side of the mass
+balance of the compartment (see [Boundary conditions](@ref boundary-conditions)).
 
 ## [Electric potential](@id electric-potential)
 
@@ -524,7 +564,9 @@ each step:
 
 Minerals, exchangers, surfaces and other reactants remain in the PhreeqcRM cells and are
 not transported. The nodes of reservoirs keep their composition; the nodes of electrode
-compartments react like the pore water. Small negative concentrations produced by the time
+compartments react like the pore water. The concentrations of the water entering at an
+inflow boundary are those of a PHREEQC solution, computed by PhreeqcRM when the model is
+created, and they remain constant. Small negative concentrations produced by the time
 integration are set to zero before they are passed to PhreeqcRM. At the output times, the
 potential is computed again for the concentrations after the reactions.
 
@@ -539,7 +581,8 @@ the amounts of the components are conserved by the transfer.
 
 ## [References](@id model-references)
 
-- Acar, Y.B., Alshawabkeh, A.N., 1993. Principles of electrokinetic remediation. Environ. Sci. Technol. 27, 2638–2647. [https://doi.org/10.1021/es00049a002](https://doi.org/10.1021/es00049a002)
+- Acar, Y.B., Alshawabkeh, A.N., 1993. Principles of electrokinetic remediation. Environ. Sci. Technol. 27, 2638–2647.
+- Eigen, M., 1972. Immeasurably fast reactions. Nobel Lecture, 11 December 1967. In: Nobel Lectures, Chemistry 1963–1970. Elsevier, Amsterdam, pp. 170–203. [https://www.nobelprize.org/prizes/chemistry/1967/eigen/lecture/](https://www.nobelprize.org/prizes/chemistry/1967/eigen/lecture/) [https://doi.org/10.1021/es00049a002](https://doi.org/10.1021/es00049a002)
 - Masi, M., 2017. Electrokinetic remediation of heavy metal-contaminated marine sediments: experiments and modelling. PhD dissertation, University of Pisa. ISBN 978-88-90228-92-6. [https://doi.org/10.13131/unipi/etd/01122017-120456](https://doi.org/10.13131/unipi/etd/01122017-120456)
 - Masi, M., Ceccarini, A., Iannelli, R., 2017. Multispecies reactive transport modelling of electrokinetic remediation of harbour sediments. J. Hazard. Mater. 326, 187–196. [https://doi.org/10.1016/j.jhazmat.2016.12.032](https://doi.org/10.1016/j.jhazmat.2016.12.032)
 - Masi, M., Paz-Garcia, J.M., Gomez-Lahoz, C., Villen-Guzman, M., Ceccarini, A., Iannelli, R., 2019. Modeling of electrokinetic remediation combining local chemical equilibrium and chemical reaction kinetics. J. Hazard. Mater. 371, 728–733. [https://doi.org/10.1016/j.jhazmat.2019.03.014](https://doi.org/10.1016/j.jhazmat.2019.03.014)
