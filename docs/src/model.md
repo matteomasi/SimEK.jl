@@ -223,12 +223,12 @@ solution, the water flux carries no net charge and does not contribute to the cu
 
 ### [Water dissociation](@id water-dissociation)
 
-In electrokinetic treatments, H⁺ and OH⁻ ions are produced by the electrolysis of water at
-the anode and at the cathode, respectively, and they recombine where the acid and alkaline
-fronts meet. In a model coupled with PhreeqcRM, the recombination is part of the chemical
-equilibrium computed at every node. In a model without PhreeqcRM, it is described by the
-kinetic reaction ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}``
-([`WaterDissociation`](@ref)), whose rate enters the mass balances of H⁺ and OH⁻ as
+In electrokinetic remediation, electrolysis of water produces H⁺ at the anode and OH⁻ 
+at the cathode. These ions recombine where the acidic and alkaline fronts meet. 
+In models coupled with PhreeqcRM, recombination is accounted for by the chemical 
+equilibrium calculations performed at each node. In models without PhreeqcRM, 
+it can be represented by the kinetic reaction ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}``
+([`WaterDissociation`](@ref)), whose rate enters the mass balances of H⁺ and OH⁻ as:
 
 ```math
 r_\mathrm{H} = r_\mathrm{OH} = -k \left( c_\mathrm{H} c_\mathrm{OH} - K_w \right),
@@ -249,14 +249,10 @@ relaxation time ``1 / [k (c_\mathrm{H} + c_\mathrm{OH})]``. The default rate con
 this value, the relaxation time is about ``4 \times 10^{-5}`` s in pure water, much shorter
 than the characteristic times of transport, so that the reaction maintains local
 equilibrium. Since the equations are integrated with implicit methods (see
-[Time integration](@ref time-integration)), the short relaxation time does not restrict the
-time step. With a smaller rate constant, the product ``c_\mathrm{H} c_\mathrm{OH}`` can
-deviate from ``K_w`` at the nodes where the acid and alkaline fronts meet.
-
-Because one cation and one anion are produced or consumed together, the reaction does not
-change the charge density, and the equations of the electric potential are unchanged. In an
-electrode compartment, the term ``V r_i`` is added to the right-hand side of the mass
-balance of the compartment (see [Boundary conditions](@ref boundary-conditions)).
+[Time integration](@ref time-integration)), the short relaxation time does not force the
+time step to decrease significantly. With a smaller rate constant, the product 
+``c_\mathrm{H} c_\mathrm{OH}`` can deviate from ``K_w`` at the nodes where the acid 
+and alkaline fronts meet.
 
 ## [Electric potential](@id electric-potential)
 
@@ -562,17 +558,28 @@ each step:
 3. the concentrations of the transported species are replaced by the concentrations
    computed by PhreeqcRM after the reactions.
 
-Minerals, exchangers, surfaces and other reactants remain in the PhreeqcRM cells and are
-not transported. The nodes of reservoirs keep their composition; the nodes of electrode
-compartments react like the pore water. The concentrations of the water entering at an
-inflow boundary are those of a PHREEQC solution, computed by PhreeqcRM when the model is
-created, and they remain constant. Small negative concentrations produced by the time
-integration are set to zero before they are passed to PhreeqcRM. At the output times, the
-potential is computed again for the concentrations after the reactions.
+Only the aqueous species are exchanged between the transport model and PhreeqcRM. Minerals,
+ion exchangers, surface sites and the other reactants defined in the PHREEQC input are
+only stored in the PhreeqcRM cells and are therefore not transported. 
+
+The behaviour at the boundary nodes depends on the boundary condition. 
+The concentrations at the nodes of the reservoirs are not modified by the reactions, 
+so that these nodes retain the prescribed composition of the reservoirs. 
+The nodes of the electrode compartments, in contrast, react in the same manner as the pore water. 
+At an inflow boundary, the composition of the entering water is defined by a PHREEQC solution;
+its concentrations are computed by PhreeqcRM when the model is created and remain constant 
+during the simulation.
+
+Two further operations are performed to maintain the consistency of the coupled solution.
+Small negative concentrations, which may be produced by the time integration of the
+transport equations and have no physical meaning, are set to zero before they are passed
+to PhreeqcRM. Furthermore, since the electric potential depends on the concentrations, it
+is computed again at the output times from the concentrations obtained after the
+reactions, so that the reported potential is consistent with the reported concentrations.
 
 The splitting error decreases in proportion to ``\Delta t_c``. It is largest at sharp
-reaction fronts, such as an acid front advancing in a carbonate medium, and the coupling
-step is chosen by comparing the results with the results obtained with a shorter step.
+reaction fronts, such as an acid front advancing in a carbonate medium. A suitable coupling 
+step can be selected by comparing the results with those obtained using a shorter step.
 
 Each PhreeqcRM cell contains 1 L of pore water; the amounts of minerals and other reactants
 in the PHREEQC input are therefore per litre of pore water. Concentrations are exchanged as
@@ -581,8 +588,8 @@ the amounts of the components are conserved by the transfer.
 
 ## [References](@id model-references)
 
-- Acar, Y.B., Alshawabkeh, A.N., 1993. Principles of electrokinetic remediation. Environ. Sci. Technol. 27, 2638–2647.
-- Eigen, M., 1972. Immeasurably fast reactions. Nobel Lecture, 11 December 1967. In: Nobel Lectures, Chemistry 1963–1970. Elsevier, Amsterdam, pp. 170–203. [https://www.nobelprize.org/prizes/chemistry/1967/eigen/lecture/](https://www.nobelprize.org/prizes/chemistry/1967/eigen/lecture/) [https://doi.org/10.1021/es00049a002](https://doi.org/10.1021/es00049a002)
+- Acar, Y.B., Alshawabkeh, A.N., 1993. Principles of electrokinetic remediation. Environ. Sci. Technol. 27, 2638–2647. [https://doi.org/10.1021/es00049a002](https://doi.org/10.1021/es00049a002)
+- Eigen, M., 1972. Immeasurably fast reactions. Nobel Lecture, 11 December 1967. In: Nobel Lectures, Chemistry 1963–1970. Elsevier, Amsterdam, pp. 170–203. [https://www.nobelprize.org/prizes/chemistry/1967/eigen/lecture/](https://www.nobelprize.org/prizes/chemistry/1967/eigen/lecture/)
 - Masi, M., 2017. Electrokinetic remediation of heavy metal-contaminated marine sediments: experiments and modelling. PhD dissertation, University of Pisa. ISBN 978-88-90228-92-6. [https://doi.org/10.13131/unipi/etd/01122017-120456](https://doi.org/10.13131/unipi/etd/01122017-120456)
 - Masi, M., Ceccarini, A., Iannelli, R., 2017. Multispecies reactive transport modelling of electrokinetic remediation of harbour sediments. J. Hazard. Mater. 326, 187–196. [https://doi.org/10.1016/j.jhazmat.2016.12.032](https://doi.org/10.1016/j.jhazmat.2016.12.032)
 - Masi, M., Paz-Garcia, J.M., Gomez-Lahoz, C., Villen-Guzman, M., Ceccarini, A., Iannelli, R., 2019. Modeling of electrokinetic remediation combining local chemical equilibrium and chemical reaction kinetics. J. Hazard. Mater. 371, 728–733. [https://doi.org/10.1016/j.jhazmat.2019.03.014](https://doi.org/10.1016/j.jhazmat.2019.03.014)
