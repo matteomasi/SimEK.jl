@@ -6,8 +6,9 @@ A model is set up in three steps:
    part of the modelled region with distinct porous-medium properties.
 2. A computational **grid** is generated from this geometry.
 3. The model is created on the grid by defining the transported **species**, their **initial
-   concentrations**, the **porous-medium properties**, the **boundary conditions** and the formulation
-   used to calculate the **electric potential**.
+   concentrations**, the **porous-medium properties**, the **boundary conditions**, the formulation
+   used to calculate the **electric potential** and, optionally, the **reactions** (see
+   [Reactions](@ref reactions-guide)).
 
 Domains and boundaries are assigned names during the first step. These names are then used in the 
 third step to associate each domain with its porous-medium properties and initial composition, 
@@ -115,9 +116,9 @@ initial = (sand=Dict("Na+" => 10.0, "Cl-" => 10.0),
            clay=Dict("Na+" => 50.0, "Cl-" => 50.0))               # mol/m³, one per domain
 ```
 
-For models with geochemical reactions, the species definitions and initial compositions are
+For models coupled with PhreeqcRM, the species definitions and initial compositions are
 instead obtained from the PHREEQC database and input, respectively (see
-[Geochemical reactions](@ref reactions-guide)).
+[Reactions](@ref reactions-guide)).
 
 
 ## Porous medium
@@ -270,7 +271,6 @@ At an [`Outflow`](@ref) boundary, no solute concentrations are prescribed; solut
 by advection only, as in a column experiment where the effluent is collected. The Darcy flux must be 
 directed into the column at an inflow boundary and out of the column at an outflow boundary. 
 No electric current crosses [`Inflow`](@ref), [`Outflow`](@ref) or impermeable boundaries. 
-[`Inflow`](@ref) boundaries are not currently supported in models with geochemical reactions.
 
 
 ### Operating modes
