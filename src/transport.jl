@@ -8,8 +8,12 @@
 # - electric potential φ (V), stored as unknowns 1...N and N+1.
 #
 # Equations, per unit bulk volume:
-#     n ∂cᵢ/∂t + ∇·Jᵢ = 0,    Jᵢ = −(Dᵢ* + D_D^L) ∇cᵢ − Dᵢ* zᵢ cᵢ ∇ψ + q cᵢ,
+#     n ∂cᵢ/∂t + ∇·Jᵢ + rᵢ = 0,    Jᵢ = −(Dᵢ* + D_D^L) ∇cᵢ − Dᵢ* zᵢ cᵢ ∇ψ + q cᵢ,
 #     Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T),  D_D^L = α_L |q|
+# where rᵢ is the rate of the built-in reactions. With water dissociation, the rate
+# r = n k (c_H c_OH − K_w) is subtracted from the mass balances of H+ and OH-; rᵢ = 0 for the
+# other species. The reactions computed by PhreeqcRM are not part of these equations (see
+# src/coupling.jl).
 # where q is the water flux, i.e., the sum of the Darcy flux −K_h ∇h (pressure-driven flow) and of
 # the electroosmotic flux −k_eo ∇φ, and D_D^L the longitudinal mechanical dispersion coefficient.
 # Both dispersion models give a coefficient proportional to |q|: α_L is the longitudinal
@@ -100,6 +104,9 @@ struct NPPData
     q_water::Base.RefValue{Float64} # water flux q (m s⁻¹), see `update_water_flux!`
     iH::Int                         # indices of H+ and OH- (0 if absent)
     iOH::Int
+    # Water dissociation (see `WaterDissociation`)
+    water_rate::Float64             # rate constant k (m³ mol⁻¹ s⁻¹), zero without the reaction
+    water_Kw::Float64               # ionic product of water K_w (mol² m⁻⁶)
 end
 
 # Electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁) from the potentials of the state `u`
@@ -198,16 +205,26 @@ end
 
 npp_reaction!(f, u, node, d::NPPData) = node_reaction!(f, u, node.index, node.region, d)
 
-# Reaction terms of node k in a cell of domain r: the charge density in the Poisson equation,
-# and the penalty term that sets φ = 0 at the reference node
+# Reaction terms of node k in a cell of domain r: the rate of water dissociation in the mass
+# balances of H+ and OH-, the charge density in the Poisson equation, and the penalty term
+# that sets φ = 0 at the reference node
 function node_reaction!(f, u, k, r, d::NPPData)
     iφ = d.nspecies + 1
+    if d.water_rate > 0
+        rate = d.porosity[r] * water_dissociation_rate(u, d)
+        f[d.iH] += rate
+        f[d.iOH] += rate
+    end
     if d.formulation == POISSON
         f[iφ] = -d.porosity[r] * sum(d.z[i] * u[i] for i in 1:(d.nspecies))
     end
     k == d.reference && (f[iφ] += PENALTY * u[iφ])
     return nothing
 end
+
+# Rate of water dissociation per unit volume of water, k (c_H c_OH − K_w) (mol m⁻³ s⁻¹),
+# positive for the recombination of H+ and OH-
+water_dissociation_rate(u, d::NPPData) = d.water_rate * (u[d.iH] * u[d.iOH] - d.water_Kw)
 
 function npp_bstorage!(f, u, bnode, d::NPPData)
     ireg = bnode.region
@@ -295,6 +312,12 @@ function boundary_terms!(f, u, ireg, d::NPPData)
             f[i] += q_out * u[i] - q_in * d.bvalues[i, ireg]
         end
     end
+    # Water dissociation in the solution of an electrode compartment
+    if btype == COMPARTMENT_BOUNDARY && d.water_rate > 0
+        rate = d.depth[ireg] * water_dissociation_rate(u, d)
+        f[d.iH] += rate
+        f[d.iOH] += rate
+    end
     iφ = d.nspecies + 1
     if d.fixed_potential[ireg]
         f[iφ] += PENALTY * (u[iφ] - d.bvalues[iφ, ireg])
@@ -323,7 +346,7 @@ end
 @doc raw"""
     TransportProblem(grid, species, media, potential, conditions, bvalues, scales;
                      temperature, depth, flushing, production, electrode_current,
-                     reference=0)
+                     reference=0, water_dissociation=nothing)
 
 Assemble the Nernst–Planck system of the `species` on the one-dimensional `grid`, with the
 formulation `potential` of the potential equation. The vector `media` contains the porous
@@ -354,6 +377,10 @@ electroosmotic flux ``\sum_e w_e (\phi_e - \phi_{e+1})``, where the weights ``w_
 problem is assembled, and they are set when the flow of the model is solved (see
 [`solve_flow!`](@ref)). If `reference` is positive, the potential is set to zero at the node
 with this index.
+
+If `water_dissociation` is a [`WaterDissociation`](@ref), its rate is subtracted from the
+mass balances of H⁺ and OH⁻ at every node and in the electrode compartments; the species
+`H+` and `OH-` must then be among the `species`.
 """
 function TransportProblem(
     grid::ExtendableGrid,
@@ -369,10 +396,14 @@ function TransportProblem(
     production::AbstractMatrix=zeros(length(species), length(conditions)),
     electrode_current::AbstractVector{Bool}=falses(length(conditions)),
     reference::Integer=0,
+    water_dissociation::Union{WaterDissociation,Nothing}=nothing,
 )
     nspecies = length(species)
     x = vec(grid[ExtendableGrids.Coordinates])
     index(name) = something(findfirst(s -> s.name == name, species), 0)
+    water_dissociation === nothing ||
+        index("H+") > 0 && index("OH-") > 0 ||
+        throw(ArgumentError("WaterDissociation requires the species H+ and OH-"))
     data = NPPData(
         nspecies,
         formulation_code(potential),
@@ -397,6 +428,8 @@ function TransportProblem(
         Ref(0.0),
         index("H+"),
         index("OH-"),
+        water_dissociation === nothing ? 0.0 : water_dissociation.rate,
+        water_dissociation === nothing ? 0.0 : ionic_product(water_dissociation),
     )
     # The production at compartments under voltage control couples the compartment node with
     # its neighbour; it is assembled by VoronoiFVM as a generic operator.
