@@ -12,7 +12,21 @@ Models are organised by spatial dimension (`Model1D`, `Model2D`, `Model3D`).
 """
 module SimEK
 
-using ExtendableGrids: ExtendableGrids, ExtendableGrid, simplexgrid, num_cells, Coordinates, CellRegions, NumCellRegions
+using ExtendableGrids:
+    ExtendableGrids,
+    ExtendableGrid,
+    simplexgrid,
+    num_cells,
+    dim_space,
+    Coordinates,
+    XCoordinates,
+    YCoordinates,
+    CellNodes,
+    CellRegions,
+    NumCellRegions,
+    BFaceNodes,
+    BFaceRegions,
+    NumBFaceRegions
 using LinearSolve: LinearSolve, UMFPACKFactorization
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
@@ -21,6 +35,7 @@ using Printf: @sprintf
 using RecipesBase: RecipesBase, @recipe, @series
 using SciMLBase: SciMLBase
 using SparseArrays: sparse
+using Triangulate: Triangulate
 using VoronoiFVM: VoronoiFVM, fbernoulli
 
 include("constants.jl")
@@ -47,6 +62,7 @@ export FARADAY, GAS_CONSTANT, VACUUM_PERMITTIVITY, WATER_RELATIVE_PERMITTIVITY
 export debye_length, conductivity, charge_relaxation_time
 export Species, PorousMedium, Dispersivity, CompoundSpecific
 export Geometry1D, Interval1D, add_domain!, domain_names, boundary_names, Grid, mesh
+export Geometry2D, Rectangle, Segment, add_boundary!
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
