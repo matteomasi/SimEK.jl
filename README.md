@@ -8,7 +8,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24713334.svg)](https://doi.org/10.5281/zenodo.24713334)
 
 
-SimEK is an open-source Julia package for modelling multicomponent electrokinetic transport and biogeochemical reactions in porous media, developed to support the analysis, simulation, and design of electrokinetic (bio)remediation of contaminated soils and sediments. Transport is solved with [VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl) and geochemical reactions with [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm).
+SimEK is an open-source Julia package for modelling multicomponent electrokinetic transport and biogeochemical reactions in porous media, developed to support the analysis, simulation, and design of electrokinetic (bio)remediation of contaminated soils and sediments. Transport is solved with [VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl) and geochemical reactions with [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm).
 
 Electrokinetic remediation (EKR) is a technique for removing contaminants from porous media by applying an electric field, which induces the transport of contaminants through the medium (Reddy and Cameselle, 2009). EKR has been successfully employed for the treatment of soils, sediments and groundwater contaminated by a wide variety of pollutants such as heavy metals, organic compounds, and radionuclides (Masi et al., 2017; Wen et al., 2021).
 
@@ -16,7 +16,7 @@ Electrokinetic remediation (EKR) is a technique for removing contaminants from p
   <img src="docs/src/assets/EKR_scheme.png" width="500" alt="Conceptual scheme of electrokinetic remediation of a low-permeability contaminated zone">
 </p>
 
-The mathematical description of EKR requires the coupled simulation of species transport, electrochemical processes, and geochemical reactions (Sprocati et al., 2019). In SimEK, multicomponent electrokinetic transport is described by the Nernst–Planck equations, the electric potential by either the Poisson or the charge-conservation equation (electroneutrality condition), and geochemical reactions are computed by [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm). 
+The mathematical description of EKR requires the coupled simulation of species transport, electrochemical processes, and geochemical reactions (Sprocati et al., 2019). In SimEK, multicomponent electrokinetic transport is described by the Nernst–Planck equations, the electric potential by either the Poisson or the charge-conservation equation (electroneutrality condition), and geochemical reactions are computed by [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm). 
 
 The equations are discretised in space by the Voronoi finite volume method ([VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl)). The Nernst–Planck fluxes are approximated using the Scharfetter–Gummel scheme. The resulting differential–algebraic system is integrated in time with adaptive implicit methods from [OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl).
 
@@ -40,8 +40,10 @@ SimEK is in a pre-alpha stage; currently, only `Model1D` is implemented. It incl
 - typical operating modes: voltage-controlled, current-controlled, and no applied voltage/current (Coulombic interactions only);
 - electroosmosis;
 - Darcy flow (pressure-driven flow);
-- mechanical dispersion, described either by longitudinal and transverse dispersivities or by a compound-specific model;
-- geochemical reactions computed with [PhreeqcRM](https://github.com/usgs-coupled/phreeqcrm).
+- longitudinal mechanical dispersion, described either by dispersivity or by a compound-specific model;
+- geochemical reactions computed with [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm);
+- built-in dissociation of water (as akinetic reaction), in models without PhreeqcRM (`WaterDissociation`);
+- direct computation of the steady state by Newton's method (`steady_state!`), in models without PhreeqcRM or electrode compartments.
 
 `Model2D` and `Model3D` are not implemented yet.
 

@@ -21,7 +21,7 @@ the electric potential to the local charge density, the Nernst–Planck-Poisson 
 is obtained.
 
 In SimEK, the electrical potential is determined using either Poisson's equation, or a simplified 
-formulation that assumes local electroneutrality and determines the potential from current continuity equation  
+formulation that assumes local electroneutrality and determines the potential from the current continuity equation
 (see [Electric potential](@ref electric-potential)).
 
 The governing equations are discretised in space with the Voronoi finite volume method

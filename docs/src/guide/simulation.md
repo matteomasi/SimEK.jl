@@ -53,7 +53,7 @@ steady_state!(model)
 c = concentration(model, "Na+")              # steady state: no time argument
 ```
 
-The steady state is computed using the Newton's method, starting from the current state of the
+The steady state is computed using Newton's method, starting from the current state of the
 model, i.e., the initial state or the state at the last output time of [`run!`](@ref). The
 results are retrieved with the result functions without the time argument. 
 
@@ -82,9 +82,10 @@ After a simulation, results can be retrieved using the functions listed in the f
 | [`amount`](@ref) | amount of a species in the column and the compartments (mol m⁻²) |
 | [`selected_output`](@ref) | PHREEQC selected output at the nodes |
 
-Except for `coordinates`, `output_times`, `head` and `darcy_flow`, whose results do not depend on time, 
-all functions require the model and the desired output time as arguments. 
-Only when running a steady-state simulation with [`steady_state!`](@ref), the time argument must be omitted.
+Except for `coordinates`, `output_times`, `head` and `darcy_flow`, whose results do not depend on time,
+the functions accept the model and an output time as arguments. The steady state computed by
+[`steady_state!`](@ref) is returned when the time argument is omitted; this does not apply to
+`selected_output`, which is available only for models coupled with PhreeqcRM.
 
 ```julia
 x = coordinates(model)

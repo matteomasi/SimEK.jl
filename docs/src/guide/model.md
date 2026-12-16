@@ -180,7 +180,7 @@ as in a column supplied by a pump, while water leaves the column through an `Out
 boundaries = (left=Inflow(electrolyte; water_flux=1.0e-6), right=Outflow())
 ```
 
-The use of [`Inflow`](@ref) boundary in combination with electroosmosis is not implemented yet.
+The use of an [`Inflow`](@ref) boundary in combination with electroosmosis is not implemented yet.
 
 The steady-state water flow can be computed in a separate step, before the transport, by
 [`solve_flow!`](@ref). The results can be inspected even before the transport is computed, 
@@ -209,7 +209,7 @@ By default, `dispersion = nothing`, and only molecular diffusion is considered.
 In one dimension, only the longitudinal mechanical dispersion coefficient is used. 
 For the [`Dispersivity`](@ref) model, it is calculated as ``\alpha_L |q|``. This contribution 
 is added to the effective diffusion coefficient in the concentration-gradient term only; 
-it does not affect ionic mobilities or electrical conductivity (see [Mechanical dispersion]\(@ref dispersion)).
+it does not affect ionic mobilities or electrical conductivity (see [Mechanical dispersion](@ref dispersion)).
 The mechanical dispersion flux can be retrieved using [`species_flux`](@ref), as the `dispersion` component.
 
 When a downstream [`Reservoir`](@ref) is used as the outlet boundary condition, the species concentrations 
