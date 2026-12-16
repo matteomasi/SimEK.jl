@@ -724,6 +724,125 @@ end
     @test closed(; reactions=nothing).reactions === nothing
 end
 
+@testset "Steady state" begin
+    # The steady state computed by Newton's method agrees with the state reached by a transient
+    # run over about 25 diffusion times (L² / D* ≈ 4 × 10⁵ s), with the analytical solutions of
+    # steady diffusion and advection, and with the diffusion potential of a binary electrolyte.
+    x = collect(range(0, 0.01; length=21))
+    nacl(c) = Dict("Na+" => c, "Cl-" => c)
+    medium = PorousMedium(; porosity=0.4, tortuosity=0.5)
+    column(left, right; nodes=x, species=SPECIES[1:2], initial=nacl(1.0), medium=medium, kwargs...) = Model1D(
+        column_grid(nodes; area=1.0e-3); species, initial, medium, boundaries=(left=left, right=right), kwargs...
+    )
+    t_end = 1.0e7
+
+    # Steady state and transient solution with the three formulations, under voltage control
+    # (with a constant electroosmotic flux), under current control and without current. The
+    # grid of the junction is finer, for the comparison with the diffusion potential.
+    eo = PorousMedium(; porosity=0.4, tortuosity=0.5, electroosmotic_permeability=1.0e-9)
+    junction = column(
+        Reservoir(nacl(10.0); potential=0.0),
+        Reservoir(nacl(1.0); current_density=0.0);
+        nodes=range(0, 0.01; length=101),
+    )
+    controlled = column(Reservoir(nacl(10.0); current_density=1.0), Reservoir(nacl(1.0); potential=0.0))
+    models = [
+        junction,
+        controlled,
+        column(Reservoir(nacl(10.0); potential=0.1), Reservoir(nacl(1.0); potential=0.0); medium=eo),
+        column(Reservoir(nacl(10.0); potential=0.1), Reservoir(nacl(1.0); potential=0.0); potential=Poisson()),
+        column(Reservoir(nacl(10.0); potential=0.1), Reservoir(nacl(1.0); potential=0.0); potential=Laplace()),
+    ]
+    for model in models
+        @test_throws ArgumentError concentration(model, "Na+")      # not computed yet
+        steady_state!(model; progress=false)
+        run!(model, [t_end]; progress=false)
+        for s in model.species
+            @test concentration(model, s.name) ≈ concentration(model, s.name, t_end) rtol = 1.0e-6
+            @test species_flux(model, s.name).total ≈ species_flux(model, s.name, t_end).total rtol = 1.0e-5
+        end
+        @test electric_potential(model) ≈ electric_potential(model, t_end) rtol = 1.0e-6
+        @test output_times(model) == [0.0, t_end]                     # transient results unchanged
+    end
+    @test water_flow(models[3]) ≈ 1.0e-9 * 0.1 / 0.01                 # k_eo (φ_left − φ_right) / L
+    @test occursin("Steady state", sprint(show, MIME("text/plain"), junction))
+    # Diffusion potential of NaCl between the reservoirs (Planck): uniform fluxes, no current,
+    # local electroneutrality, and φ_left − φ_right = (R T / F) (D₊ − D₋) / (D₊ + D₋) ln(c_right / c_left)
+    D₊, D₋ = SPECIES[1].D, SPECIES[2].D
+    @test voltage(junction) ≈ GAS_CONSTANT * 298.15 / FARADAY * (D₊ - D₋) / (D₊ + D₋) * log(0.1) rtol = 1.0e-3
+    @test maximum(abs, current_density(junction)) < 1.0e-12
+    @test concentration(junction, "Na+") ≈ concentration(junction, "Cl-") rtol = 1.0e-12
+    J = species_flux(junction, "Na+").total
+    @test J ≈ fill(J[1], length(J)) rtol = 1.0e-10
+    @test current_density(controlled) ≈ ones(length(x) - 1) rtol = 1.0e-10
+
+    # Steady diffusion through two layers in series (Laplace formulation, no potential
+    # gradient): the flux of each species is (c_left − c_right) / Σ ℓ / D*, exactly
+    layered = Model1D(
+        layered_grid(x, :sand => (0.0, 0.01), :clay => (0.004, 0.006));
+        species=SPECIES[1:2],
+        initial=nacl(1.0),
+        medium=(sand=medium, clay=PorousMedium(; porosity=0.5, tortuosity=0.1)),
+        boundaries=(left=Reservoir(nacl(10.0); potential=0.0), right=Reservoir(nacl(1.0); potential=0.0)),
+        potential=Laplace(),
+    )
+    steady_state!(layered; progress=false)
+    for s in layered.species
+        exact = 9.0 / (0.008 / (0.4 * 0.5 * s.D) + 0.002 / (0.5 * 0.1 * s.D))
+        @test species_flux(layered, s.name).total ≈ fill(exact, length(x) - 1) rtol = 1.0e-10
+    end
+
+    # Advection and diffusion from an inflow boundary toward a reservoir (Laplace formulation):
+    # c = c_in + (c_res − c_in) exp(q (x − L) / D*), which the Scharfetter–Gummel scheme
+    # reproduces exactly
+    q = 1.0e-6
+    permeable = PorousMedium(; porosity=0.4, tortuosity=0.5, hydraulic_conductivity=1.0e-4)
+    advection = column(
+        Inflow(nacl(5.0); water_flux=q), Reservoir(nacl(1.0); potential=0.0); medium=permeable, potential=Laplace()
+    )
+    steady_state!(solve_flow!(advection); progress=false)
+    for s in advection.species
+        exact = 5.0 .+ (1.0 - 5.0) .* exp.(q .* (x .- x[end]) ./ (0.4 * 0.5 * s.D))
+        @test concentration(advection, s.name) ≈ exact rtol = 1.0e-10
+    end
+    # Inflow and outflow, without a fixed potential: the composition of the inflowing water,
+    # and the potential of the reference node (outflow) throughout the column
+    flushed = column(Inflow(nacl(5.0); water_flux=q), Outflow(); medium=permeable)
+    steady_state!(solve_flow!(flushed); progress=false)
+    @test concentration(flushed, "Cl-") ≈ fill(5.0, length(x)) rtol = 1.0e-10
+    @test maximum(abs, electric_potential(flushed)) < 1.0e-12
+    @test amount(flushed, "Na+") ≈ 0.4 * 0.01 * 5.0 rtol = 1.0e-10
+
+    # Water dissociation between an acidic and an alkaline reservoir. The equilibrium
+    # c_H c_OH = K_w is also satisfied by negative concentrations; the steady state is the
+    # physical one, reached by the transient run.
+    water = [SPECIES; Species("H+", 1, 9.31e-9)]
+    acid = Dict("Na+" => 1.0, "Cl-" => 2.0, "H+" => 1.0, "OH-" => 1.0e-11)
+    base = Dict("Na+" => 2.0, "Cl-" => 1.0, "H+" => 1.0e-11, "OH-" => 1.0)
+    front = column(
+        Reservoir(acid; potential=0.0),
+        Reservoir(base; current_density=0.0);
+        species=water,
+        initial=Dict("Na+" => 1.0, "Cl-" => 1.0, "H+" => 1.0e-4, "OH-" => 1.0e-4),
+        reactions=[WaterDissociation()],
+    )
+    steady_state!(front; progress=false)
+    run!(front, [t_end]; progress=false)
+    for s in water
+        @test all(>=(0), concentration(front, s.name))
+        @test concentration(front, s.name) ≈ concentration(front, s.name, t_end) rtol = 1.0e-6
+    end
+
+    # The steady state is not computed for electrode compartments, for a closed column, and for
+    # an electroosmotic flux that depends on the potential inside the column
+    compartment = Compartment(nacl(10.0); volume=1.0e-5, current_density=0.0)
+    @test_throws ArgumentError steady_state!(column(compartment, Reservoir(nacl(1.0); potential=0.0)))
+    @test_throws ArgumentError steady_state!(column(NoFlux(), NoFlux()))
+    @test_throws ArgumentError steady_state!(
+        column(Reservoir(nacl(10.0); current_density=1.0), Reservoir(nacl(1.0); potential=0.0); medium=eo)
+    )
+end
+
 @testset "Progress report" begin
     io = IOBuffer()
     p = SimEK.Progress(0.0, 1000.0; io, interval=2.0)
@@ -736,6 +855,8 @@ end
     @test occursin("100 %", String(take!(io)))   # the final line is always printed
     SimEK.show_runtimes(p, 12.34, 5.6)           # run times of a model coupled with PhreeqcRM
     @test occursin("Transport: 12.3 s, reactions: 5.6 s", String(take!(io)))
+    SimEK.show_continuation!(p, 0.5, 3, 12; final=true)   # continuation of the steady state
+    @test occursin("Continuation  50 % (3 steps, 12 Newton iterations)", String(take!(io)))
 
     # The default interval is taken from the global setting
     default = SimEK.PROGRESS_INTERVAL[]

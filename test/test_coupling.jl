@@ -198,6 +198,7 @@ END
         @testset "Input checks" begin
             model = column(NACL_SYSTEM, (solution=1,), 2, 1)
             @test_throws ArgumentError run!(model, [100.0]; progress=false)                 # no coupling step
+            @test_throws ArgumentError steady_state!(model; progress=false)                  # not computed
             @test_throws ArgumentError column(NACL_SYSTEM, (solution=1,), 2, 1; species=["Br-"])
             @test_throws ArgumentError column(NACL_SYSTEM, (solution=1,), 2, 1; species=[Species("Na+", 2, 1.0e-9)])
             @test_throws ArgumentError column(NACL_SYSTEM, Dict("Na+" => 1.0), 2, 1)        # numbers of definitions
