@@ -1024,16 +1024,33 @@ function _state(model::AbstractModel, ::Nothing)
 end
 
 """
-    concentration(model, name, t) -> Vector{Float64}
-    concentration(model, name) -> Vector{Float64}
+    concentration(model, name, t; at=nothing) -> Vector{Float64}
+    concentration(model, name; at=nothing) -> Vector{Float64}
 
 Pore-water concentration (mol m⁻³) of species `name` at the nodes, at output time `t` (s)
-or, without `t`, at steady state ([`steady_state!`](@ref)).
+or, without `t`, at steady state ([`steady_state!`](@ref)). With `at`, the concentration
+is interpolated linearly at the given points: coordinates ``x`` (m) in one dimension, for
+example `at=[0.02, 0.05]`, and points ``(x, y)`` (m) in two dimensions, for example
+`at=[(1.0, 0.055), (1.0, 0.06)]`.
 """
-function concentration(model::AbstractModel, name::AbstractString, t::Union{Real,Nothing}=nothing)
+function concentration(model::AbstractModel, name::AbstractString, t::Union{Real,Nothing}=nothing; at=nothing)
     i = findfirst(s -> s.name == name, model.species)
     i === nothing && throw(ArgumentError("Unknown species \"$name\""))
-    return _state(model, t)[i, :]
+    return _at(model, _state(model, t)[i, :], at)
+end
+
+# Values at the nodes, or interpolated linearly at the points `at`
+_at(model::AbstractModel, values, ::Nothing) = values
+
+function _at(model::Model1D, values, at::AbstractVector{<:Real})
+    x = model.x
+    return map(at) do p
+        x[1] <= p <= x[end] ||
+            throw(ArgumentError("The point x = $p lies outside the column, from x = $(x[1]) to $(x[end])"))
+        k = clamp(searchsortedlast(x, p), 1, length(x) - 1)
+        w = (p - x[k]) / (x[k + 1] - x[k])
+        return (1 - w) * values[k] + w * values[k + 1]
+    end
 end
 
 """
@@ -1058,13 +1075,16 @@ function amount(model::Model1D, name::AbstractString, t::Union{Real,Nothing}=not
 end
 
 """
-    electric_potential(model, t) -> Vector{Float64}
-    electric_potential(model) -> Vector{Float64}
+    electric_potential(model, t; at=nothing) -> Vector{Float64}
+    electric_potential(model; at=nothing) -> Vector{Float64}
 
 Electric potential (V) at the nodes, at output time `t` (s) or, without `t`, at steady state
-([`steady_state!`](@ref)).
+([`steady_state!`](@ref)). With `at`, the potential is interpolated linearly at the given
+points, as in [`concentration`](@ref).
 """
-electric_potential(model::AbstractModel, t::Union{Real,Nothing}=nothing) = _state(model, t)[end, :]
+function electric_potential(model::AbstractModel, t::Union{Real,Nothing}=nothing; at=nothing)
+    return _at(model, _state(model, t)[end, :], at)
+end
 
 """
     selected_output(model, t) -> Dict{String, Vector{Float64}}

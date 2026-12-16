@@ -45,8 +45,9 @@ grid with uniform flow along ``x`` or ``y``.
 
 # Results
 The transport is computed by [`run!`](@ref) or [`steady_state!`](@ref). The concentrations
-and the potential at the nodes are returned by [`concentration`](@ref) and
-[`electric_potential`](@ref).
+and the potential are returned at the nodes, or at given points, by [`concentration`](@ref)
+and [`electric_potential`](@ref), and the fluxes in each element by
+[`species_flux`](@ref), [`current_density`](@ref) and [`water_flow`](@ref).
 
 # Example
 A vertical section in which a tracer solution enters through the part `:source` of the left
@@ -68,6 +69,8 @@ h = head(model)                                  # m at the nodes
 q_D = darcy_flow(model)                          # m s⁻¹ in each triangle
 run!(model, [86400.0])                           # output after 1 d
 c = concentration(model, "Na+", 86400.0)         # mol m⁻³ at the nodes
+c_out = concentration(model, "Na+", 86400.0; at=[(1.0, 0.0575)])   # at a point of the outlet
+J = species_flux(model, "Na+", 86400.0).total    # mol m⁻² s⁻¹ in each element
 ```
 """
 mutable struct Model2D <: AbstractModel
@@ -357,6 +360,121 @@ function amount(model::Model2D, name::AbstractString, t::Union{Real,Nothing}=not
     (; cells, regions, nodefactors) = model.problem.geometry
     porosity = model.problem.data.porosity
     return sum(porosity[regions[e]] * nodefactors[i, e] * c[cells[i, e]] for e in axes(cells, 2), i in 1:3)
+end
+
+# Values interpolated linearly at the points `at` (x, y): the element that contains each point
+# is found by the cell finder of ExtendableGrids, which starts from the element of the
+# previous point
+function _at(model::Model2D, values, at::AbstractVector)
+    g = model.grid.grid
+    cells = g[CellNodes]
+    finder = ExtendableGrids.CellFinder(g)
+    xref, point = zeros(3), zeros(2)
+    result = zeros(length(at))
+    e = 1
+    for (j, p) in enumerate(at)
+        length(p) == 2 || throw(ArgumentError("Each point of `at` must have two coordinates (x, y), got $p"))
+        point .= (p[1], p[2])
+        e = ExtendableGrids.gFindLocal!(xref, finder, point; icellstart=max(e, 1))
+        e == 0 && throw(ArgumentError("The point ($(p[1]), $(p[2])) lies outside the model"))
+        # Barycentric weights of the local nodes 1, 2 and 3
+        result[j] = xref[3] * values[cells[1, e]] + xref[1] * values[cells[2, e]] + xref[2] * values[cells[3, e]]
+    end
+    return result
+end
+
+# Fluxes of species s in each element (2 × elements), with the components defined on
+# the edges as in one dimension. The vector of an element T is reconstructed from the fluxes
+# along its edges e, multiplied by the edge length (fₑ), as
+#     J = (1/|T|) Σₑ ωₑ fₑ dₑ,
+# where ωₑ is the edge factor σ/h of the element and dₑ the edge vector. Because
+# Σₑ ωₑ dₑ dₑᵀ = |T| I, the reconstruction is exact for a uniform flux, and edges with zero
+# factor (the diagonals of tensor-product grids) do not contribute.
+function _element_fluxes(model::Model2D, u, s)
+    d = model.problem.data
+    (; coord, cells, regions, edgefactors, nodefactors) = model.problem.geometry
+    en = ExtendableGrids.local_celledgenodes(ExtendableGrids.Triangle2D)
+    iφ = d.nspecies + 1
+    total, darcy, electromigration, dispersion = (zeros(2, size(cells, 2)) for _ in 1:4)
+    for c in axes(cells, 2)
+        r = regions[c]
+        area = nodefactors[1, c] + nodefactors[2, c] + nodefactors[3, c]
+        for e in 1:3
+            k, l = cells[en[1, e], c], cells[en[2, e], c]
+            dx, dy = coord[1, l] - coord[1, k], coord[2, l] - coord[2, k]
+            h = hypot(dx, dy)
+            qh = d.darcy[1, c] * dx + d.darcy[2, c] * dy
+            Δφ = u[iφ, l] - u[iφ, k]
+            D_D = edge_dispersion(d, s, r, c, qh, h)
+            cm = (u[s, k] + u[s, l]) / 2
+            w = edgefactors[e, c] / area
+            f_total = species_edge_flux(d, s, r, u[s, k], u[s, l], d.f_RT * Δφ, qh, D_D)
+            f_darcy = qh * cm
+            f_em = -d.Deff[s, r] * d.z[s] * d.f_RT * cm * Δφ
+            f_dispersion = -D_D * (u[s, l] - u[s, k])
+            for (J, f) in ((total, f_total), (darcy, f_darcy), (electromigration, f_em), (dispersion, f_dispersion))
+                J[1, c] += w * f * dx
+                J[2, c] += w * f * dy
+            end
+        end
+    end
+    return (; total, darcy, electromigration, dispersion)
+end
+
+@doc raw"""
+    species_flux(model::Model2D, name, t) -> NamedTuple
+    species_flux(model::Model2D, name) -> NamedTuple
+
+Flux of species `name` (mol m⁻² s⁻¹) in each element of a two-dimensional model, at
+output time `t` (s) or, without `t`, at steady state. The named tuple contains the
+components `total`, `darcy`, `electromigration`, `dispersion` and `diffusion`, each as a
+matrix with two rows, the components along ``x`` and ``y``, and one column per element.
+
+The components are defined along the edges as in one dimension (see the method for
+[`Model1D`](@ref)), with the mechanical dispersion coefficient projected onto each edge.
+The vector of an element ``T`` is reconstructed from the fluxes along its edges,
+``\mathbf{J} = |T|^{-1} \sum_e (\sigma_e / h_e)\, h_e J_e\, \mathbf{h}_e``, where ``J_e`` is
+the flux along edge ``e``, ``\mathbf{h}_e`` the edge vector and ``\sigma_e / h_e`` the edge
+factor of the element; the reconstruction is exact for a uniform flux. The diffusive flux is
+the remainder of the total flux.
+"""
+function species_flux(model::Model2D, name::AbstractString, t::Union{Real,Nothing}=nothing)
+    s = findfirst(sp -> sp.name == name, model.species)
+    s === nothing && throw(ArgumentError("Unknown species \"$name\""))
+    _check_flow(model)
+    (; total, darcy, electromigration, dispersion) = _element_fluxes(model, _state(model, t), s)
+    diffusion = total .- darcy .- electromigration .- dispersion
+    return (; total, darcy, electromigration, dispersion, diffusion)
+end
+
+@doc raw"""
+    current_density(model::Model2D, t) -> Matrix{Float64}
+    current_density(model::Model2D) -> Matrix{Float64}
+
+Electric current density ``\mathbf{i} = F \sum_i z_i \mathbf{J}_i`` (A m⁻²) in each element
+of a two-dimensional model, at output time `t` (s) or, without `t`, at steady state, as a
+matrix with two rows (``x`` and ``y``) and one column per element. The fluxes are
+those of [`species_flux`](@ref).
+"""
+function current_density(model::Model2D, t::Union{Real,Nothing}=nothing)
+    _check_flow(model)
+    u = _state(model, t)
+    z = model.problem.data.z
+    return FARADAY .* sum(z[s] .* _element_fluxes(model, u, s).total for s in eachindex(model.species))
+end
+
+@doc raw"""
+    water_flow(model::Model2D, t) -> Matrix{Float64}
+    water_flow(model::Model2D) -> Matrix{Float64}
+
+Water flux (m s⁻¹) in each element of a two-dimensional model, as a matrix with two rows
+(``x`` and ``y``) and one column per element. Without electroosmosis, it is the Darcy flux
+([`darcy_flow`](@ref)) and does not depend on time.
+"""
+function water_flow(model::Model2D, t::Union{Real,Nothing}=nothing)
+    _check_flow(model)
+    _state(model, t)        # error for a time without results
+    return copy(model.flow.darcy)
 end
 
 # Steady Darcy flow on a two-dimensional grid. The discrete balance of the control volume of

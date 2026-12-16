@@ -255,6 +255,14 @@ end
         run!(model, [1000.0]; progress=false)
         @test maximum(abs, concentration(model, "Na+", 1000.0) .- 1) < 1.0e-10
         @test maximum(abs, electric_potential(model, 1000.0)) < 1.0e-10
+        # The reconstruction of the element fluxes is exact for a uniform flux: the total flux
+        # is the advective flux q_D c
+        q_D = darcy_flow(model)
+        @test maximum(abs, species_flux(model, "Na+", 1000.0).total .- q_D) < 1.0e-8 * maximum(abs, q_D)
+        # The linear interpolation at points reproduces a linear field
+        xy = coordinates(model)
+        points = [(0.013, 0.0071), (0.1, 0.025), (0.1999, 0.0499), (0.0, 0.05)]
+        @test SimEK._at(model, xy[1, :] .+ 2 .* xy[2, :], points) ≈ [x + 2y for (x, y) in points] rtol = 1.0e-12
 
         # Steady state of a tracer that enters through the inlet: the inflow of each species
         # equals its outflow, which is advective at the outflow boundary
@@ -288,6 +296,35 @@ end
     @test electric_potential(model2d)[nodes] ≈ electric_potential(model1d) rtol = 1.0e-10
     # Amounts per unit area (1D) and per unit thickness (2D), for a strip of height 0.02 m
     @test amount(model2d, "Cl-") ≈ amount(model1d, "Cl-") * 0.02 rtol = 1.0e-10
+
+    # Values at points: the linear interpolation in a triangle of values that vary only along x
+    # is the linear interpolation along x of the one-dimensional model
+    x = [0.0, 0.0123, 0.05, 0.0871, 0.1]
+    @test concentration(model2d, "Na+"; at=[(xi, 0.0137) for xi in x]) ≈ concentration(model1d, "Na+"; at=x) rtol =
+        1.0e-10
+    @test electric_potential(model2d; at=[(xi, 0.002) for xi in x]) ≈ electric_potential(model1d; at=x) rtol = 1.0e-10
+    k = nodes[7]
+    @test concentration(model2d, "Na+"; at=[(xy[1, k], xy[2, k])]) ≈ [concentration(model2d, "Na+")[k]] rtol = 1.0e-12
+    x1d, c1d = coordinates(model1d), concentration(model1d, "Na+")
+    @test concentration(model1d, "Na+"; at=x1d) == c1d
+    @test concentration(model1d, "Na+"; at=(x1d[1:(end - 1)] .+ x1d[2:end]) ./ 2) ≈ (c1d[1:(end - 1)] .+ c1d[2:end]) ./ 2
+    @test_throws "outside the column" concentration(model1d, "Na+"; at=[0.2])
+    @test_throws "outside the model" concentration(model2d, "Na+"; at=[(0.05, 0.03)])
+    @test_throws "two coordinates" concentration(model2d, "Na+"; at=[(0.05,)])
+
+    # Flux densities in the elements: on the tensor-product grid, the x component in each
+    # triangle equals the flux of the one-dimensional model between the nodes of its horizontal
+    # edge, and the y component vanishes
+    cells = model2d.grid.grid[SimEK.CellNodes]
+    interval = [searchsortedlast(x1d, minimum(xy[1, cells[:, c]]) + 1.0e-9) for c in axes(cells, 2)]
+    J1d, J2d = species_flux(model1d, "Cl-"), species_flux(model2d, "Cl-")
+    for component in (:total, :darcy, :electromigration, :dispersion, :diffusion)
+        @test J2d[component][1, :] ≈ J1d[component][interval] rtol = 1.0e-8
+        @test maximum(abs, J2d[component][2, :]) < 1.0e-8 * maximum(abs, J1d.total)
+    end
+    @test current_density(model2d)[1, :] ≈ current_density(model1d)[interval] rtol = 1.0e-8
+    @test water_flow(model2d) == darcy_flow(model2d)
+    @test all(water_flow(model2d)[1, :] .≈ darcy_flow(model1d))
 
     # Closed section with two compositions: the amounts are conserved
     grid = mesh(small_section(); h_max=0.004)
