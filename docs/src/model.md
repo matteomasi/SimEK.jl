@@ -533,6 +533,42 @@ method to reduce both its order and step size. Since Newton iteration terminates
 residual falls below a prescribed tolerance, species mass balances are satisfied only to
 within this tolerance, with relative errors typically of the order of `reltol`.
 
+### [Steady state](@id steady-state)
+
+The steady state can also be computed directly using Newton's method, without time integration
+([`steady_state!`](@ref)). The mass balance of each species reduces to 
+``\nabla \cdot \mathbf{J}_i + r_i = 0``.
+
+Since the reactions conserve charge (``\sum_i z_i r_i = 0``), the sum of these mass balances
+weighted by the charge numbers gives
+
+```math
+\nabla \cdot \sum_i z_i \mathbf{J}_i = 0,
+```
+
+which is the potential equation of the [`Electroneutrality`](@ref) formulation. This
+equation is therefore linearly dependent on the mass balances, and the system is singular.
+It is replaced by local electroneutrality, ``\sum_i z_i c_i = 0``, which is imposed by a
+penalty term in the same way as the prescribed boundary values. The [`Poisson`](@ref) and
+[`Laplace`](@ref) formulations are implemented unchanged.
+
+Newton's method requires an initial estimate close to the solution. The steady state is
+therefore computed by continuation: the effective diffusion coefficients are changed in steps
+from their arithmetic mean in the domain, ``\bar{D}^*`` (m² s⁻¹), to the values of the
+species, ``D_i^*(\lambda) = (1 - \lambda)\, \bar{D}^* + \lambda D_i^*`` with ``\lambda``
+increasing from 0 to 1, and each step starts from the solution of the previous one. For
+``\lambda = 0`` and without applied current, the diffusion potential vanishes, and Newton's
+method converges from the current state of the model.
+
+The steady-state equations can also admit non-physical solutions with negative concentrations. For example, the water dissociation equilibrium, ``c_\mathrm{H} c_\mathrm{OH} = K_w``, is satisfied by both positive and negative concentration pairs. To prevent convergence to a non-physical solution, the Newton update is damped so that no concentration can decrease by more than 99% of its current value in a single iteration. Starting from non-negative concentrations, this constraint ensures that all subsequent iterates remain non-negative, preventing convergence to a solution with negative concentrations.
+The iteration terminates when the update of each unknown is smaller than ``10^{-10}`` times its characteristic scale,
+i.e., the largest concentration of the species or ``R T / F`` for the potential.
+
+The steady state is not computed for models coupled with PhreeqcRM, where reactions are evaluated sequentially over time steps, or for models with electrode compartments, whose composition evolves over time. It is also not computed when the electroosmotic flux depends on the electric potential within the column. This is because the water flux is held constant during the steady-state calculation.
+
+For a unique steady state to exist, species must be exchanged across the column boundaries, either through a reservoir boundary or through water flow. In a closed column, the steady-state concentrations instead depend on the initial total amounts of each species.
+
+
 ## [Coupling with geochemical reactions](@id coupling)
 
 The characteristic times of the geochemical reactions can span several orders

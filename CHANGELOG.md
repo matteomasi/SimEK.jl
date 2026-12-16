@@ -32,6 +32,7 @@ version 1.0.0, a minor version may contain breaking changes.
   without PhreeqcRM.
 - Inflow boundaries in models coupled with PhreeqcRM (`Inflow(; solution, water_flux)`).
 - `transported_species` function, which simplifies the setup of a model with PhreeqcRM coupling.
+- `steady_state!` function, which solves the steady-state version of the equations.
 
 ### Changed
 

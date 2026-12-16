@@ -5,6 +5,7 @@ SimEK
 Model1D
 solve_flow!
 run!
+steady_state!
 ```
 
 ## Results

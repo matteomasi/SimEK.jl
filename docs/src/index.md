@@ -110,6 +110,7 @@ The following table summarises the main features of SimEK and their implementati
 | Darcy flow driven by a hydraulic head gradient imposed across the column or by a prescribed inflow (hydraulic conductivity per domain) | implemented |
 | Prescribed water flux combined with electroosmosis | not implemented |
 | Longitudinal mechanical dispersion (dispersivity or compound-specific model, per domain) | implemented |
+| Steady-state simulations (solves the steady-state equations) | implemented |
 | `Model2D`, `Model3D` | not implemented |
 
 The package is at a pre-alpha stage; its interface may change.

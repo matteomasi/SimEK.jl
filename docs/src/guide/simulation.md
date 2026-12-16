@@ -23,7 +23,8 @@ of each species.
     [Julia style guide](https://docs.julialang.org/en/v1/manual/style-guide/)). In SimEK,
     [`run!`](@ref) advances the model and stores the results in it; a further call
     continues the simulation from the last state. The same convention
-    applies to [`solve_flow!`](@ref), which stores the water flow in the model, and to
+    applies to [`solve_flow!`](@ref), which stores the water flow in the model, to
+    [`steady_state!`](@ref), which stores the steady state, and to
     [`add_domain!`](@ref), which adds a domain to the geometry.
 
 ## Time integration methods
@@ -41,6 +42,25 @@ but it conserves the amounts of the species only to within relative errors of th
 `reltol`. Since the solver can be changed between calls to `run!`, the parts of a simulation
 can be integrated with different methods, as in the example above. The two methods are
 described in [Time integration](@ref time-integration).
+
+## Steady state
+
+The method [`steady_state!`](@ref) computes the steady state of the model directly, 
+without time integration:
+
+```julia
+steady_state!(model)
+c = concentration(model, "Na+")              # steady state: no time argument
+```
+
+The steady state is computed using the Newton's method, starting from the current state of the
+model, i.e., the initial state or the state at the last output time of [`run!`](@ref). The
+results are retrieved with the result functions without the time argument. 
+
+The steady state is computed for models without PhreeqcRM reactions or with
+[`WaterDissociation`](@ref). It is not available for models using [`Compartment`](@ref), 
+and it requires [`Reservoir`](@ref) or water flow through the column (see
+[`steady_state!`](@ref) and [Steady state](@ref steady-state)).
 
 ## Results
 
@@ -62,10 +82,13 @@ After a simulation, results can be retrieved using the functions listed in the f
 | [`amount`](@ref) | amount of a species in the column and the compartments (mol m⁻²) |
 | [`selected_output`](@ref) | PHREEQC selected output at the nodes |
 
-Except for `coordinates`, `output_times`, `head` and `darcy_flow`, whose results do not depend on time, all functions require the model and the desired output time as arguments:
+Except for `coordinates`, `output_times`, `head` and `darcy_flow`, whose results do not depend on time, 
+all functions require the model and the desired output time as arguments. 
+Only when running a steady-state simulation with [`steady_state!`](@ref), the time argument must be omitted.
 
 ```julia
 x = coordinates(model)
 c = concentration(model, "Na+", 86400.0)
 φ = electric_potential(model, 86400.0)
+φ_steady = electric_potential(model)         # after steady_state!(model)
 ```

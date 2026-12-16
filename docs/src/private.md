@@ -13,6 +13,8 @@ SimEK.NPPData
 SimEK.solve_transport
 SimEK.solve_potential
 SimEK.solve_potential!
+SimEK.solve_steady
+SimEK.steady_newton!
 SimEK.ode_function
 SimEK.residual!
 SimEK.update_water_flux!
