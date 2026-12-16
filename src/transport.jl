@@ -8,8 +8,12 @@
 # - electric potential φ (V), stored as unknowns 1...N and N+1.
 #
 # Equations, per unit bulk volume:
-#     n ∂cᵢ/∂t + ∇·Jᵢ + rᵢ = 0,    Jᵢ = −(Dᵢ* + D_D^L) ∇cᵢ − Dᵢ* zᵢ cᵢ ∇ψ + q cᵢ,
-#     Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T),  D_D^L = α_L |q|
+#     n ∂cᵢ/∂t + ∇·Jᵢ + rᵢ = 0,    Jᵢ = −(Dᵢ* I + D_D,ᵢ) ∇cᵢ − Dᵢ* zᵢ cᵢ ∇ψ + q cᵢ,
+#     Dᵢ* = n τ Dᵢ,  ψ = F φ / (R T)
+# where D_D,ᵢ is the mechanical dispersion tensor, with the longitudinal coefficient
+# D_D^L = α_L |q| and the transverse coefficient D_D,ᵢ^T. In one dimension, only D_D^L applies.
+# In two dimensions, the tensor of each triangle is projected onto its edges (see
+# `edge_dispersion`).
 # where rᵢ is the rate of the built-in reactions. With water dissociation, the rate
 # r = n k (c_H c_OH − K_w) is subtracted from the mass balances of H+ and OH-; rᵢ = 0 for the
 # other species. The reactions computed by PhreeqcRM are not part of these equations (see
@@ -21,6 +25,9 @@
 # mechanical dispersion acts on the concentration gradient only.
 # Each cell is assigned the properties of the medium (n, Dᵢ*, α_L, ε_eff) from those set to 
 # the corresponding domain. 
+# In two dimensions, the water flux is the Darcy flux of each triangle, constant in time; the
+# water flux along an edge is its projection onto the edge, which equals the discrete flux of
+# the flow equation, so that the water balance of each control volume is exact.
 # In one dimension, the water flux is uniform, and is the sum of a constant Darcy flux q_D and
 # of the electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where the sum runs over the cells and
 # φₑ, φₑ₊₁ are the potentials at the ends of cell e. In a uniform medium, wₑ = k_eo / L, and
@@ -90,7 +97,7 @@ struct NPPData
     ε_F::Vector{Float64}        # ε_eff / F (mol V⁻¹ m⁻¹)
     z::Vector{Float64}
     f_RT::Float64               # F / (R T) (V⁻¹)
-    cell_region::Vector{Int}    # domain of each cell of the one-dimensional grid
+    cell_region::Vector{Int}    # domain of each cell
     # Boundary conditions, per boundary region
     boundary::Vector{Int}           # FIXED_BOUNDARY, COMPARTMENT_BOUNDARY, ADVECTIVE_BOUNDARY or CLOSED_BOUNDARY
     bvalues::Matrix{Float64}        # boundary values (unknown × boundary region), see TransportProblem
@@ -101,10 +108,14 @@ struct NPPData
     electrode_current::Vector{Bool} # production from the current of the adjacent edge
     h_boundary::Vector{Float64}     # length of the edge next to each boundary region (m)
     reference::Int                  # node at which φ = 0 is imposed (0 if a boundary fixes φ)
-    # Water flux, set by the flow solution of the model (zero until then)
+    # Water flux, set by the flow solution of the model (zero until then). One dimension:
     q_darcy::Base.RefValue{Float64} # Darcy flux (m s⁻¹), constant in time
     eo_weights::Vector{Float64}     # per cell: q_eo = Σₑ wₑ (φₑ − φₑ₊₁) (m V⁻¹ s⁻¹)
     q_water::Base.RefValue{Float64} # water flux q (m s⁻¹), see `update_water_flux!`
+    # Two dimensions (empty in one dimension):
+    darcy::Matrix{Float64}          # Darcy flux of each triangle (m s⁻¹), 2 × cells
+    boundary_flux::Matrix{Float64}  # water flux out of the model (m s⁻¹), boundary region × node
+    transverse::Matrix{Float64}     # transverse dispersion coefficient D_D^T (m² s⁻¹), species × cells
     iH::Int                         # indices of H+ and OH- (0 if absent)
     iOH::Int
     # Water dissociation (see `WaterDissociation`)
@@ -146,49 +157,86 @@ end
 
 update_water_flux!(d::NPPData, u::AbstractMatrix) = update_water_flux!(d, vec(u))
 
-# Product of the water flux and the edge vector from node k to node l
-edge_water_flux(edge::VoronoiFVM.Edge, d::NPPData) = VoronoiFVM.project(edge, (d.q_water[],))
-
 @doc raw"""
-    species_edge_flux(data, i, r, c_k, c_l, Δψ, qh, q)
+    species_edge_flux(data, i, r, c_k, c_l, Δψ, qh, D_D)
 
 Compute the Nernst–Planck flux of species `i` from node ``k`` to node ``l``, multiplied by
 the edge length ``h``, with the properties of the porous medium of domain `r`, to which the
 cell of the edge is assigned. The other arguments are the concentrations `c_k` and `c_l`
 (mol m⁻³), the difference `Δψ` of the dimensionless potential ``\psi = F \phi / (R T)``,
-the product `qh` of the water flux and the edge length (m² s⁻¹), and the water flux `q`
-(m s⁻¹). The flux is given by
+the product `qh` of the water flux along the edge and the edge length (m² s⁻¹), and the
+mechanical dispersion coefficient `D_D` (m² s⁻¹) along the edge. The flux is given by
 
 ```math
-J_i = -(D_i^* + D_D^L) \nabla c_i - D_i^* z_i c_i \nabla\psi + q c_i,
+J_i = -(D_i^* + D_D) \nabla c_i - D_i^* z_i c_i \nabla\psi + q c_i.
 ```
 
-where ``D_D^L = \alpha_L |q|`` (m² s⁻¹) is the longitudinal mechanical dispersion
-coefficient, and ``\alpha_L`` (m) is given by [`longitudinal_dispersivity`](@ref) for the
-dispersion model of the medium. The mechanical dispersion coefficient is added to the
-effective diffusion coefficient in the concentration-gradient term only, and not in the
+In one dimension, ``D_D = \alpha_L |q|`` is the longitudinal mechanical dispersion
+coefficient, where ``\alpha_L`` (m) is given by [`longitudinal_dispersivity`](@ref); in two
+dimensions, ``D_D`` is the projection of the dispersion tensor onto the edge (see
+[`edge_dispersion`](@ref)). The mechanical dispersion coefficient is added to the effective
+diffusion coefficient in the concentration-gradient term only, and not in the
 electromigration term. The flux is computed by [`sg_flux`](@ref) with the hydrodynamic
-dispersion coefficient ``D_h = D_i^* + D_D^L`` and the reduced charge number
+dispersion coefficient ``D_h = D_i^* + D_D`` and the reduced charge number
 ``z_i D_i^* / D_h``, so that the electromigration term is unchanged. Without mechanical
 dispersion, ``D_h = D_i^*``, and the reduced charge number is equal to ``z_i``.
 """
-@inline function species_edge_flux(d::NPPData, i, r, c_k, c_l, Δψ, qh, q)
+@inline function species_edge_flux(d::NPPData, i, r, c_k, c_l, Δψ, qh, D_D)
     D = d.Deff[i, r]
-    Dh = D + d.dispersivity[r] * abs(q)
+    Dh = D + D_D
     z = iszero(Dh) ? d.z[i] : d.z[i] * D / Dh
     return sg_flux(Dh, z, c_k, c_l, Δψ, qh)
 end
 
-npp_flux!(f, u, edge, d::NPPData) = edge_flux!(f, u, edge.region, edge_water_flux(edge, d), d)
+@doc raw"""
+    edge_dispersion(data, i, r, c, qh, h) -> Float64
+
+Return the mechanical dispersion coefficient (m² s⁻¹) of species `i` along an edge of
+length `h` (m) of triangle `c`, which belongs to domain `r`. `qh` is the scalar product
+``\mathbf{q} \cdot \mathbf{h}`` (m² s⁻¹) of the Darcy flux of the triangle and the edge
+vector. The coefficient is the projection of the mechanical dispersion tensor onto the edge,
+
+```math
+D_D = D_{D,i}^T + \left( D_D^L - D_{D,i}^T \right) \cos^2\theta,
+\qquad \cos\theta = \frac{\mathbf{q} \cdot \mathbf{h}}{|\mathbf{q}|\, h},
+```
+
+where ``\theta`` is the angle between the edge and the flux, ``D_D^L = \alpha_L |\mathbf{q}|``
+the longitudinal and ``D_{D,i}^T`` the transverse coefficient. The off-diagonal terms of the
+tensor are neglected; the projection is exact on grids whose edges are parallel or
+perpendicular to the flux.
+"""
+@inline function edge_dispersion(d::NPPData, i, r, c, qh, h)
+    q² = d.darcy[1, c]^2 + d.darcy[2, c]^2
+    iszero(q²) && return 0.0
+    DL = d.dispersivity[r] * sqrt(q²)
+    DT = d.transverse[i, c]
+    return DT + (DL - DT) * qh^2 / (q² * h^2)
+end
+
+# Fluxes along an edge. In one dimension, the water flux is uniform; in two dimensions, it is
+# the Darcy flux of the triangle of the edge.
+function npp_flux!(f, u, edge, d::NPPData)
+    r = edge.region
+    if isempty(d.darcy)
+        q = d.q_water[]
+        return edge_flux!(f, u, r, VoronoiFVM.project(edge, (q,)), Returns(d.dispersivity[r] * abs(q)), d)
+    end
+    c = edge.icell
+    qh = VoronoiFVM.project(edge, (d.darcy[1, c], d.darcy[2, c]))
+    h = VoronoiFVM.meas(edge)
+    return edge_flux!(f, u, r, qh, i -> edge_dispersion(d, i, r, c, qh, h), d)
+end
 
 # Fluxes along an edge of a cell of domain r, multiplied by the edge length, with qh the
-# product of the water flux and the edge vector
-function edge_flux!(f, u, r, qh, d::NPPData)
+# product of the water flux and the edge vector, and dispersion(i) the mechanical dispersion
+# coefficient of species i along the edge
+function edge_flux!(f, u, r, qh, dispersion, d::NPPData)
     iφ = d.nspecies + 1
     Δψ = d.f_RT * (u[iφ, 2] - u[iφ, 1])
     charge_flux = zero(Δψ)
     for i in 1:(d.nspecies)
-        f[i] = species_edge_flux(d, i, r, u[i, 1], u[i, 2], Δψ, qh, d.q_water[])
+        f[i] = species_edge_flux(d, i, r, u[i, 1], u[i, 2], Δψ, qh, dispersion(i))
         charge_flux += d.z[i] * f[i]
     end
     if d.formulation == POISSON
@@ -247,7 +295,18 @@ function npp_bstorage!(f, u, bnode, d::NPPData)
     return nothing
 end
 
-npp_bcondition!(f, u, bnode, d::NPPData) = boundary_terms!(f, u, bnode.region, d)
+function npp_bcondition!(f, u, bnode, d::NPPData)
+    ireg = bnode.region
+    return boundary_terms!(f, u, ireg, outward_water_flux(d, ireg, bnode.index), d)
+end
+
+# Water flux out of the model at node k of boundary region ireg: in one dimension, the
+# uniform water flux (region 1 at the left end, region 2 at the right end of the column); in
+# two dimensions, the flux computed by the flow solution
+function outward_water_flux(d::NPPData, ireg, k)
+    isempty(d.boundary_flux) || return d.boundary_flux[ireg, k]
+    return ireg == 1 ? -d.q_water[] : d.q_water[]
+end
 
 @doc raw"""
     electrode_production!(f, u, data)
@@ -271,8 +330,8 @@ function electrode_production!(f, u, d::NPPData)
         ul(s) = u[(l - 1) * n + s]
         Δψ = d.f_RT * (ul(n) - uk(n))
         qh = d.q_water[] * h
-        current =
-            sum(d.z[s] * species_edge_flux(d, s, r, uk(s), ul(s), Δψ, qh, d.q_water[]) for s in 1:(d.nspecies)) / h
+        D_D = d.dispersivity[r] * abs(d.q_water[])
+        current = sum(d.z[s] * species_edge_flux(d, s, r, uk(s), ul(s), Δψ, qh, D_D) for s in 1:(d.nspecies)) / h
         # Current from the electrode into the column (mol m⁻² s⁻¹ of charge)
         i = ireg == 1 ? current : -current
         node = ireg == 1 ? k : l
@@ -306,12 +365,9 @@ function npp_generic_sparsity(system)
     return sparse(rows, cols, trues(length(rows)), n * nnodes, n * nnodes)
 end
 
-# Terms of the boundary region `ireg`. Fixed values (Dirichlet conditions) are imposed by a
-# penalty, as in VoronoiFVM.
-function boundary_terms!(f, u, ireg, d::NPPData)
-    # Water fluxes out of and into the domain (region 1 at the left end, region 2 at the
-    # right end of the column)
-    q_normal = ireg == 1 ? -d.q_water[] : d.q_water[]
+# Terms of the boundary region `ireg`, with q_normal the water flux out of the model. Fixed
+# values (Dirichlet conditions) are imposed by a penalty, as in VoronoiFVM.
+function boundary_terms!(f, u, ireg, q_normal, d::NPPData)
     q_out, q_in = max(q_normal, 0.0), max(-q_normal, 0.0)
     btype = d.boundary[ireg]
     for i in 1:(d.nspecies)
@@ -342,16 +398,40 @@ end
 const PENALTY = VoronoiFVM.Dirichlet(Float64)
 
 """
-Transport problem on a one-dimensional grid. The structure contains the VoronoiFVM system,
-the parameters passed to the callback functions, the characteristic scale of each unknown,
-which defines the absolute error tolerances of the time integration, and the node
-coordinates of the grid.
+Transport problem on a one- or two-dimensional grid. The structure contains the VoronoiFVM
+system, the parameters passed to the callback functions, the characteristic scale of each
+unknown, which defines the absolute error tolerances of the time integration, and the
+geometry of the grid used by [`residual!`](@ref): the node coordinates in one dimension, and
+the arrays of [`residual_geometry`](@ref) in two dimensions.
 """
-struct TransportProblem
+struct TransportProblem{G}
     system::VoronoiFVM.System
     data::NPPData
     scales::Vector{Float64}
-    x::Vector{Float64}
+    geometry::G
+end
+
+"""
+    residual_geometry(grid) -> NamedTuple
+
+Return the arrays of a two-dimensional grid used by [`residual!`](@ref): the coordinates,
+the nodes and domains of the triangles, their Voronoi factors (see `_voronoi_factors`), and
+the nodes, regions and lengths of the boundary edges.
+"""
+function residual_geometry(grid::ExtendableGrid)
+    coord, bfacenodes = grid[Coordinates], grid[BFaceNodes]
+    edgefactors, nodefactors = _voronoi_factors(grid)
+    bfacelengths = [_distance(coord, bfacenodes[1, f], bfacenodes[2, f]) for f in axes(bfacenodes, 2)]
+    return (;
+        coord=Matrix{Float64}(coord),
+        cells=Matrix{Int}(grid[CellNodes]),
+        regions=Vector{Int}(grid[CellRegions]),
+        edgefactors,
+        nodefactors,
+        bfacenodes=Matrix{Int}(bfacenodes),
+        bfaceregions=Vector{Int}(grid[BFaceRegions]),
+        bfacelengths,
+    )
 end
 
 @doc raw"""
@@ -359,8 +439,8 @@ end
                      temperature, depth, flushing, production, electrode_current,
                      reference=0, water_dissociation=nothing)
 
-Assemble the Nernst–Planck system of the `species` on the one-dimensional `grid`, with the
-formulation `potential` of the potential equation. The vector `media` contains the porous
+Assemble the Nernst–Planck system of the `species` on the one- or two-dimensional `grid`,
+with the formulation `potential` of the potential equation. The vector `media` contains the porous
 medium of each domain, in the order of the domain numbers by which the cells of the grid are
 labelled. The vector `scales` contains the characteristic scale of each unknown.
 
@@ -384,10 +464,13 @@ The water flux is uniform on the one-dimensional grid. It is the sum of the Darc
 `data.q_darcy[]` (m s⁻¹), positive in the ``+x`` direction and constant in time, and of the
 electroosmotic flux ``\sum_e w_e (\phi_e - \phi_{e+1})``, where the weights ``w_e``
 (m V⁻¹ s⁻¹) of the cells are stored in `data.eo_weights`, and ``\phi_e`` and
-``\phi_{e+1}`` are the potentials at the two ends of cell ``e``. Both are zero when the
-problem is assembled, and they are set when the flow of the model is solved (see
+``\phi_{e+1}`` are the potentials at the two ends of cell ``e``. On a two-dimensional grid,
+the water flux is the Darcy flux of each triangle, `data.darcy`, and the water flux out of
+the model at the boundary nodes is stored in `data.boundary_flux`, with the transverse
+dispersion coefficients of the triangles in `data.transverse`. These values are zero when
+the problem is assembled, and they are set when the flow of the model is solved (see
 [`solve_flow!`](@ref)). If `reference` is positive, the potential is set to zero at the node
-with this index.
+with this index. Electrode compartments are implemented on one-dimensional grids only.
 
 If `water_dissociation` is a [`WaterDissociation`](@ref), its rate is subtracted from the
 mass balances of H⁺ and OH⁻ at every node and in the electrode compartments; the species
@@ -409,8 +492,9 @@ function TransportProblem(
     reference::Integer=0,
     water_dissociation::Union{WaterDissociation,Nothing}=nothing,
 )
-    nspecies = length(species)
-    x = vec(grid[ExtendableGrids.Coordinates])
+    nspecies, ncells, nnodes = length(species), num_cells(grid), size(grid[Coordinates], 2)
+    one_dimensional = dim_space(grid) == 1
+    x = one_dimensional ? vec(grid[Coordinates]) : Float64[]
     index(name) = something(findfirst(s -> s.name == name, species), 0)
     water_dissociation === nothing ||
         index("H+") > 0 && index("OH-") > 0 ||
@@ -432,18 +516,22 @@ function TransportProblem(
         Vector{Float64}(flushing),
         Matrix{Float64}(production),
         Vector{Bool}(electrode_current),
-        [x[2] - x[1], x[end] - x[end - 1]],
+        one_dimensional ? [x[2] - x[1], x[end] - x[end - 1]] : Float64[],
         Int(reference),
         Ref(0.0),
-        zeros(num_cells(grid)),
+        one_dimensional ? zeros(ncells) : Float64[],
         Ref(0.0),
+        one_dimensional ? zeros(0, 0) : zeros(2, ncells),
+        one_dimensional ? zeros(0, 0) : zeros(length(conditions), nnodes),
+        one_dimensional ? zeros(0, 0) : zeros(nspecies, ncells),
         index("H+"),
         index("OH-"),
         water_dissociation === nothing ? 0.0 : water_dissociation.rate,
         water_dissociation === nothing ? 0.0 : ionic_product(water_dissociation),
         Bool[],
     )
-    return TransportProblem(npp_system(grid, data), data, Vector{Float64}(scales), x)
+    geometry = one_dimensional ? x : residual_geometry(grid)
+    return TransportProblem(npp_system(grid, data), data, Vector{Float64}(scales), geometry)
 end
 
 # VoronoiFVM system of the Nernst–Planck equations with the callback data `data`. The
@@ -573,26 +661,28 @@ ResidualWorkspace(n) = ResidualWorkspace(zeros(n, 2), zeros(n))
     residual!(r, u, problem, workspace)
 
 Compute the residual `r` of the semi-discrete equations, excluding the storage terms, for
-the state vector `u` on the one-dimensional grid of the problem. The state vector contains
-the unknowns of each node in turn. The residual is assembled cell by cell, as in
-VoronoiFVM: the edge fluxes are divided by the edge length ``h``, the reaction terms are
-multiplied by the parts of the Voronoi volumes of the nodes that lie in the cell, and the
-boundary terms are added. Each cell takes the properties of the medium from its domain.
-Unlike VoronoiFVM, the function does not compute derivatives.
+the state vector `u` on the grid of the problem. The state vector contains the unknowns of
+each node in turn. The residual is assembled cell by cell, as in VoronoiFVM: the edge fluxes
+are multiplied by the edge factors ``\sigma/h`` (``1/h`` in one dimension), the reaction
+terms by the parts of the control volumes of the nodes that lie in the cell, and the
+boundary terms by the parts of the boundary that belong to the nodes. Each cell takes the
+properties of the medium from its domain. Unlike VoronoiFVM, the function does not compute
+derivatives.
 """
-function residual!(r, u, problem::TransportProblem, w::ResidualWorkspace)
-    d, x = problem.data, problem.x
+function residual!(r, u, problem::TransportProblem{Vector{Float64}}, w::ResidualWorkspace)
+    d, x = problem.data, problem.geometry
     n = size(w.u, 1)
     U = reshape(u, n, :)
     R = reshape(r, n, :)
     fill!(R, 0.0)
+    q = d.q_water[]
     for k in 1:(length(x) - 1)
         h = x[k + 1] - x[k]
         reg = d.cell_region[k]
         @views w.u[:, 1] .= U[:, k]
         @views w.u[:, 2] .= U[:, k + 1]
         fill!(w.f, 0.0)
-        edge_flux!(w.f, w.u, reg, d.q_water[] * h, d)
+        edge_flux!(w.f, w.u, reg, q * h, Returns(d.dispersivity[reg] * abs(q)), d)
         @views R[:, k] .+= w.f ./ h
         @views R[:, k + 1] .-= w.f ./ h
         # Reaction terms over the two halves of the cell (parts of the Voronoi volumes)
@@ -604,10 +694,49 @@ function residual!(r, u, problem::TransportProblem, w::ResidualWorkspace)
     end
     for (j, ireg) in ((1, 1), (length(x), 2))
         fill!(w.f, 0.0)
-        @views boundary_terms!(w.f, U[:, j], ireg, d)
+        @views boundary_terms!(w.f, U[:, j], ireg, outward_water_flux(d, ireg, j), d)
         @views R[:, j] .+= w.f
     end
     electrode_production!(r, u, d)
+    return r
+end
+
+function residual!(r, u, problem::TransportProblem{<:NamedTuple}, w::ResidualWorkspace)
+    d = problem.data
+    (; coord, cells, regions, edgefactors, nodefactors, bfacenodes, bfaceregions, bfacelengths) = problem.geometry
+    en = ExtendableGrids.local_celledgenodes(ExtendableGrids.Triangle2D)
+    n = size(w.u, 1)
+    U = reshape(u, n, :)
+    R = reshape(r, n, :)
+    fill!(R, 0.0)
+    for c in axes(cells, 2)
+        reg = regions[c]
+        for e in 1:3
+            k, l = cells[en[1, e], c], cells[en[2, e], c]
+            dx, dy = coord[1, l] - coord[1, k], coord[2, l] - coord[2, k]
+            qh = d.darcy[1, c] * dx + d.darcy[2, c] * dy
+            h = hypot(dx, dy)
+            @views w.u[:, 1] .= U[:, k]
+            @views w.u[:, 2] .= U[:, l]
+            fill!(w.f, 0.0)
+            edge_flux!(w.f, w.u, reg, qh, i -> edge_dispersion(d, i, reg, c, qh, h), d)
+            @views R[:, k] .+= edgefactors[e, c] .* w.f
+            @views R[:, l] .-= edgefactors[e, c] .* w.f
+        end
+        for i in 1:3
+            k = cells[i, c]
+            fill!(w.f, 0.0)
+            @views node_reaction!(w.f, U[:, k], k, reg, d)
+            @views R[:, k] .+= nodefactors[i, c] .* w.f
+        end
+    end
+    # Boundary terms over the halves of the boundary edges
+    for f in axes(bfacenodes, 2), k in (bfacenodes[1, f], bfacenodes[2, f])
+        ireg = bfaceregions[f]
+        fill!(w.f, 0.0)
+        @views boundary_terms!(w.f, U[:, k], ireg, d.boundary_flux[ireg, k], d)
+        @views R[:, k] .+= (bfacelengths[f] / 2) .* w.f
+    end
     return r
 end
 
@@ -757,7 +886,9 @@ electroneutrality, ``\sum_i z_i c_i = 0``, imposed by a penalty term.
 
 Newton's method is combined with a continuation in the effective diffusion coefficients,
 ``D_i^*(\lambda) = (1 - \lambda) \bar{D}^* + \lambda D_i^*``, where ``\bar{D}^*`` is the mean
-coefficient of the species in each domain and ``\lambda`` increases from 0 to 1. The solution
+coefficient of the species in each domain and ``\lambda`` increases from 0 to 1. In two
+dimensions, the transverse dispersion coefficients of each triangle, which may depend on the
+species, are changed in the same way. The solution
 for ``\lambda = 0`` starts from `u0` with negative concentrations set to zero, and its first
 updates are damped; each further step starts from the previous solution. The step of
 ``\lambda`` is doubled after convergence and halved otherwise (see [`steady_newton!`](@ref)).
@@ -774,13 +905,21 @@ function solve_steady(
     data = steady_data(d, electroneutral)
     update_water_flux!(data, u0)
     nunknowns, nnodes = size(u0)
-    Deff_mean = sum(d.Deff; dims=1) ./ d.nspecies     # mean effective diffusion coefficient of each domain
+    # Mean effective diffusion coefficient of each domain and mean transverse dispersion
+    # coefficient of each triangle
+    Deff_mean = sum(d.Deff; dims=1) ./ d.nspecies
+    DT_mean = sum(d.transverse; dims=1) ./ d.nspecies
+    function set_coefficients!(λ)
+        data.Deff .= (1 - λ) .* Deff_mean .+ λ .* d.Deff
+        isempty(d.transverse) || (data.transverse .= (1 - λ) .* DT_mean .+ λ .* d.transverse)
+        return nothing
+    end
     newton = SteadyNewton(npp_system(problem.system.grid, data), problem.scales, nnodes)
     # Initial state, without negative concentrations
     u = vec(Matrix{Float64}(u0))
     u[newton.concentration] .= max.(u[newton.concentration], 0.0)
     report = Progress(0.0, 1.0)
-    data.Deff .= Deff_mean
+    set_coefficients!(0.0)
     # The initial state may be far from the steady state, for example across a front of H+
     # and OH-; the first steps of Newton's method are therefore damped
     iterations = steady_newton!(u, newton; damping=0.5)
@@ -788,7 +927,7 @@ function solve_steady(
     λ, Δλ, steps = 0.0, 0.1, 0
     while λ < 1
         λ_next = min(λ + Δλ, 1.0)
-        data.Deff .= (1 - λ_next) .* Deff_mean .+ λ_next .* d.Deff
+        set_coefficients!(λ_next)
         trial = copy(u)
         n = steady_newton!(trial, newton)
         if n > 0
@@ -869,10 +1008,12 @@ function steady_newton!(u, newton::SteadyNewton; damping=1.0, maxiters=30, toler
     return 0
 end
 
-# Callback data of the steady state: a copy of `d` with its own effective diffusion
-# coefficients, which are changed by the continuation, and the nodes of local
-# electroneutrality. The water flux is shared with `d`.
+# Callback data of the steady state: a copy of `d` with its own effective diffusion and
+# transverse dispersion coefficients, which are changed by the continuation, and the nodes of
+# local electroneutrality. The water flux is shared with `d`.
 function steady_data(d::NPPData, electroneutral::AbstractVector{Bool})
-    replaced = Dict(:Deff => copy(d.Deff), :electroneutral => Vector{Bool}(electroneutral))
+    replaced = Dict(
+        :Deff => copy(d.Deff), :transverse => copy(d.transverse), :electroneutral => Vector{Bool}(electroneutral)
+    )
     return NPPData((get(replaced, name, getfield(d, name)) for name in fieldnames(NPPData))...)
 end

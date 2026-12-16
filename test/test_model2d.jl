@@ -34,6 +34,21 @@ function lens_geometry()
     return geometry
 end
 
+# Section of 0.2 m × 0.05 m with a lens of higher conductivity and an inlet on a part of the
+# left boundary, and media with both dispersion models
+function small_section()
+    geometry = Geometry2D(; thickness=0.01)
+    add_domain!(geometry, :sand, Rectangle(; width=0.2, height=0.05))
+    add_domain!(geometry, :lens, Rectangle(; width=0.06, height=0.01, position=(0.1, 0.025), base=:center))
+    add_boundary!(geometry, :inlet, Segment((0.0, 0.02), (0.0, 0.03)))
+    return geometry
+end
+dispersive(K, n, dispersion) = PorousMedium(; porosity=n, tortuosity=n, hydraulic_conductivity=K, dispersion)
+const SECTION_MEDIA = (
+    sand=dispersive(1.0e-3, 0.4, Dispersivity(; longitudinal=2.0e-3, transverse=2.0e-4)),
+    lens=dispersive(1.0e-2, 0.3, CompoundSpecific(; grain_size=1.0e-3)),
+)
+
 # Water flow per unit thickness out of the model through each boundary (m² s⁻¹)
 boundary_flows(model) = vec(sum(model.flow.boundary_flux .* model.flow.boundary_length; dims=2))
 
@@ -168,22 +183,22 @@ end
         boundaries=(right=Reservoir(nacl_2d(5.0); potential=0.0),),
     )
     xy = coordinates(model)
-    c(x, y) = model.concentrations[1, argmin(hypot.(xy[1, :] .- x, xy[2, :] .- y))]
+    c(x, y) = concentration(model, "Na+", 0.0)[argmin(hypot.(xy[1, :] .- x, xy[2, :] .- y))]
     # Each node takes the composition of the last defined rectangle that contains it: the
     # silt replaces the lower lens at their interface, and the reservoir composition is that
     # of its nodes
     @test (c(0.5, 0.06), c(0.75, 0.04), c(0.8, 0.08), c(0.9, 0.05)) == (1.0, 2.0, 2.0, 3.0)
     @test (c(0.7, 0.04), c(0.85, 0.04), c(0.9, 0.04)) == (2.0, 3.0, 3.0)
     @test c(1.0, 0.0) == c(1.0, 0.06) == c(1.0, 0.12) == 5.0
-    @test model.reference == 0          # the reservoir fixes the potential
+    @test model.problem.data.reference == 0          # the reservoir fixes the potential
 
     # Reference node: by default the first node of the outflow boundary, otherwise the node
     # nearest to the given point
     outflow = (right=Outflow(),)
     model = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), boundaries=outflow)
-    @test coordinates(model)[:, model.reference] ≈ [1.0, 0.0]
+    @test coordinates(model)[:, model.problem.data.reference] ≈ [1.0, 0.0]
     model = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), boundaries=outflow, reference=(0.42, 0.061))
-    @test coordinates(model)[:, model.reference] ≈ [0.42, 0.06]
+    @test coordinates(model)[:, model.problem.data.reference] ≈ [0.42, 0.06]
     text = sprint(show, MIME("text/plain"), model)
     @test occursin("Reference potential: φ = 0 at (0.42, 0.06) m", text)
     @test occursin("thickness 0.01 m", text) && occursin(":silt", text)
@@ -226,4 +241,120 @@ end
     # Reference potential
     @test_throws ArgumentError build(; boundaries=(left=reservoir,), reference=(0.5, 0.25))
     @test_throws "outside" build(; reference=(1.5, 0.25))
+end
+
+@testset "Model2D: transport" begin
+    q = 1.0e-5
+    inflow(c) = Inflow(nacl_2d(c); water_flux=q)
+    for grid in (mesh(small_section(); h=(0.005, 0.0025)), mesh(small_section(); h_max=0.004))
+        # The water fluxes along the edges are those of the flow solution, which conserves the
+        # water volume of each control volume: a uniform composition remains uniform, with a
+        # uniform potential
+        boundaries = (inlet=inflow(1.0), left=inflow(1.0), right=Outflow())
+        model = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), medium=SECTION_MEDIA, boundaries)
+        run!(model, [1000.0]; progress=false)
+        @test maximum(abs, concentration(model, "Na+", 1000.0) .- 1) < 1.0e-10
+        @test maximum(abs, electric_potential(model, 1000.0)) < 1.0e-10
+
+        # Steady state of a tracer that enters through the inlet: the inflow of each species
+        # equals its outflow, which is advective at the outflow boundary
+        boundaries = (inlet=inflow(10.0), left=inflow(1.0), right=Outflow())
+        model = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), medium=SECTION_MEDIA, boundaries)
+        steady_state!(model; progress=false)
+        bf, len = model.flow.boundary_flux, model.flow.boundary_length
+        c = concentration(model, "Cl-")
+        @test sum(bf[5, :] .* len[5, :]) * 10 + sum(bf[1, :] .* len[1, :]) ≈ -sum(bf[2, :] .* len[2, :] .* c) rtol =
+            1.0e-8
+        @test 1 < minimum(c) && maximum(c) < 10
+        @test occursin("Steady state: computed", sprint(show, MIME("text/plain"), model))
+    end
+
+    # A strip with uniform flow along x on a tensor-product grid reduces to the
+    # one-dimensional model: the diagonal edges have zero coefficients, and the concentrations
+    # do not vary along y
+    medium = dispersive(1.0e-4, 0.4, Dispersivity(; longitudinal=2.0e-3, transverse=2.0e-4))
+    boundaries = (left=Reservoir(nacl_2d(10.0); potential=0.5, head=0.01), right=Reservoir(nacl_2d(1.0); potential=0.0))
+    column = Geometry1D()
+    add_domain!(column, Interval1D(0.0, 0.1))
+    model1d = Model1D(mesh(column; h=0.0025); species=NACL_2D, initial=nacl_2d(1.0), medium, boundaries)
+    strip = Geometry2D(; thickness=0.05)
+    add_domain!(strip, Rectangle(; width=0.1, height=0.02))
+    model2d = Model2D(mesh(strip; h=(0.0025, 0.005)); species=NACL_2D, initial=nacl_2d(1.0), medium, boundaries)
+    steady_state!(model1d; progress=false)
+    steady_state!(model2d; progress=false)
+    xy = coordinates(model2d)
+    nodes = [findfirst(k -> xy[1, k] ≈ x && xy[2, k] ≈ 0.01, axes(xy, 2)) for x in coordinates(model1d)]
+    @test concentration(model2d, "Na+")[nodes] ≈ concentration(model1d, "Na+") rtol = 1.0e-10
+    @test electric_potential(model2d)[nodes] ≈ electric_potential(model1d) rtol = 1.0e-10
+    # Amounts per unit area (1D) and per unit thickness (2D), for a strip of height 0.02 m
+    @test amount(model2d, "Cl-") ≈ amount(model1d, "Cl-") * 0.02 rtol = 1.0e-10
+
+    # Closed section with two compositions: the amounts are conserved
+    grid = mesh(small_section(); h_max=0.004)
+    model = Model2D(
+        grid;
+        species=NACL_2D,
+        initial=(sand=nacl_2d(1.0), lens=nacl_2d(5.0)),
+        medium=(sand=conductive(0.0), lens=PorousMedium(; porosity=0.3, tortuosity=0.3)),
+    )
+    run!(model, [1.0e3, 1.0e4]; progress=false)
+    @test output_times(model) == [0.0, 1.0e3, 1.0e4]
+    @test amount(model, "Cl-", 1.0e4) ≈ amount(model, "Cl-", 0.0) rtol = 1.0e-12
+    @test_throws "steady state of a closed model" steady_state!(model; progress=false)
+    @test_throws "No results" concentration(model, "Na+", 5.0e3)
+    @test_throws "has not been computed" concentration(model, "Na+")
+
+    # Projection of the dispersion tensor onto an edge: the longitudinal coefficient along the
+    # flux, the transverse coefficient across it, and their mean at 45°
+    model = Model2D(
+        grid;
+        species=NACL_2D,
+        initial=nacl_2d(1.0),
+        medium=SECTION_MEDIA,
+        boundaries=(left=inflow(1.0), right=Outflow()),
+    )
+    solve_flow!(model)
+    d = model.problem.data
+    e = findfirst(==(1), grid.grid[SimEK.CellRegions])       # a triangle of the sand
+    qx, qy = d.darcy[:, e]
+    DL, DT = 2.0e-3 * hypot(qx, qy), 2.0e-4 * hypot(qx, qy)
+    dispersion(hx, hy) = SimEK.edge_dispersion(d, 1, 1, e, qx * hx + qy * hy, hypot(hx, hy))
+    @test dispersion(qx, qy) ≈ DL && dispersion(-qy, qx) ≈ DT
+    @test dispersion(qx - qy, qy + qx) ≈ (DL + DT) / 2
+end
+
+@testset "Model2D: residual of the transport equations" begin
+    # The residual evaluated by SimEK (without derivatives) agrees with the assembly of
+    # VoronoiFVM on both kinds of grids, for the three formulations, with water flow,
+    # mechanical dispersion, water dissociation, a reservoir, an inflow and an outflow
+    species = [NACL_2D; Species("H+", 1, 9.31e-9); Species("OH-", -1, 5.27e-9)]
+    composition(c) = Dict("Na+" => c, "Cl-" => c, "H+" => 1.0e-4, "OH-" => 1.0e-4)
+    boundaries = (
+        inlet=Reservoir(composition(5.0); potential=0.2, head=0.02),
+        left=Inflow(composition(2.0); water_flux=1.0e-6),
+        right=Outflow(),
+    )
+    for grid in (mesh(small_section(); h=(0.01, 0.005)), mesh(small_section(); h_max=0.008))
+        for potential in (Electroneutrality(), Poisson(), Laplace())
+            model = Model2D(
+                grid;
+                species,
+                initial=composition(1.0),
+                medium=SECTION_MEDIA,
+                boundaries,
+                potential,
+                reactions=[WaterDissociation()],
+            )
+            solve_flow!(model)
+            u = copy(model.state)
+            u[1:(end - 1), :] .*= 1 .+ 0.1 .* sin.((1:(size(u, 1) - 1)) .+ 7 .* (1:size(u, 2))')   # perturbed state
+            u[end, :] .+= 0.01 .* cos.(1:size(u, 2))
+            state, f = SimEK.ode_function(model.problem, u, 0.0)
+            r, r_vfvm = similar(vec(u)), similar(vec(u))
+            f.f(r, vec(u), state, 0.0)
+            SimEK.VoronoiFVM.eval_rhs!(r_vfvm, vec(u), state, 0.0)
+            rows = abs.(r_vfvm) .< 1.0e10                   # rows without penalty terms
+            @test r[rows] ≈ r_vfvm[rows] rtol = 1.0e-12
+        end
+    end
 end

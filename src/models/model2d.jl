@@ -23,8 +23,7 @@ By default, the reference node is the first node of the first `Outflow` boundary
 if no outflow boundary is defined, the first node of the first boundary.
 
 Electroosmotic flow, the coupling with PhreeqcRM and [`Compartment`](@ref) boundaries are
-not implemented in two dimensions, and the transport ([`run!`](@ref),
-[`steady_state!`](@ref)) is not implemented yet.
+not implemented in two dimensions.
 
 # Water flow
 The steady Darcy flow is computed by [`solve_flow!`](@ref) from
@@ -35,6 +34,19 @@ with `head`; the water flux is prescribed at [`Inflow`](@ref) boundaries with `w
 and is zero at [`NoFlux`](@ref) boundaries. A prescribed water flux therefore requires at
 least one boundary with a prescribed head, and water flow requires ``K_h > 0`` in all
 domains.
+
+# Mechanical dispersion
+For each element (triangle), the mechanical dispersion tensor, defined by the longitudinal and transverse 
+dispersion coefficients (see [Mechanical dispersion](@ref dispersion)), is projected onto 
+the element's edges. The off-diagonal components of the tensor are neglected. This projection is 
+exact when the grid edges are aligned with the principal directions of dispersion, as in a tensor-product 
+grid with uniform flow along ``x`` or ``y``.
+
+
+# Results
+The transport is computed by [`run!`](@ref) or [`steady_state!`](@ref). The concentrations
+and the potential at the nodes are returned by [`concentration`](@ref) and
+[`electric_potential`](@ref).
 
 # Example
 A vertical section in which a tracer solution enters through the part `:source` of the left
@@ -54,9 +66,11 @@ model = Model2D(grid; species, initial=nacl(1.0),
 solve_flow!(model)
 h = head(model)                                  # m at the nodes
 q_D = darcy_flow(model)                          # m s⁻¹ in each triangle
+run!(model, [86400.0])                           # output after 1 d
+c = concentration(model, "Na+", 86400.0)         # mol m⁻³ at the nodes
 ```
 """
-mutable struct Model2D
+mutable struct Model2D <: AbstractModel
     grid::Grid{Geometry2D}
     species::Vector{Species}
     media::Vector{PorousMedium}
@@ -64,9 +78,13 @@ mutable struct Model2D
     potential::PotentialModel
     boundaries::Vector{BoundaryCondition}
     reactions::Union{Nothing,Vector{KineticReaction}}
-    reference::Int                          # node at which φ = 0 (0 if a boundary fixes φ)
-    concentrations::Matrix{Float64}         # initial concentrations (species × nodes)
+    problem::TransportProblem
+    state::Matrix{Float64}
+    time::Float64
+    times::Vector{Float64}
+    results::Vector{Matrix{Float64}}
     flow::Union{Nothing,WaterFlow2D}        # nothing until the flow is solved
+    steady::Union{Matrix{Float64},Nothing}  # steady state (unknowns × nodes); nothing until it is computed
 end
 
 function Model2D(
@@ -117,8 +135,47 @@ function Model2D(
         b isa Reservoir && (c[:, k] = concentration_vector(species, b.concentrations))
     end
 
+    # Boundary values: concentrations of the reservoirs and inflows, and the potential or the
+    # applied current density
+    inflow = [
+        b isa Inflow ? concentration_vector(species, b.concentrations) : zeros(length(species)) for b in conditions
+    ]
+    bvalues = zeros(length(species) + 1, length(conditions))
+    for (j, b) in enumerate(conditions)
+        b isa Reservoir && (bvalues[1:(end - 1), j] = concentration_vector(species, b.concentrations))
+        b isa Inflow && (bvalues[1:(end - 1), j] = inflow[j])
+        bvalues[end, j] = fixed_potential(b) ? b.potential : applied_current_density(b)
+    end
+    problem = TransportProblem(
+        grid.grid,
+        species,
+        media,
+        potential,
+        conditions,
+        bvalues,
+        _scales(c, inflow, temperature);
+        temperature,
+        reference=ref,
+        water_dissociation=_water_dissociation(reactions),
+    )
+    φ0 = _initial_potential(grid, conditions, problem.data, c, temperature)
+    state = solve_potential(problem, vcat(c, transpose(φ0)))
+
     model = Model2D(
-        grid, [copy(s) for s in species], media, Float64(temperature), potential, conditions, reactions, ref, c, nothing
+        grid,
+        [copy(s) for s in species],
+        media,
+        Float64(temperature),
+        potential,
+        conditions,
+        reactions,
+        problem,
+        state,
+        0.0,
+        [0.0],
+        [copy(state)],
+        nothing,
+        nothing,
     )
     # Without hydraulic conductivity, water cannot flow, and the flow is set without a flow
     # step
@@ -191,11 +248,115 @@ by [`head`](@ref) and [`darcy_flow`](@ref). The water flux through the boundarie
 prescribed head is computed from the water balance of the control volumes of their nodes,
 so that the outflow equals the inflow to round-off. An error is raised if water enters the
 model through an [`Outflow`](@ref) boundary, or leaves it through an [`Inflow`](@ref)
-boundary.
+boundary. If the flow is solved before the first transport simulation, the initial
+potential is recomputed with the resulting water flux.
 """
 function solve_flow!(model::Model2D)
-    model.flow = _water_flow(model.grid, model.media, model.boundaries)
+    flow = _water_flow(model.grid, model.media, model.boundaries)
+    model.flow = flow
+    # Water fluxes and transverse dispersion coefficients of the transport equations
+    d = model.problem.data
+    d.darcy .= flow.darcy
+    d.boundary_flux .= flow.boundary_flux
+    regions = model.grid.grid[CellRegions]
+    for c in axes(d.darcy, 2), (i, s) in enumerate(model.species)
+        m = model.media[regions[c]]
+        d.transverse[i, c] = transverse_dispersion(m.dispersion, hypot(d.darcy[1, c], d.darcy[2, c]), s.D, m.porosity)
+    end
+    if model.time == 0 && _water_flows(model)
+        model.state = solve_potential(model.problem, model.state)
+        model.results[1] = copy(model.state)
+    end
     return model
+end
+
+# Whether water flows in a model whose flow has been solved
+_water_flows(model::Model2D) = any(!iszero, model.problem.data.darcy)
+
+# Solution of the flow before the transport (`run!`, `steady_state!`), if it has not been
+# solved; the message is shown only if water flows
+function _solve_flow_first!(model::Model2D)
+    model.flow === nothing || return nothing
+    solve_flow!(model)
+    _water_flows(model) && @info "Solving Darcy's flow"
+    return nothing
+end
+
+"""
+    run!(model::Model2D, times; solver=:Rodas5P, reltol=1e-4, abstol=1e-6, progress=true)
+        -> model
+
+Run a two-dimensional model from its current time to the largest of `times` (s), with the
+keywords of the one-dimensional method.
+"""
+function run!(
+    model::Model2D, times; solver::Symbol=:Rodas5P, reltol::Real=1.0e-4, abstol::Real=1.0e-6, progress::Bool=true
+)
+    t = sort(unique(collect(Float64, times)))
+    t[1] > model.time || throw(ArgumentError("Output times must be later than the current time $(model.time) s"))
+    _solve_flow_first!(model)
+    states = solve_transport(model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress)
+    for (k, tk) in enumerate(t)
+        push!(model.times, tk)
+        push!(model.results, copy(states[k + 1]))
+    end
+    model.state = copy(model.results[end])
+    model.time = model.times[end]
+    return model
+end
+
+"""
+    steady_state!(model::Model2D; progress=true) -> model
+
+Compute the steady state of a two-dimensional model, as described for the one-dimensional
+method. The steady state requires a [`Reservoir`](@ref) boundary or water flow through the
+model.
+"""
+function steady_state!(model::Model2D; progress::Bool=true)
+    _solve_flow_first!(model)
+    _water_flows(model) ||
+        any(b -> b isa Reservoir, model.boundaries) ||
+        throw(
+            ArgumentError("The steady state of a closed model (no reservoir and no water flow) is not unique; use run!")
+        )
+    _water_flows(model) ||
+        all(>(0), model.problem.data.Deff) ||
+        throw(
+            ArgumentError(
+                "Without water flow, the steady state requires a positive effective diffusion coefficient of all " *
+                "species in all domains",
+            ),
+        )
+    model.steady = solve_steady(model.problem, model.state, _electroneutral_nodes(model); progress)
+    return model
+end
+
+# Nodes at which local electroneutrality replaces the potential equation at steady state
+# (Electroneutrality formulation): all nodes except those of reservoirs and the reference node
+function _electroneutral_nodes(model::Model2D)
+    g = model.grid.grid
+    nodes = fill(model.potential isa Electroneutrality, size(g[Coordinates], 2))
+    bnodes, bregions = g[BFaceNodes], g[BFaceRegions]
+    for f in eachindex(bregions), k in view(bnodes, :, f)
+        model.boundaries[bregions[f]] isa Reservoir && (nodes[k] = false)
+    end
+    reference = model.problem.data.reference
+    reference > 0 && (nodes[reference] = false)
+    return nodes
+end
+
+"""
+    amount(model::Model2D, name, t) -> Float64
+    amount(model::Model2D, name) -> Float64
+
+Amount of species `name` (mol per m of thickness) dissolved in the pore water of a
+two-dimensional model, at output time `t` (s) or, without `t`, at steady state.
+"""
+function amount(model::Model2D, name::AbstractString, t::Union{Real,Nothing}=nothing)
+    c = concentration(model, name, t)
+    (; cells, regions, nodefactors) = model.problem.geometry
+    porosity = model.problem.data.porosity
+    return sum(porosity[regions[e]] * nodefactors[i, e] * c[cells[i, e]] for e in axes(cells, 2), i in 1:3)
 end
 
 # Steady Darcy flow on a two-dimensional grid. The discrete balance of the control volume of
@@ -209,16 +370,12 @@ end
 function _water_flow(grid::Grid{Geometry2D}, media, conditions)
     g = grid.grid
     coord, cells, regions = g[Coordinates], g[CellNodes], g[CellRegions]
-    bnodes, bregions = g[BFaceNodes], g[BFaceRegions]
     nnodes, ncells, nb = size(coord, 2), size(cells, 2), length(conditions)
     K = [m.hydraulic_conductivity for m in media]
     water = water_condition.(conditions)
 
     # Length of the boundary of each node in each region, prescribed heads and inflows
-    boundary_length = zeros(nb, nnodes)
-    for f in eachindex(bregions), k in view(bnodes, :, f)
-        boundary_length[bregions[f], k] += _distance(coord, bnodes[1, f], bnodes[2, f]) / 2
-    end
+    boundary_length = _boundary_lengths(g, nb)
     fixed, h = falses(nnodes), zeros(nnodes)
     inflow = zeros(nnodes)
     for r in 1:nb, k in 1:nnodes
@@ -237,27 +394,7 @@ function _water_flow(grid::Grid{Geometry2D}, media, conditions)
         fill!(h, isempty(heads) ? 0.0 : first(heads))
         Q = zeros(nnodes)
     else
-        en = ExtendableGrids.local_celledgenodes(ExtendableGrids.Triangle2D)
-        edgefactors, _ = _voronoi_factors(g)
-        rows, cols, values = Int[], Int[], Float64[]
-        for c in 1:ncells, e in 1:3
-            w = edgefactors[e, c] * K[regions[c]]
-            a, b = cells[en[1, e], c], cells[en[2, e], c]
-            append!(rows, (a, a, b, b))
-            append!(cols, (a, b, b, a))
-            append!(values, (w, -w, w, -w))
-        end
-        A = sparse(rows, cols, values, nnodes, nnodes)
-        free = findall(!, fixed)
-        # LU factorisation (UMFPACK), with one step of iterative refinement: on strongly
-        # anisotropic grids, the residual of the first solution is not negligible compared
-        # with the inflow, and the water balance would not close to round-off
-        F = lu(A[free, free])
-        b = inflow[free] - A[free, fixed] * h[fixed]
-        h[free] = F \ b
-        h[free] += F \ (b - A[free, free] * h[free])
-        Q = inflow - A * h
-        Q[free] .= 0.0
+        h, Q = _solve_balance(g, [K[r] for r in regions], fixed, h, inflow)
     end
 
     # Darcy flux in each triangle, from the gradient of the linear interpolant of the head
@@ -283,6 +420,84 @@ function _water_flow(grid::Grid{Geometry2D}, media, conditions)
     end
     _check_flow_direction(boundary_flux, conditions, grid.boundaries)
     return WaterFlow2D(h, darcy, boundary_flux, boundary_length)
+end
+
+# Length of the boundary of each region that belongs to each node, half the length of each
+# adjacent boundary edge (region × node)
+function _boundary_lengths(g::ExtendableGrid, nb)
+    coord, bnodes, bregions = g[Coordinates], g[BFaceNodes], g[BFaceRegions]
+    lengths = zeros(nb, size(coord, 2))
+    for f in eachindex(bregions), k in view(bnodes, :, f)
+        lengths[bregions[f], k] += _distance(coord, bnodes[1, f], bnodes[2, f]) / 2
+    end
+    return lengths
+end
+
+# Solution of the balance of the control volumes
+#     Σₗ (σₖₗ/hₖₗ) Kₑ (uₖ − uₗ) = sₖ − Qₖ,
+# the discrete form of ∇·(K ∇u) = 0, with the coefficient Kₑ of each triangle
+# (`coefficient`), u prescribed at the nodes where `fixed` is true (values in `u`) and the
+# inflows sₖ at the other nodes (per unit thickness). Return u and the outflows Qₖ of the
+# nodes with prescribed values (zero at the other nodes).
+function _solve_balance(g::ExtendableGrid, coefficient, fixed, u, inflow)
+    cells = g[CellNodes]
+    nnodes = length(u)
+    en = ExtendableGrids.local_celledgenodes(ExtendableGrids.Triangle2D)
+    edgefactors, _ = _voronoi_factors(g)
+    rows, cols, values = Int[], Int[], Float64[]
+    for c in axes(cells, 2), e in 1:3
+        w = edgefactors[e, c] * coefficient[c]
+        a, b = cells[en[1, e], c], cells[en[2, e], c]
+        append!(rows, (a, a, b, b))
+        append!(cols, (a, b, b, a))
+        append!(values, (w, -w, w, -w))
+    end
+    A = sparse(rows, cols, values, nnodes, nnodes)
+    free = findall(!, fixed)
+    # LU factorisation (UMFPACK), with one step of iterative refinement: on strongly
+    # anisotropic grids, the residual of the first solution is not negligible compared with
+    # the inflow, and the balance would not close to round-off
+    F = lu(A[free, free])
+    b = inflow[free] - A[free, fixed] * u[fixed]
+    u = copy(u)
+    u[free] = F \ b
+    u[free] += F \ (b - A[free, free] * u[free])
+    Q = inflow - A * u
+    Q[free] .= 0.0
+    return u, Q
+end
+
+# Initial estimate of the potential, which is then corrected by the solution of the potential
+# equation: the solution of ∇·(σ ∇φ) = 0 with the conductivity σ of each triangle, computed
+# from the mean initial concentrations at its nodes, the potentials prescribed at the
+# boundaries and the applied current densities. Without an applied potential difference or
+# current, the potential is uniform.
+function _initial_potential(grid::Grid{Geometry2D}, conditions, d::NPPData, c, temperature)
+    g = grid.grid
+    nnodes = size(c, 2)
+    lengths = _boundary_lengths(g, length(conditions))
+    fixed, φ, inflow = falses(nnodes), zeros(nnodes), zeros(nnodes)
+    for (r, b) in enumerate(conditions), k in 1:nnodes
+        lengths[r, k] > 0 || continue
+        if fixed_potential(b)
+            fixed[k], φ[k] = true, b.potential
+        else
+            inflow[k] += applied_current_density(b) * lengths[r, k]
+        end
+    end
+    potentials = [b.potential for b in conditions if fixed_potential(b)]
+    all(iszero, inflow) && allequal(potentials) && return fill(isempty(potentials) ? 0.0 : first(potentials), nnodes)
+    cells, regions = g[CellNodes], g[CellRegions]
+    σ = [
+        conductivity(sum(c[:, k] for k in view(cells, :, e)) ./ 3, d.z, d.Deff[:, regions[e]]; T=temperature) for
+        e in axes(cells, 2)
+    ]
+    if !all(>(0), σ)
+        any(!iszero, inflow) &&
+            throw(ArgumentError("An applied current density requires a conducting initial solution"))
+        fill!(σ, 1.0)
+    end
+    return first(_solve_balance(g, σ, fixed, φ, inflow))
 end
 
 # Error if water enters through an outflow boundary or leaves through an inflow boundary,
@@ -365,13 +580,9 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model2D)
     water === nothing ||
         print(io, "\n  Reactions: water dissociation, pKw = ", water.pKw, ", k = ", water.rate, " m³/(mol s)")
     print(io, "\n  Potential: ", nameof(typeof(m.potential)))
-    m.reference == 0 || print(
-        io,
-        "\n  Reference potential: φ = 0 at (",
-        _rounded(coord[1, m.reference]),
-        ", ",
-        _rounded(coord[2, m.reference]),
-        ") m",
-    )
+    k = m.problem.data.reference
+    k == 0 ||
+        print(io, "\n  Reference potential: φ = 0 at (", _rounded(coord[1, k]), ", ", _rounded(coord[2, k]), ") m")
+    m.steady === nothing || print(io, "\n  Steady state: computed (results without a time argument)")
     return nothing
 end
