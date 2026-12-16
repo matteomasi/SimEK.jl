@@ -145,8 +145,7 @@ println() #src
 hour = 3600.0
 times = collect(2.0:2.0:80.0) .* hour
 t_end = times[end]
-elapsed = @elapsed run!(model, times; coupling_step=300.0) #src
-@printf("Run time: %.0f s\n", elapsed) #src
+run!(model, times; coupling_step=300.0) #src
 #md run!(model, times; coupling_step=300.0, progress=false)
 #md nothing #hide
 

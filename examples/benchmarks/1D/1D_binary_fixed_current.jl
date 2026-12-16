@@ -97,8 +97,9 @@ println() #src
 # Output times from 10 s to 10⁶ s, much longer than the diffusion time
 # ``L^2 / (\tau D) \approx 1.5 \times 10^5`` s
 times = 10.0 .^ range(1, 6; length=26)
-println("\nSimulation")
-run!(model, times)
+println("\nSimulation") #src
+run!(model, times) #src
+#md run!(model, times; progress=false)
 t_end = times[end]
 
 x = coordinates(model)

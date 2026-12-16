@@ -138,8 +138,9 @@ println() #src
 hour = 3600.0
 transient = [0.25, 1.5] .* hour
 t_end = 24 * hour
-println("\nSimulation")
-run!(model, [transient; t_end])
+println("\nSimulation") #src
+run!(model, [transient; t_end]) #src
+#md run!(model, [transient; t_end]; progress=false)
 
 x = coordinates(model)
 J_end = current_density(model, t_end)[1]   # between the first two nodes

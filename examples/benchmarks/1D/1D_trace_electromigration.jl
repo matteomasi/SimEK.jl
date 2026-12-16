@@ -81,8 +81,8 @@ println() #src
 #md model
 
 # The model is run up to the last output time.
-elapsed = @elapsed run!(model, times)
-@printf("Run time: %.1f s\n\n", elapsed)
+run!(model, times) #src
+#md run!(model, times; progress=false)
 
 Dstar = porosity * tortuosity * trace.D                     # effective diffusion coefficient D* (m²/s)
 dφdx = -ΔV / L                                              # potential gradient (V/m)

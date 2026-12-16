@@ -64,20 +64,22 @@ geometry = Geometry1D()
 add_domain!(geometry, Interval1D(0.0, L))
 medium = PorousMedium(; porosity=0.4, tortuosity=0.5)
 grids = (25, 50, 100)                     # number of nodes
-models = Model1D[]
-println("Simulations")
-for nodes in grids
-    model = Model1D(
+models = [
+    Model1D(
         mesh(geometry; h=L / (nodes - 1));
         species,
         initial=electrolyte(cL),
         medium,
         boundaries=(left=Reservoir(electrolyte(cL); potential=φL), right=Reservoir(electrolyte(cR); potential=φR)),
-    )
-    println(" grid with $nodes nodes:")
-    run!(model, [t_end])
-    push!(models, model)
-end
+    ) for nodes in grids
+]
+for (nodes, model) in zip(grids, models) #src
+    println("Grid with $nodes nodes") #src
+    run!(model, [t_end]) #src
+end #src
+#md for model in models
+#md     run!(model, [t_end]; progress=false)
+#md end
 
 # Errors with respect to the analytical solution (maximum over the nodes)
 spacing = [L / (nodes - 1) for nodes in grids]
