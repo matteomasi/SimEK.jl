@@ -38,6 +38,7 @@ using SciMLBase: SciMLBase
 using SparseArrays: sparse
 using Triangulate: Triangulate
 using VoronoiFVM: VoronoiFVM, fbernoulli
+using WriteVTK: MeshCell, VTKCellData, VTKCellTypes, VTKPointData, paraview_collection, vtk_grid
 
 include("constants.jl")
 include("electrolyte.jl")
@@ -46,7 +47,6 @@ include("dispersion.jl")
 include("porousmedium.jl")
 include("geometry.jl")
 include("grids.jl")
-include("plotrecipes.jl")
 include("physics/fluxes.jl")
 include("physics/potential.jl")
 include("physics/boundaries.jl")
@@ -57,6 +57,7 @@ include("chemistry.jl")
 include("coupling.jl")
 include("models/model1d.jl")
 include("models/model2d.jl")
+include("plotrecipes.jl")
 
 using .LibPhreeqcRM: set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 
@@ -72,6 +73,7 @@ export WaterDissociation, PhreeqcRM, transported_species
 export Model1D,
     Model2D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
 export solve_flow!, steady_state!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
+export write_vtk
 export debye_ratio
 export set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 export Chemistry, aqueous_species, species_concentrations, set_species_concentrations!, component_concentrations

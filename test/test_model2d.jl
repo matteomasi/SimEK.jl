@@ -1,5 +1,6 @@
 using Test
 using SimEK
+using SimEK: RecipesBase
 
 const NACL_2D = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
 nacl_2d(c) = Dict("Na+" => c, "Cl-" => c)
@@ -300,14 +301,14 @@ end
     # Values at points: the linear interpolation in a triangle of values that vary only along x
     # is the linear interpolation along x of the one-dimensional model
     x = [0.0, 0.0123, 0.05, 0.0871, 0.1]
-    @test concentration(model2d, "Na+"; at=[(xi, 0.0137) for xi in x]) ≈ concentration(model1d, "Na+"; at=x) rtol =
-        1.0e-10
+    @test concentration(model2d, "Na+"; at=[(xi, 0.0137) for xi in x]) ≈ concentration(model1d, "Na+"; at=x) rtol = 1.0e-10
     @test electric_potential(model2d; at=[(xi, 0.002) for xi in x]) ≈ electric_potential(model1d; at=x) rtol = 1.0e-10
     k = nodes[7]
     @test concentration(model2d, "Na+"; at=[(xy[1, k], xy[2, k])]) ≈ [concentration(model2d, "Na+")[k]] rtol = 1.0e-12
     x1d, c1d = coordinates(model1d), concentration(model1d, "Na+")
     @test concentration(model1d, "Na+"; at=x1d) == c1d
-    @test concentration(model1d, "Na+"; at=(x1d[1:(end - 1)] .+ x1d[2:end]) ./ 2) ≈ (c1d[1:(end - 1)] .+ c1d[2:end]) ./ 2
+    @test concentration(model1d, "Na+"; at=(x1d[1:(end - 1)] .+ x1d[2:end]) ./ 2) ≈
+        (c1d[1:(end - 1)] .+ c1d[2:end]) ./ 2
     @test_throws "outside the column" concentration(model1d, "Na+"; at=[0.2])
     @test_throws "outside the model" concentration(model2d, "Na+"; at=[(0.05, 0.03)])
     @test_throws "two coordinates" concentration(model2d, "Na+"; at=[(0.05,)])
@@ -358,6 +359,43 @@ end
     dispersion(hx, hy) = SimEK.edge_dispersion(d, 1, 1, e, qx * hx + qy * hy, hypot(hx, hy))
     @test dispersion(qx, qy) ≈ DL && dispersion(-qy, qx) ≈ DT
     @test dispersion(qx - qy, qy + qx) ≈ (DL + DT) / 2
+end
+
+@testset "Model2D: VTK files and plot recipe" begin
+    inflow(c) = Inflow(nacl_2d(c); water_flux=1.0e-5)
+    boundaries = (inlet=inflow(10.0), left=inflow(1.0), right=Outflow())
+    model = Model2D(
+        mesh(small_section(); h_max=0.004); species=NACL_2D, initial=nacl_2d(1.0), medium=SECTION_MEDIA, boundaries
+    )
+    run!(model, [500.0, 1000.0]; progress=false)
+    mktempdir() do dir
+        # One file per output time, and a collection that gives the time of each file
+        files = write_vtk(model, joinpath(dir, "section"), output_times(model))
+        @test all(isfile, files)
+        @test sort(readdir(dir)) == ["section.pvd", "section_1.vtu", "section_2.vtu", "section_3.vtu"]
+        pvd = read(joinpath(dir, "section.pvd"), String)
+        @test all(occursin("timestep=\"$t\"", pvd) for t in output_times(model))
+        names = ("Na+", "Cl-", "potential", "head", "domain", "water flux", "current density", "Na+ flux", "Cl- flux")
+        vtu = read(joinpath(dir, "section_3.vtu"), String)
+        @test all(occursin("Name=\"$name\"", vtu) for name in names)
+        @test isfile(only(write_vtk(model, joinpath(dir, "final"), 1000.0)))
+        @test_throws "has not been computed" write_vtk(model, joinpath(dir, "steady"))
+        @test_throws "No results" write_vtk(model, joinpath(dir, "missing"), 700.0)
+    end
+
+    # Plot recipe: the interpolation on the raster reproduces a linear field on both kinds of
+    # grids; the matrix has one row per y and one column per x
+    for grid in (mesh(small_section(); h=(0.005, 0.0025)), mesh(small_section(); h_max=0.004))
+        model = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), medium=SECTION_MEDIA, boundaries)
+        xy = coordinates(model)
+        attributes = Dict{Symbol,Any}(:resolution => (40, 30))
+        series = RecipesBase.apply_recipe(attributes, model, xy[1, :] .+ 2 .* xy[2, :])
+        x, y, z = only(series).args
+        @test size(z) == (30, 40) && extrema(x) == (0.0, 0.2) && extrema(y) == (0.0, 0.05)
+        @test z ≈ [xi + 2yj for yj in y, xi in x] rtol = 1.0e-12
+        @test only(series).plotattributes[:seriestype] == :heatmap && !haskey(only(series).plotattributes, :resolution)
+        @test_throws "One value per node" RecipesBase.apply_recipe(Dict{Symbol,Any}(), model, [1.0, 2.0])
+    end
 end
 
 @testset "Model2D: residual of the transport equations" begin

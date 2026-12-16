@@ -47,7 +47,11 @@ grid with uniform flow along ``x`` or ``y``.
 The transport is computed by [`run!`](@ref) or [`steady_state!`](@ref). The concentrations
 and the potential are returned at the nodes, or at given points, by [`concentration`](@ref)
 and [`electric_potential`](@ref), and the fluxes in each element by
-[`species_flux`](@ref), [`current_density`](@ref) and [`water_flow`](@ref).
+[`species_flux`](@ref), [`current_density`](@ref) and [`water_flow`](@ref). The results are
+written to VTK files by [`write_vtk`](@ref). When Plots.jl is loaded, `plot(model, values)`
+draws a field given by its values at the nodes as a colour map, interpolated linearly on a
+regular raster of `resolution=(400, 400)` points along ``x`` and ``y``; `contourf(model,
+values)` draws filled contours.
 
 # Example
 A vertical section in which a tracer solution enters through the part `:source` of the left
@@ -362,23 +366,34 @@ function amount(model::Model2D, name::AbstractString, t::Union{Real,Nothing}=not
     return sum(porosity[regions[e]] * nodefactors[i, e] * c[cells[i, e]] for e in axes(cells, 2), i in 1:3)
 end
 
-# Values interpolated linearly at the points `at` (x, y): the element that contains each point
-# is found by the cell finder of ExtendableGrids, which starts from the element of the
-# previous point
+# Values interpolated linearly at the points `at` (x, y)
 function _at(model::Model2D, values, at::AbstractVector)
-    g = model.grid.grid
+    outside(p) = throw(ArgumentError("The point ($(p[1]), $(p[2])) lies outside the model"))
+    return _interpolate(outside, model.grid.grid, values, at)
+end
+
+# Linear interpolation of the values at the nodes of a two-dimensional grid at the points
+# (x, y); `outside(p)` gives the value at a point outside the grid. The element that contains
+# each point is found by the cell finder of ExtendableGrids, which starts from the element of
+# the previous point. The tolerance on the barycentric coordinates is larger than the default
+# of the cell finder (1e-14), which round-off exceeds for some points on the boundary.
+function _interpolate(outside, g::ExtendableGrid, values, points)
     cells = g[CellNodes]
     finder = ExtendableGrids.CellFinder(g)
     xref, point = zeros(3), zeros(2)
-    result = zeros(length(at))
-    e = 1
-    for (j, p) in enumerate(at)
-        length(p) == 2 || throw(ArgumentError("Each point of `at` must have two coordinates (x, y), got $p"))
+    result = zeros(length(points))
+    start = 1
+    for (j, p) in enumerate(points)
+        length(p) == 2 || throw(ArgumentError("Each point must have two coordinates (x, y), got $p"))
         point .= (p[1], p[2])
-        e = ExtendableGrids.gFindLocal!(xref, finder, point; icellstart=max(e, 1))
-        e == 0 && throw(ArgumentError("The point ($(p[1]), $(p[2])) lies outside the model"))
+        e = ExtendableGrids.gFindLocal!(xref, finder, point; icellstart=start, eps=1.0e-10)
+        if e == 0
+            result[j] = outside(p)
+            continue
+        end
         # Barycentric weights of the local nodes 1, 2 and 3
         result[j] = xref[3] * values[cells[1, e]] + xref[1] * values[cells[2, e]] + xref[2] * values[cells[3, e]]
+        start = e
     end
     return result
 end
@@ -475,6 +490,62 @@ function water_flow(model::Model2D, t::Union{Real,Nothing}=nothing)
     _check_flow(model)
     _state(model, t)        # error for a time without results
     return copy(model.flow.darcy)
+end
+
+"""
+    write_vtk(model::Model2D, path, t) -> Vector{String}
+    write_vtk(model::Model2D, path, times::AbstractVector) -> Vector{String}
+    write_vtk(model::Model2D, path) -> Vector{String}
+
+Write the results of a two-dimensional model to VTK files, which can be opened with
+ParaView, and return the names of the files. The results at output time `t` (s), or at
+steady state without a time argument, are written to `path.vtu`. For a vector of output
+times, the results at the k-th time are written to `path_k.vtu`, and the collection
+`path.pvd` gives the time of each file.
+
+Each file contains the concentration of each species (mol m⁻³), the electric potential (V)
+and, once the flow has been solved, the piezometric head (m) at the nodes. It also contains
+the domain number and, once the flow has been solved, the water flux (m s⁻¹), the current
+density (A m⁻²) and the total flux of each species (mol m⁻² s⁻¹) in each element; these
+vectors have a zero ``z`` component.
+"""
+function write_vtk(model::Model2D, path::AbstractString, t::Union{Real,Nothing}=nothing)
+    return _vtk_file(vtk -> nothing, model, path, t)
+end
+
+function write_vtk(model::Model2D, path::AbstractString, times::AbstractVector{<:Real})
+    return paraview_collection(path) do pvd
+        for (k, t) in enumerate(times)
+            _vtk_file(vtk -> (pvd[t] = vtk), model, "$(path)_$k", t)
+        end
+    end
+end
+
+# VTK file of the results at time t (steady state for t = nothing); `add!(vtk)` is called
+# before the file is saved
+function _vtk_file(add!, model::Model2D, path, t)
+    u = _state(model, t)
+    g = model.grid.grid
+    cells = g[CellNodes]
+    triangles = [MeshCell(VTKCellTypes.VTK_TRIANGLE, cells[:, c]) for c in axes(cells, 2)]
+    # Vectors with two rows (x, y) per element, completed by a zero z component
+    vector3(v) = vcat(v, zeros(1, size(v, 2)))
+    return vtk_grid(path, g[Coordinates], triangles) do vtk
+        for (i, s) in enumerate(model.species)
+            vtk[s.name, VTKPointData()] = u[i, :]
+        end
+        vtk["potential", VTKPointData()] = u[end, :]
+        vtk["domain", VTKCellData()] = g[CellRegions]
+        if model.flow !== nothing
+            vtk["head", VTKPointData()] = model.flow.head
+            vtk["water flux", VTKCellData()] = vector3(model.flow.darcy)
+            vtk["current density", VTKCellData()] = vector3(current_density(model, t))
+            for (i, s) in enumerate(model.species)
+                vtk["$(s.name) flux", VTKCellData()] = vector3(_element_fluxes(model, u, i).total)
+            end
+        end
+        return add!(vtk)
+    end
 end
 
 # Steady Darcy flow on a two-dimensional grid. The discrete balance of the control volume of

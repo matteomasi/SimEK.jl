@@ -25,6 +25,7 @@ head
 darcy_flow
 electroosmotic_flow
 amount
+write_vtk
 selected_output(::Model1D, ::Real)
 debye_ratio
 ```

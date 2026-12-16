@@ -1,8 +1,10 @@
-# Functions for plotting the model geometry and computational grid.
+# Functions for plotting the model geometry, the computational grid and the fields of
+# two-dimensional models.
 #
 # Plotting is implemented through the RecipesBase.jl interface, which allows Plots.jl to
-# draw types defined by other packages. Thus, `plot(geometry)` and `plot(grid)` are available
-# when Plots.jl is loaded, without making it a dependency of SimEK.
+# draw types defined by other packages. Thus, `plot(geometry)`, `plot(grid)` and
+# `plot(model, values)` are available when Plots.jl is loaded, without making it a dependency
+# of SimEK.
 
 # Lower and upper y of the band that represents the column (the plot has unit height)
 const _BAND = (0.475, 0.525)
@@ -156,7 +158,7 @@ end
 @recipe function f(g::Grid{Geometry2D})
     eg = g.grid
     coord, cells = eg[Coordinates], eg[CellNodes]
-    title --> "$(size(coord, 2)) nodes, $(size(cells, 2)) cells"
+    title --> "$(size(coord, 2)) nodes, $(size(cells, 2)) elements"
     xguide --> "x (m)"
     yguide --> "y (m)"
     aspect_ratio --> :equal
@@ -297,4 +299,29 @@ function _domain_shapes(eg::ExtendableGrid, n)
         rectangle[position[c]...] == 0 && add!(regions[c], triangle(c)...)
     end
     return shapes
+end
+
+# Field of a two-dimensional model, given by its values at the nodes, as a colour map
+# (series type `:heatmap` by default; `contour` and `contourf` use the same data). The values
+# are interpolated linearly on a regular raster of `resolution` points along x and y; points
+# outside the grid, which occur only with imported grids, are left blank.
+@recipe function f(model::Model2D, values::AbstractVector{<:Real})
+    # The keyword `resolution` is removed from the attributes, which are passed to Plots.jl
+    resolution = pop!(plotattributes, :resolution, (400, 400))
+    g = model.grid.grid
+    coord = g[Coordinates]
+    length(values) == size(coord, 2) ||
+        throw(ArgumentError("One value per node is required: got $(length(values)) values for $(size(coord, 2)) nodes"))
+    x = collect(range(extrema(view(coord, 1, :))...; length=resolution[1]))
+    y = collect(range(extrema(view(coord, 2, :))...; length=resolution[2]))
+    # Raster points row by row (x varies fastest); the matrix has one row per y
+    z = _interpolate(Returns(NaN), g, values, [(xi, yj) for yj in y for xi in x])
+    seriestype --> :heatmap
+    xguide --> "x (m)"
+    yguide --> "y (m)"
+    xlims --> extrema(x)
+    ylims --> extrema(y)
+    aspect_ratio --> :equal
+    grid --> false
+    x, y, permutedims(reshape(z, length(x), length(y)))
 end
