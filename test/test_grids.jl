@@ -332,7 +332,8 @@ end
     @test domain_names(grid) == [:fine, :coarse, :silt]
 
     text = sprint(show, MIME("text/plain"), grid)
-    @test occursin("Tensor product of 101 × ", text) && occursin(":source  4 edges, length 0.01 m", text)
+    @test occursin("elements (tensor-product mesh)", text)
+    @test occursin("Grid lines: 101 × ", text) && occursin(":source  4 edges, length 0.01 m", text)
 end
 
 @testset "Grids generated outside SimEK" begin
@@ -387,7 +388,7 @@ end
     checkered = Grid(g; domains=(a=1, b=2), boundaries=(bottom=1, right=2, top=3, left=4))
     @test [polygon_area(s.args...) for s in series(checkered)[1:2]] ≈ domain_areas(checkered)
     text = sprint(show, MIME("text/plain"), checkered)
-    @test occursin("8 cells", text)
+    @test occursin("16 elements (imported mesh)", text) && occursin(":a  8 elements", text)
 end
 
 @testset "Triangular grids" begin
@@ -419,7 +420,8 @@ end
     @test_throws ArgumentError mesh(geometry; h_max=0.0)
     @test_throws ArgumentError mesh(geometry; h_max=Inf)
     text = sprint(show, MIME("text/plain"), grid)
-    @test occursin("Edge length:", text) && !occursin("Tensor product", text)
+    @test occursin("elements (Delaunay triangular mesh)", text)
+    @test occursin("Edge length:", text) && !occursin("Grid lines", text)
 
     # Plot recipe: the domains are drawn as triangles that cover each domain
     series = RecipesBase.apply_recipe(Dict{Symbol,Any}(), grid)
