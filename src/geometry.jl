@@ -152,7 +152,8 @@ Geometry1D(; area::Union{Real,Nothing}=nothing) = Geometry1D(area, Pair{Symbol,I
 Create the geometry of a two-dimensional model in the ``x``–``y`` plane, for example a
 vertical section (``y`` upward) or a plan view. The concentrations and the potential are
 assumed not to vary in the direction perpendicular to the plane, in which the model has the
-thickness ``b`` (m, `thickness`), for example the width of a flow-through chamber.
+thickness ``b`` (m, `thickness`), for example the width of a flow-through chamber. The
+amounts ([`amount`](@ref)) are returned per unit thickness (mol m⁻¹).
 
 The domains are added as rectangles with [`add_domain!`](@ref). The first domain defines
 the modelled region, whose outer boundaries are named `:left` and `:right` (at the minumim and
