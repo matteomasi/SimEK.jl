@@ -734,6 +734,8 @@ end
     @test occursin("50 % (t = 500 s of 1000 s)", String(take!(io)))
     SimEK.show_progress!(p, 1000.0; final=true)
     @test occursin("100 %", String(take!(io)))   # the final line is always printed
+    SimEK.show_runtimes(p, 12.34, 5.6)           # run times of a model coupled with PhreeqcRM
+    @test occursin("Transport: 12.3 s, reactions: 5.6 s", String(take!(io)))
 
     # The default interval is taken from the global setting
     default = SimEK.PROGRESS_INTERVAL[]

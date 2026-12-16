@@ -184,6 +184,17 @@ END
                 1.0e-4
         end
 
+        @testset "Run times" begin
+            # The run times of the transport and of the reactions follow the final progress line
+            model = column(NACL_SYSTEM, (solution=1,), 2, 1)
+            output = mktemp() do path, io
+                redirect_stdout(() -> run!(model, [200.0]; coupling_step=100.0), io)
+                close(io)
+                return read(path, String)
+            end
+            @test occursin(r"100 %.*\n\s*Transport: \d+\.\d s, reactions: \d+\.\d s\n", output)
+        end
+
         @testset "Input checks" begin
             model = column(NACL_SYSTEM, (solution=1,), 2, 1)
             @test_throws ArgumentError run!(model, [100.0]; progress=false)                 # no coupling step

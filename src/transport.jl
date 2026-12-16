@@ -473,6 +473,13 @@ function show_progress!(p::Progress, t; final=false)
     return nothing
 end
 
+# Run times (s) of transport and reactions (PhreeqcRM coupling)
+function show_runtimes(p::Progress, transport::Real, reactions::Real)
+    println(p.io, @sprintf("  Transport: %.1f s, reactions: %.1f s", transport, reactions))
+    flush(p.io)
+    return nothing
+end
+
 # Callback after each accepted time step: progress report and update of the water flux.
 # The water flux is held fixed over each step; under current control, it changes with the
 # potential of the boundary.

@@ -794,7 +794,8 @@ largest concentration of each species.
 
 `progress=true` shows the simulated percentage and the elapsed time during the run. The
 display is updated every 0.5 s by default; the interval is changed with, e.g.,
-`SimEK.PROGRESS_INTERVAL[] = 5.0`.
+`SimEK.PROGRESS_INTERVAL[] = 5.0`. In a model coupled with PhreeqcRM, the run times of the
+transport and of the reactions are also printed at the end of the run.
 
 `solver` selects the time integration method (both from OrdinaryDiffEq.jl, with error
 control):
@@ -868,12 +869,16 @@ function _run_coupled!(model::Model1D, times, coupling_step; solver, reltol, abs
     report = Progress(model.time, times[end])
     state = copy(model.state)
     t0 = model.time
+    # Run times (s) of the transport and of the reactions
+    runtime_transport = runtime_reactions = 0.0
     for tk in times
         nsteps = ceil(Int, (tk - t0) / coupling_step * (1 - 1.0e-12))
         steps = range(t0, tk; length=nsteps + 1)
         for i in 1:nsteps
-            state = solve_transport(model.problem, state, steps[i:(i + 1)]; solver, reltol, abstol)[end]
-            react_nodes!(model.chemistry, state, steps[i + 1] - steps[i])
+            runtime_transport += @elapsed begin
+                state = solve_transport(model.problem, state, steps[i:(i + 1)]; solver, reltol, abstol)[end]
+            end
+            runtime_reactions += @elapsed react_nodes!(model.chemistry, state, steps[i + 1] - steps[i])
             progress && show_progress!(report, steps[i + 1])
         end
         # The potential is computed for the concentrations after the reactions
@@ -882,7 +887,10 @@ function _run_coupled!(model::Model1D, times, coupling_step; solver, reltol, abs
         push!(model.chemistry.selected, _selected_output(model.chemistry.chemistry))
         t0 = tk
     end
-    progress && show_progress!(report, times[end]; final=true)
+    if progress
+        show_progress!(report, times[end]; final=true)
+        show_runtimes(report, runtime_transport, runtime_reactions)
+    end
     return nothing
 end
 
