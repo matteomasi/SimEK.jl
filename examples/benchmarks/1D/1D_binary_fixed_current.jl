@@ -113,20 +113,17 @@ println("\nResults at t = $(t_end) s")
 @printf("  max error of c / c_R: %.2e;  max error of φ / φ_an: %.2e\n", error_c, error_φ)
 @printf("  current density: %.6f to %.6f A/m² (applied %.1f A/m²)\n", extrema(i_model)..., i)
 
-# Steady-state profiles and potential at the anode as a function of time
-xf = range(0, L; length=400)
-marks = 1:10:length(x)
+marker = (; markerstrokewidth=0, markersize=3.5)
+points = 1:10:length(x)
 p1 = plot(; title="Concentration (steady state)", xlabel="x (mm)", ylabel="c (mol/m³)", legend=:topleft)
-scatter!(
-    p1, x[marks] .* 1e3, concentration(model, "Na+", t_end)[marks]; label="SimEK", markercolor=:black, markersize=6
-)
-plot!(p1, xf .* 1e3, c_exact.(xf); color=:black, label="analytical")
+plot!(p1, x .* 1e3, concentration(model, "Na+", t_end); color=:black, label="SimEK")
+scatter!(p1, x[points] .* 1e3, c_exact.(x[points]); color=:black, label="analytical", marker...)
 p2 = plot(; title="Electric potential (steady state)", xlabel="x (mm)", ylabel="φ (V)", legend=:topright)
-scatter!(p2, x[marks] .* 1e3, electric_potential(model, t_end)[marks]; label="SimEK", markercolor=:black, markersize=6)
-plot!(p2, xf .* 1e3, φ_exact.(xf); color=:black, label="analytical")
+plot!(p2, x .* 1e3, electric_potential(model, t_end); color=:black, label="SimEK")
+scatter!(p2, x[points] .* 1e3, φ_exact.(x[points]); color=:black, label="analytical", marker...)
 p3 = plot(; title="Potential at the anode", xlabel="t (s)", ylabel="φ (V)", xscale=:log10, legend=:topright)
-scatter!(p3, output_times(model)[2:end], φ_an[2:end]; label="SimEK", markercolor=:black, markersize=6)
-hline!(p3, [φ_exact(0.0)]; color=:black, label="analytical (steady state)")
+plot!(p3, output_times(model)[2:end], φ_an[2:end]; color=:black, label="SimEK")
+hline!(p3, [φ_exact(0.0)]; color=:gray, linestyle=:dash, label="analytical (steady state)")
 figure = plot(p1, p2, p3; layout=@layout([a b; c _]), size=(1000, 800), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_binary_fixed_current.png")) #src
 println("Figure saved in ", joinpath(output, "1D_binary_fixed_current.png")) #src

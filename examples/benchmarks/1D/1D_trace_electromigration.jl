@@ -102,14 +102,8 @@ function half_point(x, c)
 end
 
 x = coordinates(model)
-colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe)
-p1 = plot(; title="Trace ion T⁺", xlabel="x (cm)", ylabel="c/cᵢₙ", xlims=(-1, 31), legend=:topright)
-xf = range(0, L; length=400)   # analytical solutions, drawn behind the points
-for (k, t) in enumerate(times)
-    plot!(p1, xf .* 100, exact.(xf, t / porosity) ./ c_in; color=:black, label=k == 1 ? "analytical" : "")
-end
 println("    t (s)   x(c = cᵢₙ/2), SimEK   x(c = cᵢₙ/2), analytical   max |c − c_exact| / cᵢₙ")
-for (k, t) in enumerate(times)
+for t in times
     c = concentration(model, "T+", t)
     @printf(
         "%9.0f   %16.5f m   %21.5f m   %22.2e\n",
@@ -118,29 +112,35 @@ for (k, t) in enumerate(times)
         half_point(x, exact.(x, t / porosity)),
         maximum(abs.(c .- exact.(x, t / porosity))) / c_in
     )
-    scatter!(
-        p1,
-        x[1:10:end] .* 100,
-        c[1:10:end] ./ c_in;
-        label=@sprintf("SimEK, t = %.0f h", t / 3600),
-        markercolor=colors[k],
-        markerstrokewidth=0,
-        markersize=6,
-    )
 end
+
+# Concentration profiles: SimEK (lines) and analytical solution (points, at every tenth node)
+colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe)
+marker = (; markerstrokewidth=0, markersize=3.5)
+points = 1:10:length(x)
+p1 = plot(; title="Trace ion T⁺", xlabel="x (cm)", ylabel="c/cᵢₙ", xlims=(-1, 31), legend=:topright)
+for (k, t) in enumerate(times)
+    plot!(
+        p1,
+        x .* 100,
+        concentration(model, "T+", t) ./ c_in;
+        color=colors[k],
+        label=@sprintf("SimEK, t = %.0f h", t / 3600),
+    )
+    scatter!(p1, x[points] .* 100, exact.(x[points], t / porosity) ./ c_in; color=colors[k], label="", marker...)
+end
+scatter!(p1, [NaN], [NaN]; color=:gray, label="analytical", marker...)
 # Electric potential at the last output time, compared with the uniform field assumed by the
 # analytical solution
 p2 = plot(; title="Electric potential", xlabel="x (cm)", ylabel="φ (V)", xlims=(-1, 31), legend=:topright)
-plot!(p2, [0, L * 100], [ΔV, 0]; color=:black, label="uniform field")
-scatter!(
+plot!(
     p2,
-    x[1:30:end] .* 100,
-    electric_potential(model, times[end])[1:30:end];
+    x .* 100,
+    electric_potential(model, times[end]);
+    color=colors[end],
     label=@sprintf("SimEK, t = %.0f h", times[end] / 3600),
-    markercolor=colors[end],
-    markerstrokewidth=0,
-    markersize=6,
 )
+scatter!(p2, x[points] .* 100, ΔV .* (1 .- x[points] ./ L); color=colors[end], label="uniform field", marker...)
 figure = plot(p1, p2; layout=(1, 2), size=(1000, 400), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_trace_electromigration.png")) #src
 println("\nFigure saved in ", joinpath(output, "1D_trace_electromigration.png")) #src

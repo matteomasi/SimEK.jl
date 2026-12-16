@@ -154,26 +154,17 @@ end
 @printf("  max error of φ / |Δφ|: %.2e\n", error_φ)
 @printf("  current density J: %.2f A/m² (analytical steady state %.2f A/m²)\n", J_end, J_exact)
 
-# Concentration and electric potential at the transient times and at steady state (markers,
-# at the nodes closest to equally spaced points)
-xf = sort(unique([range(0, L; length=2001); range(0, 2e-4; length=401); range(L - 1e-3, L; length=401)]))
-marks = unique([argmin(abs.(x .- ξ)) for ξ in range(0, L; length=41)])
-colors = ["#0072B2", "#D55E00", "#009E73"]   # Okabe–Ito palette (colour-blind safe)
+positions = [range(0, 1.0e-4; length=6); range(0, L; length=41); range(L - 5.0e-4, L; length=6)]
+points = sort(unique([argmin(abs.(x .- ξ)) for ξ in positions]))
+colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe); steady state in black
+marker = (; markerstrokewidth=0, markersize=3.5)
 
 function profile_panel(exact, numerical, title, ylabel; legend=false)
     p = plot(; title, xlabel="x (mm)", ylabel, legend)
     for (j, t) in enumerate([transient; t_end])
-        scatter!(
-            p,
-            x[marks] .* 1e3,
-            numerical(t)[marks];
-            label="SimEK, t = $(t / hour) h",
-            markercolor=t == t_end ? :black : colors[j],
-            markerstrokewidth=0,
-            markersize=3.5,
-        )
+        plot!(p, x .* 1e3, numerical(t); color=colors[j], label="SimEK, t = $(t / hour) h")
     end
-    plot!(p, xf .* 1e3, exact.(xf); color=:black, label="analytical (steady state)")
+    scatter!(p, x[points] .* 1e3, exact.(x[points]); color=:black, label="analytical (steady state)", marker...)
     return p
 end
 

@@ -108,42 +108,17 @@ for k in 1:(length(spacing) - 1)
 end
 println("(second-order scheme: p → 2 as h → 0)\n")
 
-# Profiles on the finest grid
 model = models[end]
 x = coordinates(model)
-xf = range(0, L; length=400)
-marks = 1:5:length(x)
+marker = (; markerstrokewidth=0, markersize=3.5)
+points = 1:5:length(x)
 p1 = plot(; title="Concentration", xlabel="x (mm)", ylabel="c (mol/m³)", legend=:topleft)
-scatter!(
-    p1,
-    x[marks] .* 1e3,
-    concentration(model, "Na+", t_end)[marks];
-    label="SimEK, Na⁺",
-    marker=:square,
-    markercolor=:white,
-    markersize=6,
-)
-scatter!(
-    p1,
-    x[marks] .* 1e3,
-    concentration(model, "Cl-", t_end)[marks];
-    label="SimEK, Cl⁻",
-    marker=:circle,
-    markercolor=:black,
-    markersize=6,
-)
-plot!(p1, xf .* 1e3, c_exact.(xf); color=:black, label="analytical")
+plot!(p1, x .* 1e3, concentration(model, "Na+", t_end); color="#0072B2", label="SimEK, Na⁺")
+plot!(p1, x .* 1e3, concentration(model, "Cl-", t_end); color="#D55E00", linestyle=:dash, label="SimEK, Cl⁻")
+scatter!(p1, x[points] .* 1e3, c_exact.(x[points]); color=:black, label="analytical", marker...)
 p2 = plot(; title="Electric potential", xlabel="x (mm)", ylabel="φ (V)", legend=:topright)
-scatter!(
-    p2,
-    x[marks] .* 1e3,
-    electric_potential(model, t_end)[marks];
-    label="SimEK",
-    markercolor=:black,
-    markerstrokewidth=0,
-    markersize=6,
-)
-plot!(p2, xf .* 1e3, φ_exact.(xf); color=:black, label="analytical")
+plot!(p2, x .* 1e3, electric_potential(model, t_end); color=:black, label="SimEK")
+scatter!(p2, x[points] .* 1e3, φ_exact.(x[points]); color=:black, label="analytical", marker...)
 figure = plot(p1, p2; layout=(1, 2), size=(1000, 400), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_binary_fixed_potential.png")) #src
 println("Figure saved in ", joinpath(output, "1D_binary_fixed_potential.png")) #src
