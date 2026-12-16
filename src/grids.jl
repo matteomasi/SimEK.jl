@@ -524,14 +524,28 @@ function Base.show(io::IO, ::MIME"text/plain", grid::Grid{Geometry1D})
     return nothing
 end
 
+# Numbers of nodes and elements (triangles) of a two-dimensional grid, and type of the mesh.
+# The geometry of an imported grid has no domains.
+function _mesh_summary(grid::Grid{Geometry2D})
+    g = grid.grid
+    kind = if isempty(grid.geometry.domains)
+        "imported mesh"
+    elseif haskey(g, XCoordinates)
+        "tensor-product mesh"
+    else
+        "Delaunay triangular mesh"
+    end
+    return string(size(g[Coordinates], 2), " nodes, ", size(g[CellNodes], 2), " elements (", kind, ")")
+end
+
 function Base.show(io::IO, ::MIME"text/plain", grid::Grid{Geometry2D})
     g = grid.grid
     coord, cells, regions = g[Coordinates], g[CellNodes], g[CellRegions]
     bnodes, bregions = g[BFaceNodes], g[BFaceRegions]
-    print(io, "Model2D grid: ", size(coord, 2), " nodes, ", size(cells, 2), " cells (triangles)")
+    print(io, "Model2D grid: ", _mesh_summary(grid))
     if haskey(g, XCoordinates)
         X, Y = g[XCoordinates], g[YCoordinates]
-        print(io, "\n  Tensor product of ", length(X), " × ", length(Y), " grid lines")
+        print(io, "\n  Grid lines: ", length(X), " × ", length(Y))
         print(io, "\n  Spacing: Δx = ", _range_string(diff(X)), ", Δy = ", _range_string(diff(Y)), " m")
     else
         lengths = [_distance(coord, cells[i, c], cells[mod1(i + 1, 3), c]) for i in 1:3 for c in axes(cells, 2)]
@@ -540,7 +554,7 @@ function Base.show(io::IO, ::MIME"text/plain", grid::Grid{Geometry2D})
     print(io, "\n  Domains:")
     width = maximum(length ∘ repr, grid.domains)
     for (k, name) in enumerate(grid.domains)
-        print(io, "\n    ", rpad(repr(name), width), "  ", count(==(k), regions), " cells")
+        print(io, "\n    ", rpad(repr(name), width), "  ", count(==(k), regions), " elements")
     end
     print(io, "\n  Boundaries:")
     width = maximum(length ∘ repr, grid.boundaries; init=0)
@@ -578,4 +592,64 @@ function _node_domains(grid::Grid{Geometry1D})
         end
     end
     return domain
+end
+
+# Return the domain number of each node of a two-dimensional grid: the domain of the last
+# defined rectangle that contains the node, as in one dimension. For a grid generated outside
+# SimEK, whose geometry contains no rectangles, the largest domain number among the triangles
+# around the node.
+function _node_domains(grid::Grid{Geometry2D})
+    g = grid.grid
+    coord = g[Coordinates]
+    shapes = grid.geometry.domains
+    domain = zeros(Int, size(coord, 2))
+    if isempty(shapes)
+        cells, regions = g[CellNodes], g[CellRegions]
+        for c in axes(cells, 2), k in view(cells, :, c)
+            domain[k] = max(domain[k], regions[c])
+        end
+        return domain
+    end
+    tol = _tolerance(last(first(shapes)))
+    for (name, s) in shapes
+        r = findfirst(==(name), grid.domains)
+        for k in axes(coord, 2)
+            x, y = coord[1, k], coord[2, k]
+            s.x1 - tol <= x <= s.x2 + tol && s.y1 - tol <= y <= s.y2 + tol && (domain[k] = r)
+        end
+    end
+    return domain
+end
+
+# Voronoi factors of the triangles of a two-dimensional grid, computed with the expressions
+# of VoronoiFVM for Cartesian coordinates, so that the flow and the transport are discretised
+# with the same control volumes. For the local edge e of triangle c, edgefactors[e, c] is the
+# contribution of the triangle to σ/h, the length of the face between the control volumes of
+# the two nodes divided by the length of the edge; it equals half the cotangent of the angle
+# opposite the edge. nodefactors[i, c] is the part of the control volume (area, m²) of the
+# local node i that lies in the triangle. The local edges are numbered as in
+# `local_celledgenodes(Triangle2D)` of ExtendableGrids.
+function _voronoi_factors(grid::ExtendableGrid)
+    coord, cells = grid[Coordinates], grid[CellNodes]
+    en = ExtendableGrids.local_celledgenodes(ExtendableGrids.Triangle2D)
+    edgefactors, nodefactors = zeros(3, size(cells, 2)), zeros(3, size(cells, 2))
+    for c in axes(cells, 2)
+        # Squared lengths of the edges and area of the triangle
+        dd = ntuple(3) do e
+            a, b = cells[en[1, e], c], cells[en[2, e], c]
+            return (coord[1, a] - coord[1, b])^2 + (coord[2, a] - coord[2, b])^2
+        end
+        p1, p2, p3 = cells[1, c], cells[2, c], cells[3, c]
+        area =
+            abs(
+                (coord[1, p2] - coord[1, p1]) * (coord[2, p3] - coord[2, p1]) -
+                (coord[1, p3] - coord[1, p1]) * (coord[2, p2] - coord[2, p1]),
+            ) / 2
+        for e in 1:3
+            edgefactors[e, c] = (dd[mod1(e + 1, 3)] + dd[mod1(e + 2, 3)] - dd[e]) / (8 * area)
+            nodefactors[en[1, e], c] += edgefactors[e, c] * dd[e] / 4
+            nodefactors[en[2, e], c] += edgefactors[e, c] * dd[e] / 4
+        end
+    end
+    return edgefactors, nodefactors
 end
