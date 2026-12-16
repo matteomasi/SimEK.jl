@@ -9,14 +9,18 @@ the initial compositions and the boundary conditions. Finally, the computational
 The geometry and the grid can be checked before the model is created. `display(geometry)`
 and `display(grid)` list the domains and the boundaries. When the package Plots.jl is
 loaded, `plot(geometry)` draws the domains and the boundaries, and `plot(grid)` draws, in
-addition, the nodes of the grid.
+addition, the nodes of the grid in one dimension and the edges of the cells in two dimensions.
 
 ## Geometry
 
 ```@docs
 Geometry1D
 Interval1D
+Geometry2D
+Rectangle
+Segment
 add_domain!
+add_boundary!
 domain_names
 boundary_names
 ```
@@ -27,4 +31,5 @@ boundary_names
 mesh
 Grid
 coordinates(::Grid{Geometry1D})
+coordinates(::Grid{Geometry2D})
 ```
