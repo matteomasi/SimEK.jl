@@ -1,5 +1,8 @@
 # One-dimensional model: columns and laboratory cells.
 
+# Supertype of the models, for the result functions that do not depend on the dimension
+abstract type AbstractModel end
+
 @doc raw"""
     Model1D(grid; species, initial, medium=PorousMedium(), boundaries=(;),
             potential=Electroneutrality(), temperature=298.15, reference=nothing,
@@ -174,7 +177,7 @@ c = concentration(model, "Na+", 86400.0)        # mol m⁻³ at the nodes
 i = current_density(model, 86400.0)             # A m⁻² between neighbouring nodes
 ```
 """
-mutable struct Model1D
+mutable struct Model1D <: AbstractModel
     grid::Grid{Geometry1D}
     x::Vector{Float64}
     species::Vector{Species}
@@ -241,12 +244,7 @@ function Model1D(
         b isa Inflow ? concentration_vector(species, b.concentrations) : zeros(length(species)) for b in conditions
     ]
     _check_electroneutrality(species, c, inflow, conditions, domains, grid)
-
-    # Characteristic scales: largest concentration of each species (with a floor for species
-    # absent from all compositions) and R T / F for the potential
-    cmax = vec(maximum(reduce(hcat, inflow; init=c); dims=2))
-    floor_c = 1.0e-9 * max(maximum(cmax), 1.0)
-    scales = vcat(max.(cmax, floor_c), GAS_CONSTANT * temperature / FARADAY)
+    scales = _scales(c, inflow, temperature)
 
     # Boundary values: concentrations of the reservoirs, compartments and inflows, and the
     # potential or the applied current density
@@ -305,6 +303,15 @@ function Model1D(
 end
 
 _water_can_flow(media) = any(m -> m.hydraulic_conductivity > 0 || !iszero(m.electroosmotic_permeability), media)
+
+# Characteristic scales of the unknowns: the largest concentration of each species at the
+# nodes (`c`, species × nodes) and in the inflows (with a floor for species absent from all
+# compositions), and R T / F for the potential
+function _scales(c, inflow, temperature)
+    cmax = vec(maximum(reduce(hcat, inflow; init=c); dims=2))
+    floor_c = 1.0e-9 * max(maximum(cmax), 1.0)
+    return vcat(max.(cmax, floor_c), GAS_CONSTANT * temperature / FARADAY)
+end
 
 # Value of a property in each domain of the grid, in the order of domain_names(grid): one
 # value for all domains, or a named tuple with one value per domain name
@@ -999,18 +1006,18 @@ end
 coordinates(model::Model1D) = model.x
 
 "Times (s) at which results are stored, starting with the initial state at t = 0."
-output_times(model::Model1D) = model.times
+output_times(model::AbstractModel) = model.times
 
-function _time_index(model::Model1D, t::Real)
+function _time_index(model::AbstractModel, t::Real)
     k = findfirst(s -> isapprox(s, t; rtol=1.0e-12, atol=1.0e-9), model.times)
     k === nothing && throw(ArgumentError("No results at t = $t s; the output times are $(model.times)"))
     return k
 end
 
 # State (unknowns × nodes) at the output time t, or the steady state if t is nothing
-_state(model::Model1D, t::Real) = model.results[_time_index(model, t)]
+_state(model::AbstractModel, t::Real) = model.results[_time_index(model, t)]
 
-function _state(model::Model1D, ::Nothing)
+function _state(model::AbstractModel, ::Nothing)
     model.steady === nothing &&
         throw(ArgumentError("The steady state has not been computed: use steady_state!(model) first"))
     return model.steady
@@ -1023,7 +1030,7 @@ end
 Pore-water concentration (mol m⁻³) of species `name` at the nodes, at output time `t` (s)
 or, without `t`, at steady state ([`steady_state!`](@ref)).
 """
-function concentration(model::Model1D, name::AbstractString, t::Union{Real,Nothing}=nothing)
+function concentration(model::AbstractModel, name::AbstractString, t::Union{Real,Nothing}=nothing)
     i = findfirst(s -> s.name == name, model.species)
     i === nothing && throw(ArgumentError("Unknown species \"$name\""))
     return _state(model, t)[i, :]
@@ -1057,7 +1064,7 @@ end
 Electric potential (V) at the nodes, at output time `t` (s) or, without `t`, at steady state
 ([`steady_state!`](@ref)).
 """
-electric_potential(model::Model1D, t::Union{Real,Nothing}=nothing) = _state(model, t)[end, :]
+electric_potential(model::AbstractModel, t::Union{Real,Nothing}=nothing) = _state(model, t)[end, :]
 
 """
     selected_output(model, t) -> Dict{String, Vector{Float64}}
@@ -1109,7 +1116,7 @@ function current_density(model::Model1D, t::Union{Real,Nothing}=nothing)
         r = d.cell_region[k]
         Δψ = d.f_RT * (u[iφ, k + 1] - u[iφ, k])
         for s in 1:(d.nspecies)
-            i[k] += d.z[s] * species_edge_flux(d, s, r, u[s, k], u[s, k + 1], Δψ, q * h, q) / h
+            i[k] += d.z[s] * species_edge_flux(d, s, r, u[s, k], u[s, k + 1], Δψ, q * h, d.dispersivity[r] * abs(q)) / h
         end
     end
     return FARADAY .* i
@@ -1168,11 +1175,12 @@ function species_flux(model::Model1D, name::AbstractString, t::Union{Real,Nothin
         r = d.cell_region[k]
         c = (u[s, k] + u[s, k + 1]) / 2
         Δφ = u[iφ, k + 1] - u[iφ, k]
-        total[k] = species_edge_flux(d, s, r, u[s, k], u[s, k + 1], d.f_RT * Δφ, q * h, q) / h
+        D_D = d.dispersivity[r] * abs(q)
+        total[k] = species_edge_flux(d, s, r, u[s, k], u[s, k + 1], d.f_RT * Δφ, q * h, D_D) / h
         darcy[k] = d.q_darcy[] * c
         electroosmosis[k] = q_eo * c
         electromigration[k] = -d.Deff[s, r] * d.z[s] * d.f_RT * c * Δφ / h
-        dispersion[k] = -d.dispersivity[r] * abs(q) * (u[s, k + 1] - u[s, k]) / h
+        dispersion[k] = -D_D * (u[s, k + 1] - u[s, k]) / h
     end
     diffusion = total .- darcy .- electroosmosis .- electromigration .- dispersion
     return (; total, darcy, electroosmosis, electromigration, dispersion, diffusion)
