@@ -27,6 +27,7 @@ using ExtendableGrids:
     BFaceNodes,
     BFaceRegions,
     NumBFaceRegions
+using LinearAlgebra: lu
 using LinearSolve: LinearSolve, UMFPACKFactorization
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
@@ -55,6 +56,7 @@ include("phreeqcrm/capi.jl")
 include("chemistry.jl")
 include("coupling.jl")
 include("models/model1d.jl")
+include("models/model2d.jl")
 
 using .LibPhreeqcRM: set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 
@@ -67,7 +69,8 @@ export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
 export WaterDissociation, PhreeqcRM, transported_species
-export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
+export Model1D,
+    Model2D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
 export solve_flow!, steady_state!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
 export debye_ratio
 export set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
