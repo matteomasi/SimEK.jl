@@ -3,6 +3,7 @@
 ```@docs
 SimEK
 Model1D
+Model2D
 solve_flow!
 run!
 steady_state!
@@ -12,6 +13,7 @@ steady_state!
 
 ```@docs
 coordinates(::Model1D)
+coordinates(::Model2D)
 output_times
 concentration
 electric_potential
