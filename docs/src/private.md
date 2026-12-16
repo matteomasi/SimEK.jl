@@ -9,6 +9,7 @@ to change without notice and should not be relied upon by external code.
 
 ```@docs
 SimEK.TransportProblem
+SimEK.residual_geometry
 SimEK.NPPData
 SimEK.solve_transport
 SimEK.solve_potential

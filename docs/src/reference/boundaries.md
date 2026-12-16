@@ -25,4 +25,5 @@ NoFlux
 ```@docs
 sg_flux
 SimEK.species_edge_flux
+SimEK.edge_dispersion
 ```
