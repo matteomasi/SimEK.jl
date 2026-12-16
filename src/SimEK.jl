@@ -13,7 +13,7 @@ Models are organised by spatial dimension (`Model1D`, `Model2D`, `Model3D`).
 module SimEK
 
 using ExtendableGrids: ExtendableGrids, ExtendableGrid, simplexgrid, num_cells, Coordinates, CellRegions, NumCellRegions
-using LinearSolve: UMFPACKFactorization
+using LinearSolve: LinearSolve, UMFPACKFactorization
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
 using PrecompileTools: @compile_workload, @setup_workload
@@ -52,7 +52,7 @@ export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
 export WaterDissociation, PhreeqcRM, transported_species
 export Model1D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
-export solve_flow!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
+export solve_flow!, steady_state!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
 export debye_ratio
 export set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 export Chemistry, aqueous_species, species_concentrations, set_species_concentrations!, component_concentrations
@@ -87,6 +87,8 @@ export react!, selected_output
         voltage(model, 2.0)
         current_density(model, 2.0)
         amount(model, "S1", 2.0)
+        steady_state!(model; progress=false)
+        concentration(model, "S1")
         sprint(show, MIME("text/plain"), model)
         run!(workload_model(grid, 2; current=true), [1.0]; progress=false)
         run!(workload_model(grid, 2; potential=Poisson()), [1.0]; progress=false)

@@ -46,6 +46,9 @@
 #     −∇·(∇φ) = 0                              Laplace equation (uniform conductivity)
 # The formulation is selected at run time by a field of the callback data, so that all
 # formulations share the compiled code of the time integration.
+# At steady state (`solve_steady`), the storage terms vanish. With the Electroneutrality
+# formulation, the charge conservation of the nodes whose concentrations are computed is then
+# replaced by local electroneutrality, Σᵢ zᵢ cᵢ = 0.
 
 """
     PROGRESS_INTERVAL
@@ -107,6 +110,9 @@ struct NPPData
     # Water dissociation (see `WaterDissociation`)
     water_rate::Float64             # rate constant k (m³ mol⁻¹ s⁻¹), zero without the reaction
     water_Kw::Float64               # ionic product of water K_w (mol² m⁻⁶)
+    # Steady state (see `solve_steady`): nodes at which local electroneutrality replaces the
+    # charge balance; empty in the transient problem
+    electroneutral::Vector{Bool}
 end
 
 # Electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁) from the potentials of the state `u`
@@ -206,8 +212,8 @@ end
 npp_reaction!(f, u, node, d::NPPData) = node_reaction!(f, u, node.index, node.region, d)
 
 # Reaction terms of node k in a cell of domain r: the rate of water dissociation in the mass
-# balances of H+ and OH-, the charge density in the Poisson equation, and the penalty term
-# that sets φ = 0 at the reference node
+# balances of H+ and OH-, the charge density in the Poisson equation, local electroneutrality
+# at steady state, and the penalty term that sets φ = 0 at the reference node
 function node_reaction!(f, u, k, r, d::NPPData)
     iφ = d.nspecies + 1
     if d.water_rate > 0
@@ -217,6 +223,11 @@ function node_reaction!(f, u, k, r, d::NPPData)
     end
     if d.formulation == POISSON
         f[iφ] = -d.porosity[r] * sum(d.z[i] * u[i] for i in 1:(d.nspecies))
+    elseif !isempty(d.electroneutral) && d.electroneutral[k]
+        # The penalty factor makes the charge balance of the node negligible, so that
+        # electroneutrality replaces it, as the fixed values replace the equations at the
+        # boundaries
+        f[iφ] += PENALTY * sum(d.z[i] * u[i] for i in 1:(d.nspecies))
     end
     k == d.reference && (f[iφ] += PENALTY * u[iφ])
     return nothing
@@ -430,13 +441,19 @@ function TransportProblem(
         index("OH-"),
         water_dissociation === nothing ? 0.0 : water_dissociation.rate,
         water_dissociation === nothing ? 0.0 : ionic_product(water_dissociation),
+        Bool[],
     )
-    # The production at compartments under voltage control couples the compartment node with
-    # its neighbour; it is assembled by VoronoiFVM as a generic operator.
-    generic = any(electrode_current) ? (; generic=npp_generic!, generic_sparsity=npp_generic_sparsity) : (;)
-    system = VoronoiFVM.System(
+    return TransportProblem(npp_system(grid, data), data, Vector{Float64}(scales), x)
+end
+
+# VoronoiFVM system of the Nernst–Planck equations with the callback data `data`. The
+# production at compartments under voltage control couples the compartment node with its
+# neighbour; it is assembled by VoronoiFVM as a generic operator.
+function npp_system(grid::ExtendableGrid, data::NPPData)
+    generic = any(data.electrode_current) ? (; generic=npp_generic!, generic_sparsity=npp_generic_sparsity) : (;)
+    return VoronoiFVM.System(
         grid;
-        species=collect(1:(nspecies + 1)),
+        species=collect(1:(data.nspecies + 1)),
         flux=npp_flux!,
         storage=npp_storage!,
         reaction=npp_reaction!,
@@ -446,7 +463,6 @@ function TransportProblem(
         unknown_storage=:dense,
         generic...,
     )
-    return TransportProblem(system, data, Vector{Float64}(scales), x)
 end
 
 # Progress report
@@ -480,14 +496,31 @@ function show_runtimes(p::Progress, transport::Real, reactions::Real)
     return nothing
 end
 
+# Progress of the continuation of the steady state (see `solve_steady`): the parameter λ (0 to
+# 1) as a percentage, and the numbers of continuation steps and Newton iterations
+function show_continuation!(p::Progress, λ, steps, iterations; final=false)
+    elapsed = time() - p.start
+    final || elapsed - p.last >= p.interval || return nothing
+    message = @sprintf(
+        "  Continuation %3.0f %% (%d steps, %d Newton iterations), %.1f s elapsed", 100λ, steps, iterations, elapsed
+    )
+    print(p.io, "\r", rpad(message, 72))
+    final && println(p.io)
+    flush(p.io)
+    p.last = elapsed
+    return nothing
+end
+
 # Callback after each accepted time step: progress report and update of the water flux.
 # The water flux is held fixed over each step; under current control, it changes with the
-# potential of the boundary.
+# potential of the boundary. The update is not declared as a discontinuity of the derivative:
+# the water flux changes continuously with the potential, and FBDF would otherwise restart at
+# first order after each step, discarding the history of the multistep method.
 function step_callback(p::Progress, data::NPPData; progress::Bool, water_update::Bool)
     function affect!(integrator)
         progress && show_progress!(p, integrator.t)
         water_update && update_water_flux!(data, integrator.u)
-        SciMLBase.u_modified!(integrator, false)
+        SciMLBase.derivative_discontinuity!(integrator, false)
         return nothing
     end
     return SciMLBase.DiscreteCallback((u, t, integrator) -> true, affect!; save_positions=(false, false))
@@ -707,4 +740,139 @@ function solve_transport(
     end
     progress && show_progress!(report, sol.t[end]; final=true)
     return [reshape(solve_potential!(u, problem, f, state, tk), nunknowns, nnodes) for (u, tk) in zip(sol.u, sol.t)]
+end
+
+@doc raw"""
+    solve_steady(problem, u0, electroneutral; progress=false) -> Matrix{Float64}
+
+Compute the steady state of the transport problem by Newton's method, starting from the
+state `u0` (one row per unknown, one column per node), and return it in the same form.
+`electroneutral` has one value per node; `progress=true` shows the progress of the
+continuation.
+
+With the Electroneutrality formulation, the potential equation at steady state is the sum of
+the mass balances weighted by the charge numbers, and the system is singular. At the nodes
+where `electroneutral` is true, this equation is therefore replaced by local
+electroneutrality, ``\sum_i z_i c_i = 0``, imposed by a penalty term.
+
+Newton's method is combined with a continuation in the effective diffusion coefficients,
+``D_i^*(\lambda) = (1 - \lambda) \bar{D}^* + \lambda D_i^*``, where ``\bar{D}^*`` is the mean
+coefficient of the species in each domain and ``\lambda`` increases from 0 to 1. The solution
+for ``\lambda = 0`` starts from `u0` with negative concentrations set to zero, and its first
+updates are damped; each further step starts from the previous solution. The step of
+``\lambda`` is doubled after convergence and halved otherwise (see [`steady_newton!`](@ref)).
+An error is raised if Newton's method does not converge for ``\lambda = 0`` or if the step
+falls below ``10^{-4}``.
+
+The water flux is held at its value for `u0`; this is exact where the electroosmotic flux
+depends only on the potentials prescribed at the boundaries.
+"""
+function solve_steady(
+    problem::TransportProblem, u0::AbstractMatrix, electroneutral::AbstractVector{Bool}; progress::Bool=false
+)
+    d = problem.data
+    data = steady_data(d, electroneutral)
+    update_water_flux!(data, u0)
+    nunknowns, nnodes = size(u0)
+    Deff_mean = sum(d.Deff; dims=1) ./ d.nspecies     # mean effective diffusion coefficient of each domain
+    newton = SteadyNewton(npp_system(problem.system.grid, data), problem.scales, nnodes)
+    # Initial state, without negative concentrations
+    u = vec(Matrix{Float64}(u0))
+    u[newton.concentration] .= max.(u[newton.concentration], 0.0)
+    report = Progress(0.0, 1.0)
+    data.Deff .= Deff_mean
+    # The initial state may be far from the steady state, for example across a front of H+
+    # and OH-; the first steps of Newton's method are therefore damped
+    iterations = steady_newton!(u, newton; damping=0.5)
+    iterations > 0 || error("The steady state could not be computed: no convergence for equal diffusion coefficients")
+    λ, Δλ, steps = 0.0, 0.1, 0
+    while λ < 1
+        λ_next = min(λ + Δλ, 1.0)
+        data.Deff .= (1 - λ_next) .* Deff_mean .+ λ_next .* d.Deff
+        trial = copy(u)
+        n = steady_newton!(trial, newton)
+        if n > 0
+            u, λ, steps, iterations = trial, λ_next, steps + 1, iterations + n
+            Δλ *= 2
+        else
+            Δλ /= 2
+            Δλ >= 1.0e-4 || error(
+                "The steady state could not be computed: no convergence of the continuation in the diffusion " *
+                "coefficients beyond λ = $λ (0 to 1)",
+            )
+        end
+        progress && show_continuation!(report, λ, steps, iterations)
+    end
+    progress && show_continuation!(report, λ, steps, iterations; final=true)
+    return reshape(u, nunknowns, nnodes)
+end
+
+# Data of Newton's method for the steady state: the VoronoiFVM system with the callback data
+# of the steady state, the linear solver (UMFPACK), the characteristic scale of each unknown
+# and the positions of the concentrations in the state vector
+struct SteadyNewton{S,C}
+    system::S
+    linear::C
+    scale::Vector{Float64}
+    concentration::Vector{Bool}
+end
+
+function SteadyNewton(system, scales, nnodes)
+    nunknowns = length(scales)
+    n = nunknowns * nnodes
+    linear = LinearSolve.init(
+        LinearSolve.LinearProblem(sparse(1:n, 1:n, ones(n)), zeros(n)), UMFPACKFactorization(); verbose=false
+    )
+    concentration = [mod1(k, nunknowns) < nunknowns for k in 1:n]
+    return SteadyNewton(system, linear, repeat(scales, nnodes), concentration)
+end
+
+@doc raw"""
+    steady_newton!(u, newton; damping=1.0, maxiters=30, tolerance=1e-10) -> Int
+
+Solve the steady equations by Newton's method, starting from the state vector `u`, which is
+replaced by the solution. Return the number of iterations, or 0 if the method does not
+converge in `maxiters` iterations.
+
+The step of each iteration is the Newton update multiplied by a factor ``\alpha \le 1``.
+The factor is reduced so that no concentration falls below ``-\epsilon s_k``, where
+``s_k`` is the characteristic scale of the unknown and ``\epsilon = 10^{-10}``: each
+concentration moves at most 99 % of the way to this bound (fraction to the boundary). The
+equations have non-physical solutions with negative concentrations; for example, the
+equilibrium of water dissociation, ``c_\mathrm{H} c_\mathrm{OH} = K_w``, is also satisfied
+by two negative concentrations. Starting from non-negative concentrations, the iteration
+remains on the physical branch. The factor is further limited by `damping`, which is
+multiplied by 1.5 at each iteration up to 1. The iteration has converged when the full
+Newton update is smaller than `tolerance` times the scales of all unknowns.
+"""
+function steady_newton!(u, newton::SteadyNewton; damping=1.0, maxiters=30, tolerance=1.0e-10)
+    (; system, linear, scale, concentration) = newton
+    ϵ = 1.0e-10
+    for iteration in 1:maxiters
+        residual, jacobian = VoronoiFVM.evaluate_residual_and_jacobian(system, reshape(u, system))
+        linear.A = sparse(jacobian)
+        linear.b = VoronoiFVM.dofs(residual)
+        solution = LinearSolve.solve!(linear)
+        SciMLBase.successful_retcode(solution) || return 0
+        δ = solution.u                  # u − δ is the Newton iterate
+        α = damping
+        for k in eachindex(u)
+            concentration[k] && δ[k] > 0 || continue
+            α = min(α, 0.99 * (u[k] + ϵ * scale[k]) / δ[k])
+        end
+        update = maximum(k -> abs(δ[k]) / scale[k], eachindex(δ))
+        isfinite(update) || return 0
+        u .-= α .* δ
+        α == 1 && update <= tolerance && return iteration
+        damping = min(1.0, 1.5 * damping)
+    end
+    return 0
+end
+
+# Callback data of the steady state: a copy of `d` with its own effective diffusion
+# coefficients, which are changed by the continuation, and the nodes of local
+# electroneutrality. The water flux is shared with `d`.
+function steady_data(d::NPPData, electroneutral::AbstractVector{Bool})
+    replaced = Dict(:Deff => copy(d.Deff), :electroneutral => Vector{Bool}(electroneutral))
+    return NPPData((get(replaced, name, getfield(d, name)) for name in fieldnames(NPPData))...)
 end

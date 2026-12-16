@@ -146,7 +146,9 @@ When the model is coupled with PhreeqcRM, the other arguments are interpreted as
 The model is run with [`run!`](@ref). The results are then evaluated at the times in
 [`output_times`](@ref) with [`concentration`](@ref), [`electric_potential`](@ref),
 [`voltage`](@ref), [`current_density`](@ref), [`water_flow`](@ref) and
-[`electroosmotic_flow`](@ref).
+[`electroosmotic_flow`](@ref). Alternatively, the steady state is computed directly with
+[`steady_state!`](@ref), and it is evaluated with the same functions without a time
+argument.
 
 # Example
 The set-up consists of a column of 10 cm and two reservoirs at its ends. The column contains
@@ -188,6 +190,7 @@ mutable struct Model1D
     times::Vector{Float64}
     results::Vector{Matrix{Float64}}
     head::Union{Vector{Float64},Nothing}    # piezometric head at the nodes (m); nothing until the flow is solved
+    steady::Union{Matrix{Float64},Nothing}  # steady state (unknowns × nodes); nothing until it is computed
 end
 
 function Model1D(
@@ -292,6 +295,7 @@ function Model1D(
         0.0,
         [0.0],
         [copy(state)],
+        nothing,
         nothing,
     )
     # Without hydraulic conductivity and electroosmotic permeability, water cannot flow, and
@@ -732,6 +736,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
     print(
         io, "\n  Potential: ", nameof(typeof(m.potential)), "; λ_D,max / h_min = ", round(debye_ratio(m); sigdigits=3)
     )
+    m.steady === nothing || print(io, "\n  Steady state: computed (results without a time argument)")
     return nothing
 end
 
@@ -772,6 +777,15 @@ end
 
 # Whether water flows in a model whose flow has been solved
 _water_flows(model::Model1D) = model.problem.data.q_darcy[] != 0 || any(!iszero, model.problem.data.eo_weights)
+
+# Solution of the flow before the transport (`run!`, `steady_state!`), if it has not been
+# solved; the message is shown only if water flows
+function _solve_flow_first!(model::Model1D)
+    model.head === nothing || return nothing
+    solve_flow!(model)
+    _water_flows(model) && @info "Solving Darcy's flow"
+    return nothing
+end
 
 # Error if the flow of the model has not been solved
 function _check_flow(model::Model1D)
@@ -847,10 +861,7 @@ function run!(
         coupling_step === nothing && throw(ArgumentError("A model coupled with PhreeqcRM requires a `coupling_step`"))
         coupling_step > 0 || throw(ArgumentError("The coupling step must be positive"))
     end
-    if model.head === nothing
-        solve_flow!(model)
-        _water_flows(model) && @info "Solving Darcy's flow"
-    end
+    _solve_flow_first!(model)
     if model.chemistry === nothing
         states = solve_transport(model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress)
         for (k, tk) in enumerate(t)
@@ -894,6 +905,96 @@ function _run_coupled!(model::Model1D, times, coupling_step; solver, reltol, abs
     return nothing
 end
 
+@doc raw"""
+    steady_state!(model; progress=true) -> model
+
+Compute the steady state of the model by Newton's method and store it in the model. The
+result functions return the steady state when called without a time argument, for example
+`concentration(model, "Na+")` or `current_density(model)`; the output times and the
+transient results are not affected. If the water flow has not been solved, it is first
+solved by [`solve_flow!`](@ref).
+
+At steady state, the storage terms vanish. Since the reactions conserve charge, the
+potential equation of the [`Electroneutrality`](@ref) formulation is then the sum of the
+mass balances weighted by the charge numbers, and the system is singular. This equation is
+therefore replaced by local electroneutrality, ``\sum_i z_i c_i = 0``, at all nodes except
+those of [`Reservoir`](@ref) boundaries, where the concentrations are prescribed. If no
+boundary prescribes the potential, the reference node keeps the reference potential. The
+[`Poisson`](@ref) and [`Laplace`](@ref) formulations are used unchanged.
+
+Newton's method starts from the current state of the model, i.e., the initial state or the
+state at the last output time of [`run!`](@ref). It is combined with a continuation in which
+the diffusion coefficients of the species are changed in steps from their mean value to
+their own values (see [Steady state](@ref steady-state)). `progress=true` shows the progress
+of the continuation and the number of Newton iterations.
+
+The steady state is computed only under the following conditions:
+- The model is not coupled with PhreeqcRM and contains no electrode compartment
+  ([`Compartment`](@ref)); built-in reactions ([`WaterDissociation`](@ref)) are supported.
+- At least one boundary is a [`Reservoir`](@ref), or water flows through the column.
+  Otherwise, the steady concentrations depend on the amounts of the species and are not
+  unique.
+- Without water flow, the effective diffusion coefficients of all species are positive.
+- The electroosmotic flux does not depend on the potential inside the column, as it does
+  under current control or in layers with different ratios of electroosmotic permeability
+  to hydraulic conductivity.
+
+# Example
+```julia
+steady_state!(model)
+c = concentration(model, "Na+")         # mol m⁻³ at the nodes
+i = current_density(model)              # A m⁻² between neighbouring nodes
+```
+"""
+function steady_state!(model::Model1D; progress::Bool=true)
+    model.chemistry === nothing ||
+        throw(ArgumentError("The steady state of a model coupled with PhreeqcRM is not computed; use run!"))
+    any(b -> b isa Compartment, model.boundaries) &&
+        throw(ArgumentError("The steady state of a model with electrode compartments is not computed; use run!"))
+    _solve_flow_first!(model)
+    d = model.problem.data
+    w = d.eo_weights
+    any(!iszero, w) &&
+        !(all(d.fixed_potential) && allequal(w)) &&
+        throw(
+            ArgumentError(
+                "The steady state with an electroosmotic flux that depends on the potential inside the column " *
+                "is not implemented",
+            ),
+        )
+    q = water_flux(d, model.state)
+    q != 0 ||
+        any(b -> b isa Reservoir, model.boundaries) ||
+        throw(
+            ArgumentError(
+                "The steady state of a closed column (no reservoir and no water flow) is not unique; use run!"
+            ),
+        )
+    q == 0 &&
+        any(iszero, d.Deff) &&
+        throw(
+            ArgumentError(
+                "Without water flow, the steady state requires a positive effective diffusion coefficient of all " *
+                "species in all domains",
+            ),
+        )
+    model.steady = solve_steady(model.problem, model.state, _electroneutral_nodes(model); progress)
+    return model
+end
+
+# Nodes at which local electroneutrality replaces the potential equation at steady state
+# (Electroneutrality formulation): all nodes except those of reservoirs, where the
+# concentrations are prescribed, and the reference node
+function _electroneutral_nodes(model::Model1D)
+    nodes = fill(model.potential isa Electroneutrality, length(model.x))
+    for (b, k) in zip(model.boundaries, (1, length(model.x)))
+        b isa Reservoir && (nodes[k] = false)
+    end
+    reference = model.problem.data.reference
+    reference > 0 && (nodes[reference] = false)
+    return nodes
+end
+
 "Node coordinates (m) of the model."
 coordinates(model::Model1D) = model.x
 
@@ -906,24 +1007,37 @@ function _time_index(model::Model1D, t::Real)
     return k
 end
 
+# State (unknowns × nodes) at the output time t, or the steady state if t is nothing
+_state(model::Model1D, t::Real) = model.results[_time_index(model, t)]
+
+function _state(model::Model1D, ::Nothing)
+    model.steady === nothing &&
+        throw(ArgumentError("The steady state has not been computed: use steady_state!(model) first"))
+    return model.steady
+end
+
 """
     concentration(model, name, t) -> Vector{Float64}
+    concentration(model, name) -> Vector{Float64}
 
-Pore-water concentration (mol m⁻³) of species `name` at the nodes, at output time `t` (s).
+Pore-water concentration (mol m⁻³) of species `name` at the nodes, at output time `t` (s)
+or, without `t`, at steady state ([`steady_state!`](@ref)).
 """
-function concentration(model::Model1D, name::AbstractString, t::Real)
+function concentration(model::Model1D, name::AbstractString, t::Union{Real,Nothing}=nothing)
     i = findfirst(s -> s.name == name, model.species)
     i === nothing && throw(ArgumentError("Unknown species \"$name\""))
-    return model.results[_time_index(model, t)][i, :]
+    return _state(model, t)[i, :]
 end
 
 """
     amount(model, name, t) -> Float64
+    amount(model, name) -> Float64
 
 Amount of species `name` (mol per m² of cross-sectional area) dissolved in the pore water of
-the column and in the electrode compartments, at output time `t` (s).
+the column and in the electrode compartments, at output time `t` (s) or, without `t`, at
+steady state ([`steady_state!`](@ref)).
 """
-function amount(model::Model1D, name::AbstractString, t::Real)
+function amount(model::Model1D, name::AbstractString, t::Union{Real,Nothing}=nothing)
     c = concentration(model, name, t)
     x = model.x
     d = model.problem.data
@@ -938,10 +1052,12 @@ end
 
 """
     electric_potential(model, t) -> Vector{Float64}
+    electric_potential(model) -> Vector{Float64}
 
-Electric potential (V) at the nodes, at output time `t` (s).
+Electric potential (V) at the nodes, at output time `t` (s) or, without `t`, at steady state
+([`steady_state!`](@ref)).
 """
-electric_potential(model::Model1D, t::Real) = model.results[_time_index(model, t)][end, :]
+electric_potential(model::Model1D, t::Union{Real,Nothing}=nothing) = _state(model, t)[end, :]
 
 """
     selected_output(model, t) -> Dict{String, Vector{Float64}}
@@ -956,30 +1072,34 @@ end
 
 @doc raw"""
     voltage(model, t) -> Float64
+    voltage(model) -> Float64
 
 Return the voltage difference ``\phi_\mathrm{left} - \phi_\mathrm{right}`` (V) between the
-left and the right boundary of the column at output time `t` (s).
+left and the right boundary of the column at output time `t` (s) or, without `t`, at steady
+state ([`steady_state!`](@ref)).
 """
-function voltage(model::Model1D, t::Real)
+function voltage(model::Model1D, t::Union{Real,Nothing}=nothing)
     φ = electric_potential(model, t)
     return φ[1] - φ[end]
 end
 
 @doc raw"""
     current_density(model, t) -> Vector{Float64}
+    current_density(model) -> Vector{Float64}
 
 Electric current density ``i = F \sum_i z_i J_i`` (A m⁻², per unit cross-sectional area of
-the medium) in the ``+x`` direction, at output time `t` (s). The values refer to the midpoints
-between neighbouring nodes, `(x[1:end-1] .+ x[2:end]) ./ 2`, and are computed from the
-discrete fluxes of the transport equations.
+the medium) in the ``+x`` direction, at output time `t` (s) or, without `t`, at steady state
+([`steady_state!`](@ref)). The values refer to the midpoints between neighbouring nodes,
+`(x[1:end-1] .+ x[2:end]) ./ 2`, and are computed from the discrete fluxes of the transport
+equations.
 
 With the [`Electroneutrality`](@ref) formulation, the current density is uniform. With the
 [`Poisson`](@ref) formulation, the displacement current is not included; it is negligible
 where the Debye length is not resolved by the grid.
 """
-function current_density(model::Model1D, t::Real)
+function current_density(model::Model1D, t::Union{Real,Nothing}=nothing)
     _check_flow(model)
-    u = model.results[_time_index(model, t)]
+    u = _state(model, t)
     d = model.problem.data
     iφ = d.nspecies + 1
     q = water_flux(d, u)
@@ -997,9 +1117,11 @@ end
 
 @doc raw"""
     species_flux(model, name, t) -> NamedTuple
+    species_flux(model, name) -> NamedTuple
 
 Flux of species `name` (mol m⁻² s⁻¹, per unit cross-sectional area of the porous medium) in the
-``+x`` direction at output time `t` (s), and the individual flux components. The values refer to the
+``+x`` direction at output time `t` (s) or, without `t`, at steady state
+([`steady_state!`](@ref)), and the individual flux components. The values refer to the
 midpoints between neighbouring nodes, as for [`current_density`](@ref). The named tuple
 contains the following vectors:
 
@@ -1030,11 +1152,11 @@ computed as the residual after subtracting the advective, electromigration and m
 dispersion contributions from the total flux. It therefore also accounts for the discretisation errors arising from the separate
 approximations of these contributions.
 """
-function species_flux(model::Model1D, name::AbstractString, t::Real)
+function species_flux(model::Model1D, name::AbstractString, t::Union{Real,Nothing}=nothing)
     s = findfirst(sp -> sp.name == name, model.species)
     s === nothing && throw(ArgumentError("Unknown species \"$name\""))
     _check_flow(model)
-    u = model.results[_time_index(model, t)]
+    u = _state(model, t)
     d = model.problem.data
     iφ = d.nspecies + 1
     q_eo = electroosmotic_flux(d, u)
@@ -1058,16 +1180,17 @@ end
 
 @doc raw"""
     water_flow(model, t) -> Float64
+    water_flow(model) -> Float64
 
 Water flux ``q`` (m s⁻¹, volume of water per unit cross-sectional area of the medium
-and time) in the ``+x`` direction at output time `t` (s): the sum of the Darcy flux
-([`darcy_flow`](@ref)) and of the electroosmotic flux ([`electroosmotic_flow`](@ref)); see
-the section Water flow of [`Model1D`](@ref). The mean pore-water velocity in a domain with 
-porosity ``n`` is ``q / n``.
+and time) in the ``+x`` direction at output time `t` (s) or, without `t`, at steady state
+([`steady_state!`](@ref)): the sum of the Darcy flux ([`darcy_flow`](@ref)) and of the
+electroosmotic flux ([`electroosmotic_flow`](@ref)); see the section Water flow of
+[`Model1D`](@ref). The mean pore-water velocity in a domain with porosity ``n`` is ``q / n``.
 """
-function water_flow(model::Model1D, t::Real)
+function water_flow(model::Model1D, t::Union{Real,Nothing}=nothing)
     _check_flow(model)
-    return water_flux(model.problem.data, model.results[_time_index(model, t)])
+    return water_flux(model.problem.data, _state(model, t))
 end
 
 @doc raw"""
@@ -1099,12 +1222,14 @@ end
 
 @doc raw"""
     electroosmotic_flow(model, t) -> Float64
+    electroosmotic_flow(model) -> Float64
 
-Electroosmotic flux ``q_{eo}`` (m s⁻¹) in the ``+x`` direction at output time `t` (s). In a
-uniform medium, it is ``k_{eo} (\phi_\mathrm{left} - \phi_\mathrm{right}) / L``; see the
-section Water flow of [`Model1D`](@ref) for a column of several layers.
+Electroosmotic flux ``q_{eo}`` (m s⁻¹) in the ``+x`` direction at output time `t` (s) or,
+without `t`, at steady state ([`steady_state!`](@ref)). In a uniform medium, it is
+``k_{eo} (\phi_\mathrm{left} - \phi_\mathrm{right}) / L``; see the section Water flow of
+[`Model1D`](@ref) for a column of several layers.
 """
-function electroosmotic_flow(model::Model1D, t::Real)
+function electroosmotic_flow(model::Model1D, t::Union{Real,Nothing}=nothing)
     _check_flow(model)
-    return electroosmotic_flux(model.problem.data, model.results[_time_index(model, t)])
+    return electroosmotic_flux(model.problem.data, _state(model, t))
 end
