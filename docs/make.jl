@@ -47,7 +47,12 @@ example_groups = [
         "benchmarks/1D/1D_complexation_phreeqc.jl" => "Surface complexation: PHREEQC benchmark",
         "benchmarks/1D/1D_dispersion_phreeqc.jl" => "Mechanical dispersion: PHREEQC benchmark",
     ],
-    "Other examples" => ["misc/1D_compartments_fixed_voltage.jl" => "1D setup with electrode compartments and controlled voltage"],
+    "2D benchmarks" => [
+        "benchmarks/2D/2D_steady_plume_analytical.jl" => "Coulombic interactions in a two-dimensional plume",
+        "benchmarks/2D/2D_steady_heterogeneous.jl" => "Flow-through with high-permeability inclusions",
+    ],
+    "Other examples" =>
+        ["misc/1D_compartments_fixed_voltage.jl" => "1D setup with electrode compartments and controlled voltage"],
 ]
 
 # Fingerprint of an example: the script, the files in the data/ folder next to it, the source
