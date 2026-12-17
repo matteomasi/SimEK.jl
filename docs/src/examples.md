@@ -11,15 +11,17 @@ They are organised into two groups:
 
 ## Benchmarks
 
-The benchmarks (`examples/benchmarks/1D/`) compare the results of SimEK with analytical
-solutions or with PHREEQC.
+The benchmarks (`examples/benchmarks/1D/` and `examples/benchmarks/2D/`) compare the
+results of SimEK with analytical solutions or with PHREEQC.
 
 - [Electromigration and electroosmosis of a trace cation](examples/benchmarks/1D/1D_trace_electromigration.md)
   (`1D_trace_electromigration.jl`): transport of a trace cation by electromigration and
   electroosmosis under a uniform electric field. The concentration profiles are compared
   with the analytical solution of [Ogata and Banks (1961)](@ref examples-references).
 - [Coulombic interactions in a flow-through column](examples/benchmarks/1D/1D_coulombic_interactions.md)
-  (`1D_coulombic_interactions.jl`): A MgCl₂ solution is injected into a column by imposing a hydraulic head gradient. The resulting concentration profiles and breakthrough curves are compared with analytical solutions to illustrate the effects of Coulombic interactions on solute transport.
+  (`1D_coulombic_interactions.jl`): A MgCl₂ solution is injected into a column by imposing a hydraulic head gradient. 
+  The resulting concentration profiles and breakthrough curves are compared with analytical 
+  solutions to illustrate the effects of Coulombic interactions on solute transport.
 - [Binary electrolyte, fixed voltage](examples/benchmarks/1D/1D_binary_fixed_potential.md)
   (`1D_binary_fixed_potential.jl`): steady-state transport of NaCl in a porous column under a
   potential difference of 0.5 V. The concentration and potential profiles are compared with
@@ -40,6 +42,14 @@ solutions or with PHREEQC.
   (`1D_dispersion_phreeqc.jl`): this benchmark verifies the implementation of mechanical dispersion 
   by simulating the injection of a MgCl₂ solution into a column, with no applied current, 
   for two values of the longitudinal dispersivity (1 mm and 10 mm).
+- [Coulombic interactions in a two-dimensional plume](examples/benchmarks/2D/2D_steady_plume_analytical.md)
+  (`2D_steady_plume_analytical.jl`): simulates the steady-state spreading of a NaCl injected 
+  under constant flow. It compares the transverse concentration and electric potential profiles 
+  obtained with and without Coulombic interactions against analytical solutions.
+- [Electrolyte plumes: Rolle et al. (2018) benchmark](examples/benchmarks/2D/2D_steady_heterogeneous.md)
+  (`2D_steady_heterogeneous.jl`): simulates the steady-state spreading of NaCl and MgCl₂ injected in 
+  a porous matrix with two inclusions of higher permeability, in the setup of the flow-through experiments simulated by
+  [Rolle et al. (2018)](@ref examples-references).
 
 ## Examples
 
@@ -69,3 +79,7 @@ or all together with `make examples`. The examples that use PhreeqcRM require th
 - Ogata, A., Banks, R.B., 1961. A solution of the differential equation of longitudinal
   dispersion in porous media. U.S. Geological Survey Professional Paper 411-A, A1–A7.
   [https://doi.org/10.3133/pp411A](https://doi.org/10.3133/pp411A)
+- Rolle, M., Sprocati, R., Masi, M., Jin, B., Muniruzzaman, M., 2018. Nernst–Planck-based
+  description of transport, Coulombic interactions, and geochemical reactions in porous
+  media: Modeling approach and benchmark experiments. Water Resour. Res. 54, 3176–3195.
+  [https://doi.org/10.1002/2017WR022344](https://doi.org/10.1002/2017WR022344)
