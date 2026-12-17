@@ -49,9 +49,10 @@ and the potential are returned at the nodes, or at given points, by [`concentrat
 and [`electric_potential`](@ref), and the fluxes in each element by
 [`species_flux`](@ref), [`current_density`](@ref) and [`water_flow`](@ref). The results are
 written to VTK files by [`write_vtk`](@ref). When Plots.jl is loaded, `plot(model, values)`
-draws a field given by its values at the nodes as a colour map, interpolated linearly on a
-regular raster of `resolution=(400, 400)` points along ``x`` and ``y``; `contourf(model,
-values)` draws filled contours.
+draws a field as a colour map on a regular raster of `resolution=(400, 400)` points along
+``x`` and ``y``. Values at the nodes are interpolated linearly, and values per element, such
+as a component of [`species_flux`](@ref), are drawn as constant within each element;
+`contourf(model, values)` draws filled contours.
 
 # Example
 A vertical section in which a tracer solution enters through the part `:source` of the left
@@ -373,11 +374,12 @@ function _at(model::Model2D, values, at::AbstractVector)
 end
 
 # Linear interpolation of the values at the nodes of a two-dimensional grid at the points
-# (x, y); `outside(p)` gives the value at a point outside the grid. The element that contains
-# each point is found by the cell finder of ExtendableGrids, which starts from the element of
-# the previous point. The tolerance on the barycentric coordinates is larger than the default
-# of the cell finder (1e-14), which round-off exceeds for some points on the boundary.
-function _interpolate(outside, g::ExtendableGrid, values, points)
+# (x, y), or, with `perelement`, the value of the element that contains each point;
+# `outside(p)` gives the value at a point outside the grid. The element that contains each
+# point is found by the cell finder of ExtendableGrids, which starts from the element of the
+# previous point. The tolerance on the barycentric coordinates is larger than the default of
+# the cell finder (1e-14), which round-off exceeds for some points on the boundary.
+function _interpolate(outside, g::ExtendableGrid, values, points; perelement::Bool=false)
     cells = g[CellNodes]
     finder = ExtendableGrids.CellFinder(g)
     xref, point = zeros(3), zeros(2)
@@ -391,8 +393,12 @@ function _interpolate(outside, g::ExtendableGrid, values, points)
             result[j] = outside(p)
             continue
         end
-        # Barycentric weights of the local nodes 1, 2 and 3
-        result[j] = xref[3] * values[cells[1, e]] + xref[1] * values[cells[2, e]] + xref[2] * values[cells[3, e]]
+        # Value of the element, or barycentric weights of the local nodes 1, 2 and 3
+        result[j] = if perelement
+            values[e]
+        else
+            xref[3] * values[cells[1, e]] + xref[1] * values[cells[2, e]] + xref[2] * values[cells[3, e]]
+        end
         start = e
     end
     return result
@@ -710,12 +716,19 @@ function _check_flow(model::Model2D)
 end
 
 """
-    coordinates(model::Model2D) -> Matrix{Float64}
+    coordinates(model::Model2D; elements=false) -> Matrix{Float64}
 
 Return the coordinates of the nodes of a two-dimensional model as a matrix with two rows,
-``x`` and ``y`` (m), and one column per node.
+``x`` and ``y`` (m), and one column per node. With `elements=true`, the centroids of the
+elements are returned, with one column per element; they locate the values given per
+element, such as those of [`species_flux`](@ref) and [`darcy_flow`](@ref).
 """
-coordinates(model::Model2D) = coordinates(model.grid)
+function coordinates(model::Model2D; elements::Bool=false)
+    xy = coordinates(model.grid)
+    elements || return xy
+    cells = model.grid.grid[CellNodes]
+    return [sum(xy[i, k] for k in view(cells, :, e)) / 3 for i in 1:2, e in axes(cells, 2)]
+end
 
 @doc raw"""
     head(model::Model2D) -> Vector{Float64}
