@@ -1,6 +1,7 @@
 using Test
 using SimEK
 using SimEK: RecipesBase
+using SpecialFunctions: erf
 
 const NACL_2D = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
 nacl_2d(c) = Dict("Na+" => c, "Cl-" => c)
@@ -359,6 +360,54 @@ end
     dispersion(hx, hy) = SimEK.edge_dispersion(d, 1, 1, e, qx * hx + qy * hy, hypot(hx, hy))
     @test dispersion(qx, qy) ≈ DL && dispersion(-qy, qx) ≈ DT
     @test dispersion(qx - qy, qy + qx) ≈ (DL + DT) / 2
+end
+
+@testset "Model2D: steady plume against the analytical solution" begin
+    # NaCl enters through a strip of the inlet into a section with uniform flow along x. With a
+    # mechanical dispersion that is the same for both ions, the NP model reduces to one
+    # equation for the electrolyte, with the effective diffusion coefficient
+    # 2 D*_Na D*_Cl / (D*_Na + D*_Cl), and the potential is -k (RT/F) ln(c/c_ref). Without
+    # longitudinal dispersion, the steady state is the solution for a strip source with
+    # images for the impervious boundaries, with x/q in place of time.
+    L, H, a, b = 0.2, 0.04, 0.015, 0.025
+    n, α_T, q = 0.4, 5.0e-5, 0.4 / 86400
+    cb, c0 = 0.1, 1.0
+    geometry = Geometry2D()
+    add_domain!(geometry, Rectangle(; width=L, height=H))
+    add_boundary!(geometry, :source, Segment((0.0, a), (0.0, b)))
+    medium = dispersive(1.0e-2, n, Dispersivity(; longitudinal=5.0e-4, transverse=α_T))
+    boundaries = (source=Inflow(nacl_2d(c0); water_flux=q), left=Inflow(nacl_2d(cb); water_flux=q), right=Outflow())
+    grid = mesh(geometry; h=(0.005, 1.0e-3))
+    np, ssm = (
+        Model2D(grid; species=NACL_2D, initial=nacl_2d(cb), medium, boundaries, potential) for
+        potential in (Electroneutrality(), Laplace())
+    )
+    steady_state!(np; progress=false)
+    steady_state!(ssm; progress=false)
+
+    function plume(y, D)
+        s = 2sqrt((D + α_T * q) * L / q)
+        f = sum(
+            erf((y - a + 2m * H) / s) - erf((y - b + 2m * H) / s) + erf((y + b + 2m * H) / s) -
+            erf((y + a + 2m * H) / s) for m in -3:3
+        )
+        return cb + (c0 - cb) * f / 2
+    end
+    D_star = [n * n * s.D for s in NACL_2D]
+    D_e = 2 * D_star[1] * D_star[2] / (D_star[1] + D_star[2])
+    k = (NACL_2D[1].D - NACL_2D[2].D) / (NACL_2D[1].D + NACL_2D[2].D)
+    RT_F = GAS_CONSTANT * 298.15 / FARADAY
+    outlet = [(L, y) for y in range(0, H; length=81)]
+    y = last.(outlet)
+    deviation(model, name, D) = maximum(abs, concentration(model, name; at=outlet) .- plume.(y, D)) / (c0 - cb)
+    @test deviation(np, "Na+", D_e) < 1.0e-2
+    @test deviation(ssm, "Na+", D_star[1]) < 1.0e-2 && deviation(ssm, "Cl-", D_star[2]) < 1.0e-2
+    φ_exact = -k * RT_F .* log.(plume.(y, D_e) ./ plume(0.0, D_e))     # zero at the reference node (L, 0)
+    @test maximum(abs, electric_potential(np; at=outlet) .- φ_exact) < 2.0e-2 * maximum(abs, φ_exact)
+    @test maximum(abs, electric_potential(ssm)) == 0
+    # The Coulombic interactions: the plume of NaCl lies between those of the two ions in the SSM
+    peak(model, name) = maximum(concentration(model, name; at=outlet))
+    @test peak(ssm, "Na+") > peak(np, "Na+") > peak(ssm, "Cl-")
 end
 
 @testset "Model2D: VTK files and plot recipe" begin
