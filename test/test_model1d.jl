@@ -856,7 +856,7 @@ end
     SimEK.show_runtimes(p, 12.34, 5.6)           # run times of a model coupled with PhreeqcRM
     @test occursin("Transport: 12.3 s, reactions: 5.6 s", String(take!(io)))
     SimEK.show_continuation!(p, 0.5, 3, 12; final=true)   # continuation of the steady state
-    @test occursin("Continuation  50 % (3 steps, 12 Newton iterations)", String(take!(io)))
+    @test occursin("Steady-state simulation  50 % (3 steps, 12 Newton iterations)", String(take!(io)))
 
     # The default interval is taken from the global setting
     default = SimEK.PROGRESS_INTERVAL[]

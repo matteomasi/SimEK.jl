@@ -584,13 +584,17 @@ function show_runtimes(p::Progress, transport::Real, reactions::Real)
     return nothing
 end
 
-# Progress of the continuation of the steady state (see `solve_steady`): the parameter λ (0 to
-# 1) as a percentage, and the numbers of continuation steps and Newton iterations
+# Steady state simulation progress (see `solve_steady`): shows the parameter λ (0 to
+# 1) as a percentage, the numbers of continuation steps, and Newton iterations
 function show_continuation!(p::Progress, λ, steps, iterations; final=false)
     elapsed = time() - p.start
     final || elapsed - p.last >= p.interval || return nothing
     message = @sprintf(
-        "  Continuation %3.0f %% (%d steps, %d Newton iterations), %.1f s elapsed", 100λ, steps, iterations, elapsed
+        "  Steady-state simulation %3.0f %% (%d steps, %d Newton iterations), %.1f s elapsed",
+        100λ,
+        steps,
+        iterations,
+        elapsed
     )
     print(p.io, "\r", rpad(message, 72))
     final && println(p.io)

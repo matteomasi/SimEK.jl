@@ -10,7 +10,7 @@ a model: an [`Interval1D`](@ref) in one dimension, and a [`Rectangle`](@ref) (do
 abstract type Shape end
 
 @doc raw"""
-    Interval1D(x₁, x₂)
+    Interval1D(x1, x2)
 
 Represent the part of the ``x`` axis between the coordinates ``x_1`` and ``x_2`` (m), with
 ``x_1 < x_2``. In a one-dimensional model, the extent of each domain is given by an interval
@@ -74,7 +74,7 @@ end
 _rounded(x::Real) = round(x; sigdigits=12)
 
 @doc raw"""
-    Segment(p₁, p₂)
+    Segment(p1, p2)
 
 Represent a line segment between the points ``p_1`` and ``p_2``, specified by their
 coordinates ``(x, y)`` (m). 

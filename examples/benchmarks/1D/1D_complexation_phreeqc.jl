@@ -222,7 +222,7 @@ end
 scatter!(p2, [NaN], [NaN]; color=:gray, label="PHREEQC", marker...)
 
 # (c) Contribution of each ion to the conductivity
-p3 = plot(; title="(c) Conductivity", xlabel="x (cm)", ylabel="σᵢ (S/m)", legend=:topright)
+p3 = plot(; title="(c) Conductivity", xlabel="x (cm)", ylabel=raw"$\sigma_i$ (S/m)", legend=:topright)
 for (name, col, label, f, color) in [ions; ("H+", "H", "H⁺", 1, "#E69F00")]
     plot!(p3, x .* 100, σ(z[name], D[name], concentration(model, name, t_end)) .* f; color, label)
     scatter!(p3, x_ref[marks] .* 100, σ(z[name], D[name], ref[col][marks]) .* f; color, label="", marker...)

@@ -222,7 +222,7 @@ xm = (x[1:(end - 1)] .+ x[2:end]) ./ 2          # midpoints between the nodes (f
 reference_symbol(p) = scatter!(p, [NaN], [NaN]; color=:gray, label="PHREEQC", marker...)
 
 # (a) Concentration of Mg²⁺ at the outlet
-p1 = plot(; title="(a) Mg²⁺ at the outlet, x = L", xlabel="pore volumes", ylabel="c/c₀", legend=:bottomright)
+p1 = plot(; title="(a) Mg²⁺ at the outlet, x = L", xlabel="pore volumes", ylabel=raw"$c/c_0$", legend=:bottomright)
 for (k, α) in enumerate(dispersivities)
     out = outlets[k]
     points = 1:4:length(out["time_s"])
@@ -233,7 +233,7 @@ end
 reference_symbol(p1)
 
 # (b) Concentration profiles of Mg²⁺
-p2 = plot(; title="(b) Mg²⁺, t = 0.6 pore volumes", xlabel="x (cm)", ylabel="c/c₀", legend=:bottomleft)
+p2 = plot(; title="(b) Mg²⁺, t = 0.6 pore volumes", xlabel="x (cm)", ylabel=raw"$c/c_0$", legend=:bottomleft)
 for (k, α) in enumerate(dispersivities)
     ref = profiles[k]
     points = 2:3:length(ref["x_m"])

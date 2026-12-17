@@ -23,12 +23,12 @@ k_v = -\frac{z F}{R T} D^* \left( \frac{\partial \phi}{\partial x} \right)
 - k_{eo} \left( \frac{\partial \phi}{\partial x} \right).
 ```
 
-With ``c(0, t) = c_{in}`` and ``c(x, 0) = 0``, the analytical solution on a semi-infinite
+With ``c(0, t) = c_\mathrm{in}`` and ``c(x, 0) = 0``, the analytical solution on a semi-infinite
 domain is ([Ogata and Banks, 1961](@ref trace-electromigration-references);
 [Acar et al., 1990](@ref trace-electromigration-references))
 
 ```math
-c(x, t) = \frac{c_{in}}{2} \left[ \operatorname{erfc}\left( \frac{x - k_v t}{2 \sqrt{D^* t}} \right)
+c(x, t) = \frac{c_\mathrm{in}}{2} \left[ \operatorname{erfc}\left( \frac{x - k_v t}{2 \sqrt{D^* t}} \right)
 + \exp\left( \frac{k_v x}{D^*} \right) \operatorname{erfc}\left( \frac{x + k_v t}{2 \sqrt{D^* t}} \right) \right],
 ```
 
@@ -95,7 +95,7 @@ function exact(x, t)
 end
 #md nothing #hide
 
-# Position where the concentration falls to cᵢₙ/2 (linear interpolation between nodes)
+# Position where the concentration falls to ``c_\mathrm{in}/2`` (linear interpolation between nodes)
 function half_point(x, c)
     i = findlast(>=(c_in / 2), c)
     return x[i] + (c_in / 2 - c[i]) * (x[i + 1] - x[i]) / (c[i + 1] - c[i])
@@ -118,7 +118,7 @@ end
 colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe)
 marker = (; markerstrokewidth=0, markersize=3.5)
 points = 1:10:length(x)
-p1 = plot(; title="Trace ion T⁺", xlabel="x (cm)", ylabel="c/cᵢₙ", xlims=(-1, 31), legend=:topright)
+p1 = plot(; title="Trace ion T⁺", xlabel="x (cm)", ylabel=raw"$c/c_\mathrm{in}$", xlims=(-1, 31), legend=:topright)
 for (k, t) in enumerate(times)
     plot!(
         p1,

@@ -210,7 +210,7 @@ end
 
 # (a) Breakthrough curves
 breakthrough(model, name) = [concentration(model, name, tk)[end] for tk in times]
-p1 = plot(; title="(a) Outlet, x = L", xlabel="t (d)", ylabel="c/cᵢₙ", legend=:bottomright)
+p1 = plot(; title="(a) Outlet, x = L", xlabel="t (d)", ylabel=raw"$c/c_\mathrm{in}$", legend=:bottomright)
 for (k, s) in enumerate(ions), (case, model, style) in cases
     c = breakthrough(model, s.name) ./ (ν[k] * c0)
     plot!(p1, times ./ 86400, c; color=colors[k], linestyle=style, label="SimEK, $(labels[s.name]), $case")
@@ -234,7 +234,9 @@ end
 scatter!(p2, [NaN], [NaN]; color=:gray, label="analytical", marker...)
 
 # (c) Concentrations
-p3 = plot(; title="(c) Concentration, $(time_label(t))", xlabel="x (cm)", ylabel="c/cᵢₙ", legend=:topright)
+p3 = plot(;
+    title="(c) Concentration, $(time_label(t))", xlabel="x (cm)", ylabel=raw"$c/c_\mathrm{in}$", legend=:topright
+)
 for k in eachindex(ions), (case, _, _) in cases
     Dk = case == "NP" ? D_e : D[k]
     scatter!(p3, x[points] .* 100, ogata_banks.(x[points], t, Dk) ./ c0; color=colors[k], label="", marker...)
