@@ -301,21 +301,25 @@ function _domain_shapes(eg::ExtendableGrid, n)
     return shapes
 end
 
-# Field of a two-dimensional model, given by its values at the nodes, as a colour map
-# (series type `:heatmap` by default; `contour` and `contourf` use the same data). The values
-# are interpolated linearly on a regular raster of `resolution` points along x and y; points
+# Field of a two-dimensional model, given by its values at the nodes or per element, as a
+# colour map (series type `:heatmap` by default; `contour` and `contourf` use the same data).
+# The values are evaluated on a regular raster of `resolution` points along x and y; points
 # outside the grid, which occur only with imported grids, are left blank.
 @recipe function f(model::Model2D, values::AbstractVector{<:Real})
     # The keyword `resolution` is removed from the attributes, which are passed to Plots.jl
     resolution = pop!(plotattributes, :resolution, (400, 400))
     g = model.grid.grid
     coord = g[Coordinates]
-    length(values) == size(coord, 2) ||
-        throw(ArgumentError("One value per node is required: got $(length(values)) values for $(size(coord, 2)) nodes"))
+    nodes, elements = size(coord, 2), size(g[CellNodes], 2)
+    length(values) in (nodes, elements) || throw(
+        ArgumentError("One value per node ($nodes) or per element ($elements) is required, got $(length(values))")
+    )
     x = collect(range(extrema(view(coord, 1, :))...; length=resolution[1]))
     y = collect(range(extrema(view(coord, 2, :))...; length=resolution[2]))
-    # Raster points row by row (x varies fastest); the matrix has one row per y
-    z = _interpolate(Returns(NaN), g, values, [(xi, yj) for yj in y for xi in x])
+    # Raster points row by row (x varies fastest); the matrix has one row per y. Values per
+    # node are interpolated linearly, values per element are constant within each element.
+    points = [(xi, yj) for yj in y for xi in x]
+    z = _interpolate(Returns(NaN), g, values, points; perelement=length(values) != nodes)
     seriestype --> :heatmap
     xguide --> "x (m)"
     yguide --> "y (m)"
