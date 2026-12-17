@@ -2,7 +2,7 @@
 # Flow-through 2D setup with high-permeability inclusions
 
 This benchmark reproduces the two flow-through experiments simulated by 
-[Rolle et al. (2018, Fig. 7)](@ref het-references) based on the experiments of 
+[Rolle et al. (2018)](@ref het-references) based on the experiments of 
 [Muniruzzaman et al. (2014)](@ref het-references). 
 In both experiments, an electrolyte is transported through a two-dimensional 
 porous medium containing two high-permeability inclusions. 
@@ -31,7 +31,7 @@ The two simulated cases are:
 | (b) | 0.44 mol/m³ MgCl₂ in 1.70 mol/m³ NaBr | 1.70 mol/m³ NaBr |
 
 The mechanical dispersion is described by a compound-specific dispersion model
-([Rolle et al. (2018, Fig. 7)](@ref het-references)), [`CompoundSpecific`](@ref), 
+([Rolle et al. (2018)](@ref het-references)), [`CompoundSpecific`](@ref), 
 with ``\delta`` = 6.2 and the grain diameter ``d = 0.01 \sqrt{K_h}`` (``d`` in m, ``K_h`` 
 in m/s). The tortuosity factor is assumed equal to the porosity.
 
