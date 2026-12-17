@@ -151,6 +151,12 @@ boundary_fluxes(model, r) = model.flow.boundary_flux[r, model.flow.boundary_leng
         qD = darcy_flow(model)
         @test sum(qD[1, regions .== 2]) / count(==(2), regions) > 1.5q_in
         @test maximum(abs, qD[:, regions .== 3]) < 0.1q_in
+        # The centroids of the elements lie in the domains of the elements
+        centroids = coordinates(model; elements=true)
+        @test size(centroids) == size(qD)
+        lenses, silt = centroids[:, regions .== 2], centroids[:, regions .== 3]
+        @test all(0.7 .< lenses[1, :] .< 0.9) && all(y -> 0.035 < y < 0.045 || 0.075 < y < 0.085, lenses[2, :])
+        @test all(0.85 .< silt[1, :] .< 0.95) && all(0.03 .< silt[2, :] .< 0.06)
     end
 
     # Without flow: a uniform head, equal to the prescribed one, or zero if no boundary
@@ -443,6 +449,15 @@ end
         @test size(z) == (30, 40) && extrema(x) == (0.0, 0.2) && extrema(y) == (0.0, 0.05)
         @test z ≈ [xi + 2yj for yj in y, xi in x] rtol = 1.0e-12
         @test only(series).plotattributes[:seriestype] == :heatmap && !haskey(only(series).plotattributes, :resolution)
+        # Values per element are constant within each element: with the value of the linear
+        # field at the centroid, the raster deviates from the field by less than its variation
+        # over an element
+        cells = model.grid.grid[SimEK.CellNodes]
+        centroid_values = [sum(xy[1, k] + 2xy[2, k] for k in view(cells, :, c)) / 3 for c in axes(cells, 2)]
+        series = RecipesBase.apply_recipe(Dict{Symbol,Any}(:resolution => (40, 30)), model, centroid_values)
+        x, y, z = only(series).args
+        @test all(in(Set(centroid_values)), z)
+        @test maximum(abs, z .- [xi + 2yj for yj in y, xi in x]) < 0.02
         @test_throws "One value per node" RecipesBase.apply_recipe(Dict{Symbol,Any}(), model, [1.0, 2.0])
     end
 end
