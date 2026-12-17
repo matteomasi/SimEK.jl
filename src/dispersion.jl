@@ -147,5 +147,7 @@ function transverse_dispersion(m::CompoundSpecific, q::Real, D::Real, n::Real)
 end
 
 # Description of the dispersion model in the summary of a model
-_summary(m::Dispersivity) = "α_L = $(m.longitudinal) m, α_T = $(m.transverse) m"
-_summary(m::CompoundSpecific) = "compound-specific, d = $(m.grain_size) m, δ = $(m.δ), β = $(m.β)"
+_summary(m::Dispersivity) = "α_L = $(_format(m.longitudinal)) m, α_T = $(_format(m.transverse)) m"
+function _summary(m::CompoundSpecific)
+    return "compound-specific model, d = $(_format(m.grain_size)) m, δ = $(_format(m.δ)), β = $(_format(m.β))"
+end

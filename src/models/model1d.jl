@@ -730,15 +730,27 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
     if m.head === nothing
         print(io, "\n  Darcy's flow: not solved (run solve_flow!)")
     else
-        d.q_darcy[] == 0 || print(io, "\n  Darcy flow: q_D = ", d.q_darcy[], " m/s")
-        any(!iszero, d.eo_weights) &&
-            print(io, "\n  Electroosmosis: q_eo = ", electroosmotic_flux(d, m.state), " m/s at t = ", m.time, " s")
+        d.q_darcy[] == 0 || print(io, "\n  Darcy flow: q_D = ", _format(d.q_darcy[]), " m/s")
+        any(!iszero, d.eo_weights) && print(
+            io,
+            "\n  Electroosmosis: q_eo = ",
+            _format(electroosmotic_flux(d, m.state)),
+            " m/s at t = ",
+            m.time,
+            " s",
+        )
     end
     m.chemistry === nothing ||
         print(io, "\n  Reactions: PhreeqcRM, ", length(m.chemistry.chemistry.components), " components")
     water = _water_dissociation(m.reactions)
-    water === nothing ||
-        print(io, "\n  Reactions: water dissociation, pKw = ", water.pKw, ", k = ", water.rate, " m³/(mol s)")
+    water === nothing || print(
+        io,
+        "\n  Reactions: water dissociation, pKw = ",
+        _format(water.pKw),
+        ", k = ",
+        _format(water.rate),
+        " m³/(mol s)",
+    )
     d.reference == 0 || print(io, "\n  reference potential: φ = 0 at x = ", x[d.reference], " m")
     print(
         io, "\n  Potential: ", nameof(typeof(m.potential)), "; λ_D,max / h_min = ", round(debye_ratio(m); sigdigits=3)

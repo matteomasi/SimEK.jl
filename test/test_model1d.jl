@@ -521,7 +521,7 @@ end
         ),
         potential=Laplace(),
     )
-    @test occursin("mechanical dispersion", sprint(show, MIME("text/plain"), model))
+    @test occursin("dispersion: α_L = 0.002 m", sprint(show, MIME("text/plain"), model))
     run!(solve_flow!(model), [1.0e6]; progress=false)
     q = water_flow(model, 1.0e6)
     for s in trace

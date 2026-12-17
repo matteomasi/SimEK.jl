@@ -318,11 +318,15 @@ applied_current_density(b::BoundaryCondition) = b.current_density
 applied_current_density(::Union{Outflow,Inflow,NoFlux}) = 0.0
 
 # Summary of a boundary condition for the display of a model
-_electric_summary(b) = fixed_potential(b) ? "φ = $(b.potential) V" : "i = $(b.current_density) A/m²"
-_summary(b::Reservoir) = "reservoir, $(_electric_summary(b)), head $(b.head) m"
-_summary(b::Compartment) = "compartment of $(b.volume) m³, $(_electric_summary(b)), head $(b.head) m"
-_summary(b::Outflow) = "outflow, head $(b.head) m"
-_summary(b::Inflow) = b.head === nothing ? "inflow, water flux $(b.water_flux) m/s" : "inflow, head $(b.head) m"
+function _electric_summary(b)
+    return fixed_potential(b) ? "φ = $(_format(b.potential)) V" : "i = $(_format(b.current_density)) A/m²"
+end
+_summary(b::Reservoir) = "reservoir, $(_electric_summary(b)), head $(_format(b.head)) m"
+_summary(b::Compartment) = "compartment of $(_format(b.volume)) m³, $(_electric_summary(b)), head $(_format(b.head)) m"
+_summary(b::Outflow) = "outflow, head $(_format(b.head)) m"
+function _summary(b::Inflow)
+    return b.head === nothing ? "inflow, water flux $(_format(b.water_flux)) m/s" : "inflow, head $(_format(b.head)) m"
+end
 _summary(::NoFlux) = "no flux"
 
 # Water condition of a boundary: (:head, h), with h the piezometric head (m), or (:flux, q),

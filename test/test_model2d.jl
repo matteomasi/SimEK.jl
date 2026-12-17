@@ -87,8 +87,8 @@ boundary_fluxes(model, r) = model.flow.boundary_flux[r, model.flow.boundary_leng
         text = sprint(show, MIME("text/plain"), model)
         kind = haskey(grid.grid, SimEK.XCoordinates) ? "tensor-product mesh" : "Delaunay triangular mesh"
         @test startswith(text, "Model2D: $(size(x, 1)) nodes, $(size(qD, 2)) elements ($kind")
-        @test occursin(":left    inflow, head 1.0 m; water flow 8e-06 m³/s in", text)
-        @test occursin(":right   outflow, head 0.0 m; water flow 8e-06 m³/s out", text)
+        @test occursin(":left    inflow, head 1 m; water flow 8e-06 m³/s in", text)
+        @test occursin(":right   outflow, head 0 m; water flow 8e-06 m³/s out", text)
     end
 
     # Layers in parallel: q = K Δh / L in each layer, and the total flow is the sum

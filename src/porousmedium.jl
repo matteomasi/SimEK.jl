@@ -56,12 +56,15 @@ struct PorousMedium
     end
 end
 
+# Number in the display of a model, with three significant digits
+_format(x::Real) = @sprintf("%.3g", x)
+
 # Summary of the properties for the display of a model
 function _summary(m::PorousMedium)
-    s = "n = $(m.porosity), τ = $(m.tortuosity), εr = $(m.relative_permittivity)"
-    m.hydraulic_conductivity == 0 || (s *= ", K_h = $(m.hydraulic_conductivity) m/s")
-    m.electroosmotic_permeability == 0 || (s *= ", k_eo = $(m.electroosmotic_permeability) m²/(V s)")
-    m.dispersion === nothing || (s *= ", mechanical dispersion: " * _summary(m.dispersion))
+    s = "n = $(_format(m.porosity)), τ = $(_format(m.tortuosity)), εr = $(_format(m.relative_permittivity))"
+    m.hydraulic_conductivity == 0 || (s *= ", K_h = $(_format(m.hydraulic_conductivity)) m/s")
+    m.electroosmotic_permeability == 0 || (s *= ", k_eo = $(_format(m.electroosmotic_permeability)) m²/(V s)")
+    m.dispersion === nothing || (s *= ", dispersion: " * _summary(m.dispersion))
     return s
 end
 

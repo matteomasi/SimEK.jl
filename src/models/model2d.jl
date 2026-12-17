@@ -761,13 +761,19 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model2D)
         print(io, "\n    ", rpad(repr(name), width), "  ", _summary(b))
         if m.flow !== nothing && !(b isa NoFlux)
             Q = m.grid.geometry.thickness * sum(m.flow.boundary_flux[r, :] .* m.flow.boundary_length[r, :])
-            print(io, "; water flow ", @sprintf("%.4g", abs(Q)), " m³/s ", Q > 0 ? "out" : "in")
+            print(io, "; water flow ", _format(abs(Q)), " m³/s ", Q > 0 ? "out" : "in")
         end
     end
     m.flow === nothing && print(io, "\n  Water flow: not solved (run solve_flow!)")
     water = _water_dissociation(m.reactions)
-    water === nothing ||
-        print(io, "\n  Reactions: water dissociation, pKw = ", water.pKw, ", k = ", water.rate, " m³/(mol s)")
+    water === nothing || print(
+        io,
+        "\n  Reactions: water dissociation, pKw = ",
+        _format(water.pKw),
+        ", k = ",
+        _format(water.rate),
+        " m³/(mol s)",
+    )
     print(io, "\n  Potential: ", nameof(typeof(m.potential)))
     k = m.problem.data.reference
     k == 0 ||
