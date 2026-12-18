@@ -38,7 +38,6 @@ electroneutrality is maintained in the pore water ([Rolle et al., 2018](@ref mod
 
 This page presents the mathematical formulation of the model and its numerical implementation.
 
-
 ## [Multicomponent transport](@id transport)
 
 The electrochemical potential ``\mu_i`` (J mol⁻¹) of an aqueous species ``i`` is:
@@ -80,8 +79,8 @@ The Darcy flux is described by Darcy's law:
 
 where ``K_h`` (m s⁻¹) is the hydraulic conductivity and ``h`` (m) the piezometric head.
 The electroosmotic flux is described in the [Electroosmosis](@ref electroosmosis) section,
-and the water flux in one dimension in the section
-[Water flux in one dimension](@ref water-flux-1d). When a mechanical dispersion model is
+and the water flux in the sections [Water flux in one dimension](@ref water-flux-1d) and
+[Water flow in two dimensions](@ref water-flow-2d). When a mechanical dispersion model is
 assigned to the porous medium (keyword `dispersion` of [`PorousMedium`](@ref)), the flux
 ``\mathbf{J}_i`` also includes mechanical dispersion, which is described in the section
 [Mechanical dispersion](@ref dispersion).
@@ -139,9 +138,26 @@ Two dispersion models are available:
   empirical exponent that accounts for incomplete mixing in the pore channels. In SimEK, 
   the coefficients are multiplied by the porosity, so that they apply per unit bulk area.
 
-In one dimension, only the longitudinal coefficient ``D_D^L`` is used. This coefficient is
-added to the effective diffusion coefficient in the concentration-gradient term of the
-Nernst–Planck equation, but not in the electromigration term.
+In one dimension, only the longitudinal coefficient ``D_D^L`` is considered. 
+In two dimensions, the longitudinal and transverse coefficients define the mechanical 
+dispersion tensor for the species ``i`` (m² s⁻¹):
+
+```math
+\mathbf{D}_{D,i} = D_{D,i}^T \, \mathbf{I}
++ \left( D_D^L - D_{D,i}^T \right) \frac{\mathbf{q} \, \mathbf{q}^\mathsf{T}}{|\mathbf{q}|^2},
+```
+
+where ``\mathbf{I}`` is the identity tensor; in the [`Dispersivity`](@ref) model,
+``D_{D,i}^T = D_D^T`` for all species. Mechanical dispersion is added to molecular diffusion
+in the concentration-gradient term of the Nernst–Planck equation, but does not affect the
+electromigration term:
+
+```math
+\mathbf{J}_i = -\left( D_i^* \mathbf{I} + \mathbf{D}_{D,i} \right) \nabla c_i
+- D_i^* \frac{z_i F}{R T} c_i \nabla \phi + \mathbf{q} c_i,
+```
+
+where ``\mathbf{D}_{D,i}`` reduces to ``D_D^L`` in one dimension.
 
 Mechanical dispersion transports the dissolved ions with the pore water and does not
 contribute directly to their electromigration mobility (see the constitutive equations in
@@ -221,6 +237,36 @@ held fixed over the step. In a uniform medium under voltage control, it depends 
 potentials prescribed at the boundaries and is therefore constant. In an electroneutral
 solution, the water flux carries no net charge and does not contribute to the current.
 
+### [Water flow in two dimensions](@id water-flow-2d)
+
+In two dimensions, electroosmosis is not implemented, so the water flux is given by the Darcy flux only. 
+For incompressible pore water and a rigid solid matrix, water-volume conservation requires 
+``\nabla \cdot \mathbf{q}_D = 0``. Combined with Darcy's law, this condition yields the steady-state 
+flow equation:
+
+```math
+\nabla \cdot \left( K_h \nabla h \right) = 0,
+```
+
+where ``K_h`` is uniform within each domain. To solve this equation, a flow condition must be
+specified at each boundary of the model. The following options are available:
+
+- **Prescribed head**: the piezometric head at the boundary is specified with the keyword
+  `head` of [`Reservoir`](@ref), [`Outflow`](@ref) or [`Inflow`](@ref). The water flux through
+  the boundary is then computed from the solution of the flow equation.
+- **Prescribed water flux**: the water flux entering the domain, normal to the boundary, is
+  specified with the keyword `water_flux` of [`Inflow`](@ref).
+- **Impermeable boundary**: the water flux is zero ([`NoFlux`](@ref)). This condition is applied
+  by default to the boundaries for which no condition is specified.
+
+If a water flux is prescribed at an [`Inflow`](@ref) boundary, at least one [`Reservoir`](@ref)
+or [`Outflow`](@ref) boundary must also be specified, so that water can leave the domain.
+
+The pore-water density and viscosity are assumed constant, so the flow is independent of 
+species concentrations and electric potential. The flow equation is therefore solved once, 
+before transport calculations begin, using [`solve_flow!`](@ref). The resulting Darcy flux 
+remains constant in time.
+
 ### [Water dissociation](@id water-dissociation)
 
 In electrokinetic remediation, electrolysis of water produces H⁺ at the anode and OH⁻ 
@@ -294,16 +340,21 @@ charge:
 ```math
 \nabla \cdot \mathbf{i} = 0, \qquad
 \mathbf{i} = F \sum_i z_i \mathbf{J}_i
-= -\sigma \nabla \phi - F \sum_i z_i D_i^* \nabla c_i,
+= -\sigma \nabla \phi - F \sum_i z_i \left( D_i^* \mathbf{I} + \mathbf{D}_{D,i} \right) \nabla c_i,
 \qquad \sigma = \frac{F^2}{R T} \sum_i z_i^2 D_i^* c_i ,
 ```
 
 where ``\mathbf{i}`` (A m⁻²) is the current density per unit bulk area of porous medium and
-``\sigma`` (S m⁻¹) the bulk electric conductivity. The advective and mechanical dispersion
-fluxes do not contribute to the current density, because they are proportional to
-``\sum_i z_i c_i`` and to ``\nabla \sum_i z_i c_i``, respectively, which vanish in an
-electroneutral solution.
-Under this condition, which is generally satisfied at the macroscopic scale, the formulation gives the same potential as the Poisson equation, and it yields a better-conditioned system of equations. In the current-controlled operating mode, the
+``\sigma`` (S m⁻¹) the bulk electric conductivity. The advective flux does not contribute to
+the current density, because it is proportional to ``\sum_i z_i c_i``, which vanishes in an
+electroneutral solution. If the mechanical dispersion tensor is the same for all species,
+the dispersive term is proportional to ``\nabla \sum_i z_i c_i`` and vanishes as well; the
+species-dependent transverse coefficients of the [`CompoundSpecific`](@ref) model, in
+contrast, contribute to the current density in two dimensions.
+
+Under the electroneutrality condition, which is generally satisfied at the macroscopic scale, 
+the formulation gives the same potential as the Poisson equation, and it yields a 
+better-conditioned system of equations. In the current-controlled operating mode, the
 applied current density is a boundary condition of the potential equation, and the use of
 this formulation is therefore mandatory if the current density is not zero (see
 [Boundary conditions](@ref boundary-conditions)).
@@ -337,9 +388,10 @@ solutions based on the constant-field approximation.
 
 The solution of the governing equations requires boundary conditions for the species
 concentrations, the electric potential and the water flow. The conditions are assigned to
-the named boundaries of the geometry, `left` and `right` in one dimension (keyword
-`boundaries` of [`Model1D`](@ref)). A boundary to which no condition is assigned is
-impermeable ([`NoFlux`](@ref)).
+the named boundaries of the geometry (keyword `boundaries` of [`Model1D`](@ref) and
+[`Model2D`](@ref)): `left` and `right` in one dimension, and in two dimensions the sides
+`left`, `right`, `bottom` and `top` of the outer boundary or named parts of these sides. A
+boundary to which no condition is assigned is [`NoFlux`](@ref).
 
 ### Reservoirs ([`Reservoir`](@ref))
 
@@ -437,9 +489,9 @@ At an impermeable and electrically insulating boundary, the fluxes of solutes, w
 ### Operating mode
 
 The system can be operated under either voltage control or current control. Under voltage
-control, the electric potential is prescribed at both boundaries. Under current control, the
-potential is prescribed at one boundary, and a current density ``i_\mathrm{app}`` (A m⁻²)
-is applied at the other one:
+control, the electric potential is prescribed at the boundaries in contact with the
+electrodes. Under current control, the potential is prescribed at one boundary, and a
+current density ``i_\mathrm{app}`` (A m⁻²) is applied at another one:
 
 ```math
 \mathbf{i} \cdot \boldsymbol{\nu}_\mathrm{in} = i_\mathrm{app},
@@ -449,7 +501,8 @@ where ``\boldsymbol{\nu}_\mathrm{in}`` is the unit normal vector pointing into t
 The applied current density is positive at the anode, where the current enters the domain,
 and negative at the cathode. In one dimension, the current density is consequently uniform
 along the column, and the potential at the boundary where the current is applied is part of
-the solution.
+the solution. In two dimensions, the applied current density is uniform along the boundary,
+and the potential at the boundary is part of the solution and varies along it.
 
 A system without an externally applied current can be represented either as a particular case of 
 current control, with ``i_\mathrm{app} = 0``, or by electrically insulating boundaries (inflow,
@@ -462,11 +515,12 @@ independently.
 ### [Reference potential](@id reference-potential)
 
 If the potential is not prescribed at any boundary, a reference potential of zero is
-assigned to a single node, called the reference node. By default, the reference node is the
-node of the first outflow boundary or, in the absence of an outflow boundary, the node of the
-left boundary. Alternatively, the reference node can be assigned with the keyword `reference`
-of [`Model1D`](@ref) to the node nearest to the specified coordinate. Since a change of the
-reference node shifts the potential by a constant, it does not affect the concentrations.
+assigned to a single node, called the reference node. By default, the reference node is a
+node of the first outflow boundary or, in the absence of an outflow boundary, a node of the
+first boundary (the left boundary in one dimension). Alternatively, the keyword `reference`
+of [`Model1D`](@ref) and [`Model2D`](@ref) assigns the reference node to the node nearest to
+a given coordinate ``x`` or point ``(x, y)``. Since a change of the reference node shifts the
+potential by a constant, it does not affect the concentrations.
 
 
 ## [Discretisation](@id discretisation)
@@ -483,8 +537,9 @@ J_{i,kl} = \frac{D_{h,i}}{h_{kl}} \left[ B(x_{i,kl})\, c_{i,k} - B(-x_{i,kl})\, 
 \qquad B(x) = \frac{x}{e^x - 1},
 ```
 
-where ``D_{h,i} = D_i^* + D_D^L`` is the hydrodynamic dispersion coefficient,
-``\Delta\phi_{kl} = \phi_l - \phi_k`` and ``q_{kl}`` the water flux from ``k`` to ``l``
+where ``D_{h,i} = D_i^* + D_{D,i}`` is the hydrodynamic dispersion coefficient along the
+edge, with ``D_{D,i} = D_D^L`` in one dimension, ``\Delta\phi_{kl} = \phi_l - \phi_k`` and
+``q_{kl}`` the water flux from ``k`` to ``l``
 ([`SimEK.species_edge_flux`](@ref)). The factor ``D_i^* / D_{h,i}`` in ``x_{i,kl}``
 ensures that the electromigration term contains the effective diffusion coefficient only;
 without mechanical dispersion, ``D_{h,i} = D_i^*``. The expression is exact for a constant
@@ -493,12 +548,49 @@ upwinding where electromigration or advection dominates.
 
 The modelled region may consist of several domains with different properties of the porous
 medium, for example layers of sand and clay. Each cell of the grid is assigned to one domain,
-and the ends of the domains are nodes of the grid ([`mesh`](@ref)). The flux along an edge is
-computed with the properties of the cell that contains the edge, and the storage term of a
-node is the sum of the contributions of the parts of its control volume that lie in the
-adjacent cells, each with the porosity of its cell. Because the pore-water concentrations and
-the potential are defined at the nodes, they are continuous at an interface between domains,
-and the fluxes across the interface are conserved.
+and the boundaries of the domains are nodes (one dimension) or edges (two dimensions) of the
+grid ([`mesh`](@ref)). The flux along an edge is computed with the properties of the cell
+that contains the edge, and the storage term of a node is the sum of the contributions of the
+parts of its control volume that lie in the adjacent cells, each with the porosity of its
+cell. Because the pore-water concentrations and the potential are defined at the nodes, they
+are continuous at an interface between domains, and the fluxes across the interface are
+conserved.
+
+### [Two-dimensional grids](@id discretisation-2d)
+
+In two dimensions, the cells of the grid are triangles, and the control volume of a node is
+bounded by the perpendicular bisectors of the edges that meet at the node (Voronoi cell).
+The flux between nodes ``k`` and ``l`` crosses the face shared by their control volumes, of
+length ``\sigma_{kl}`` (m). Each triangle that contains the edge contributes the part of the
+face that lies within it, computed with the properties of its domain and with its Darcy
+flux. On a boundary-conforming Delaunay grid, the coefficients ``\sigma_{kl} / h_{kl}`` are
+non-negative, which is required for the concentrations to remain non-negative
+([`Grid`](@ref)).
+
+The flow equation is discretised on the same grid. The head is interpolated linearly within
+each triangle, so that the Darcy flux of a triangle, ``-K_h \nabla h``, is uniform, and its
+component along an edge, ``q_{kl}``, equals the discrete water flux of the flow equation
+between the two nodes. The water fluxes in the transport equations therefore satisfy the
+water balance of each control volume exactly.
+
+The mechanical dispersion coefficient along an edge is the projection of the tensor
+``\mathbf{D}_{D,i}`` of the triangle onto the edge ([`SimEK.edge_dispersion`](@ref)):
+
+```math
+D_{D,i} = D_{D,i}^T + \left( D_D^L - D_{D,i}^T \right) \cos^2\theta,
+```
+
+where ``\theta`` is the angle between the edge and the Darcy flux. The dispersive flux along
+the edge is thus computed from the concentration gradient along the edge only; the
+contribution of the gradient perpendicular to the edge, given by the off-diagonal terms of
+the tensor, is neglected. The tensor is therefore represented exactly only where the edges
+are parallel or perpendicular to the flux, as on a tensor-product grid with the flow
+parallel to one of the axes. On a tensor-product grid with the flux at the angle ``\theta``
+to the ``x`` axis, the coefficient perpendicular to the flux is increased, and the
+coefficient along the flux decreased, by ``2 (D_D^L - D_{D,i}^T) \sin^2\theta \cos^2\theta``.
+For ``\theta`` = 10° and ``D_D^L = 10\, D_{D,i}^T``, for example, the transverse coefficient
+is increased by about 50 %. On a triangular grid, whose edges may have various orientations, the
+representation is approximate even for a uniform flux parallel to one of the axes.
 
 ### [Time integration](@id time-integration)
 
@@ -556,9 +648,11 @@ Newton's method requires an initial estimate close to the solution. The steady s
 therefore computed by continuation: the effective diffusion coefficients are changed in steps
 from their arithmetic mean in the domain, ``\bar{D}^*`` (m² s⁻¹), to the values of the
 species, ``D_i^*(\lambda) = (1 - \lambda)\, \bar{D}^* + \lambda D_i^*`` with ``\lambda``
-increasing from 0 to 1, and each step starts from the solution of the previous one. For
-``\lambda = 0`` and without applied current, the diffusion potential vanishes, and Newton's
-method converges from the current state of the model.
+increasing from 0 to 1, and each step starts from the solution of the previous one. In two
+dimensions, the transverse dispersion coefficients of the species are changed in the same way
+from their mean to their own values. For ``\lambda = 0`` and without applied current, the
+diffusion potential vanishes, and Newton's method converges from the current state of the
+model.
 
 The steady-state equations can also admit non-physical solutions with negative concentrations. For example, the water dissociation equilibrium, ``c_\mathrm{H} c_\mathrm{OH} = K_w``, is satisfied by both positive and negative concentration pairs. To prevent convergence to a non-physical solution, the Newton update is damped so that no concentration can decrease by more than 99% of its current value in a single iteration. Starting from non-negative concentrations, this constraint ensures that all subsequent iterates remain non-negative, preventing convergence to a solution with negative concentrations.
 The iteration terminates when the update of each unknown is smaller than ``10^{-10}`` times its characteristic scale,
@@ -566,7 +660,7 @@ i.e., the largest concentration of the species or ``R T / F`` for the potential.
 
 The steady state is not computed for models coupled with PhreeqcRM, where reactions are evaluated sequentially over time steps, or for models with electrode compartments, whose composition evolves over time. It is also not computed when the electroosmotic flux depends on the electric potential within the column. This is because the water flux is held constant during the steady-state calculation.
 
-For a unique steady state to exist, species must be exchanged across the column boundaries, either through a reservoir boundary or through water flow. In a closed column, the steady-state concentrations instead depend on the initial total amounts of each species.
+For a unique steady state to exist, species must be exchanged across the boundaries, either through a reservoir boundary or through water flow. In a closed system, the steady-state concentrations instead depend on the initial total amounts of each species.
 
 
 ## [Coupling with geochemical reactions](@id coupling)
