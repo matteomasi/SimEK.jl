@@ -174,7 +174,7 @@ model = Model1D(grid; species, initial=nacl(1.0),
 run!(model, [3600.0, 86400.0])                  # output after 1 h and 1 d
 c = concentration(model, "Na+", 86400.0)        # mol m⁻³ at the nodes
 φ = electric_potential(model, 86400.0)          # V at the nodes
-i = current_density(model, 86400.0)             # A m⁻² between neighbouring nodes
+i = current_density(model, 86400.0)             # current density (A m⁻²)
 ```
 """
 mutable struct Model1D <: AbstractModel
@@ -962,7 +962,7 @@ The steady state is computed only under the following conditions:
 ```julia
 steady_state!(model)
 c = concentration(model, "Na+")         # mol m⁻³ at the nodes
-i = current_density(model)              # A m⁻² between neighbouring nodes
+i = current_density(model)              # current density (A m⁻²)
 ```
 """
 function steady_state!(model::Model1D; progress::Bool=true)
