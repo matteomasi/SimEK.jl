@@ -20,7 +20,7 @@ electrode compartment of 4 L. The cathode compartment is assumed to be completel
 so the concentrations at ``x = L`` are fixed.
 
 Three surface reactions are defined
-([Sprocati et al., 2019](@ref complexation-references), Eqs. 18–20):
+([Sprocati et al., 2019](@ref complexation-references)):
 
 ```math
 \mathrm{SurfOH + H^+ \rightleftharpoons SurfOH_2^+}, \qquad \log K = 3.8,
@@ -106,6 +106,7 @@ END
 
 # Create an instance of PhreeqcRM and read the database, and the input file.
 reactions = PhreeqcRM(; database, input)
+#md nothing #hide
 
 # Get the list of all aqueous species (except water) to be transported.
 # The default diffusion coefficient of 10⁻⁹ m²/s is assigned to the

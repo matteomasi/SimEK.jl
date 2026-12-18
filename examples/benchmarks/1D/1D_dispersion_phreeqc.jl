@@ -84,6 +84,7 @@ END
 
 # Create an instance of PhreeqcRM and read the database, and the input file.
 reactions = PhreeqcRM(; database, input)
+#md nothing #hide
 
 # Get the list of all aqueous species (except water) to be transported.
 # The default diffusion coefficient of 10⁻⁹ m²/s is assigned to the
@@ -97,6 +98,7 @@ i_h = 8.0e-3                           # hydraulic head gradient (–)
 c0 = 1.0                               # Mg²⁺ in the inflow (mol/m³)
 dispersivities = [1.0e-3, 1.0e-2]      # m
 ref_files = ["1mm", "10mm"]            # suffixes of the reference files (dispersivities in mm)
+#md nothing #hide
 
 # Define the geometry and create the mesh. 
 # The column consists of a single domain, discretised on a uniform grid of 0.25 mm.
@@ -133,6 +135,7 @@ for (α, model) in zip(dispersivities, models) #src
     @printf("Dispersivity α_L = %.0f mm\n", α * 1000) #src
     run!(model, times; coupling_step=Δt) #src
 end #src
+#md foreach(solve_flow!, models) #hide
 #md for model in models
 #md     run!(model, times; coupling_step=Δt, progress=false)
 #md end
@@ -163,6 +166,7 @@ outlets = [read_table(joinpath(data, "1D_dispersion_phreeqc_outlet_$suffix.tsv")
 #
 # where ``D_i`` are the diffusion coefficients in water; it is integrated from the inlet,
 # where ``\phi = 0``.
+#hide-begin
 D = Dict(s.name => s.D for s in species)
 z = Dict(s.name => s.z for s in species)
 RT_F = GAS_CONSTANT * 298.15 / FARADAY
@@ -179,6 +183,7 @@ function zero_current_potential(ref)
     end
     return φ
 end
+#hide-end
 #md nothing #hide
 
 # Maximum deviations from PHREEQC: the concentrations relative to the inflow concentration #src

@@ -1,12 +1,11 @@
 #=
 # Binary electrolyte under a fixed current
 
-The set-up consists of a 1 cm column of a water-saturated porous medium (porosity 0.4,
-tortuosity factor 0.5) with two reservoirs at its ends, which contain NaCl at 10 mol/m³
-(anolyte) and 100 mol/m³ (catholyte). A current density of 5 A/m² is applied at the anode,
-and the potential at the cathode is fixed at 0 V. The potential is described by the
-charge-conservation equation. The model is run until the steady state is reached, and the
-result is compared with the analytical solution.
+The setup consists of a 1 cm column of a water-saturated porous medium (porosity 0.4,
+tortuosity factor 0.5). The anolyte is a 10 mol/m³ NaCl solution, while the catholyte is 
+a 100 mol/m³ NaCl solution. A current density of 5 A/m² is applied at the anode,
+and the potential at the cathode is fixed at 0 V. The simulation is run until steady 
+state is reached, and the resulting solution is compared with the analytical solution.
 
 At steady state, the flux of each ion,
 ``J_i = -D_i^* \left( \mathrm{d}c_i/\mathrm{d}x + z_i c_i \, \mathrm{d}\psi/\mathrm{d}x \right)``
@@ -35,9 +34,10 @@ The second equation then gives ``c \, \mathrm{d}\psi/\mathrm{d}x = B``, with
 \phi(x) = \frac{R T}{F} \frac{B}{\mathrm{d}c/\mathrm{d}x} \ln\frac{c(x)}{c_R}.
 ```
 
-Unlike the steady state under a fixed voltage, this solution depends on the diffusion
-coefficients, the porosity and the tortuosity factor, through the conductivity of the
-column.
+Unlike the previous example, in which the voltage difference is prescribed, 
+the steady-state solution under fixed current depends on the ionic diffusion 
+coefficients, porosity and tortuosity factor, through their effect on the 
+effective ionic conductivity of the porous medium.
 
 The example script can be run from the repository root:
 
@@ -113,6 +113,11 @@ println("\nResults at t = $(t_end) s")
 @printf("  max error of c / c_R: %.2e;  max error of φ / φ_an: %.2e\n", error_c, error_φ)
 @printf("  current density: %.6f to %.6f A/m² (applied %.1f A/m²)\n", extrema(i_model)..., i)
 
+# The figure shows the profiles of the concentration and of the electric potential at steady
+# state, and the evolution of the potential at the anode, computed with SimEK (lines), compared
+# with the analytical solution (points and dashed line).
+
+#hide-begin
 marker = (; markerstrokewidth=0, markersize=3.5)
 points = 1:10:length(x)
 p1 = plot(; title="Concentration (steady state)", xlabel="x (mm)", ylabel="c (mol/m³)", legend=:topleft)
@@ -127,4 +132,5 @@ hline!(p3, [φ_exact(0.0)]; color=:gray, linestyle=:dash, label="analytical (ste
 figure = plot(p1, p2, p3; layout=@layout([a b; c _]), size=(1000, 800), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_binary_fixed_current.png")) #src
 println("Figure saved in ", joinpath(output, "1D_binary_fixed_current.png")) #src
-#md figure
+#hide-end
+#md figure #hide

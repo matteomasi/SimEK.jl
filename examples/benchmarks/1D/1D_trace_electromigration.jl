@@ -114,6 +114,11 @@ for t in times
     )
 end
 
+# The figure shows the concentration profiles of T⁺ at the output times, computed with SimEK
+# (lines), compared with the analytical solution (points), and the electric potential at the
+# last output time, compared with the uniform field assumed by the analytical solution.
+
+#hide-begin
 # Concentration profiles: SimEK (lines) and analytical solution (points, at every tenth node)
 colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe)
 marker = (; markerstrokewidth=0, markersize=3.5)
@@ -144,7 +149,8 @@ scatter!(p2, x[points] .* 100, ΔV .* (1 .- x[points] ./ L); color=colors[end], 
 figure = plot(p1, p2; layout=(1, 2), size=(1000, 400), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_trace_electromigration.png")) #src
 println("\nFigure saved in ", joinpath(output, "1D_trace_electromigration.png")) #src
-#md figure
+#hide-end
+#md figure #hide
 
 #=
 ## [References](@id trace-electromigration-references)

@@ -100,6 +100,11 @@ charge = sum((J[1:(end - 1)] .+ J[2:end]) ./ 2 .* diff(t)) / FARADAY   # trapezo
     pH_cathode[end]
 )
 
+# The figure shows the profiles of the pH and of the concentrations of Na⁺ and Cl⁻ in the
+# column after 1, 2, 6 and 48 h, and the evolution of the pH of the compartments and of the
+# current density.
+
+#hide-begin
 # Profiles in the column (the compartment nodes are excluded)
 x = coordinates(model)[2:(end - 1)] .* 100
 column(values) = values[2:(end - 1)]
@@ -121,4 +126,5 @@ plot!(p4, t ./ hour, J; color=:black, linewidth=2)
 figure = plot(p1, p2, p3, p4; layout=(2, 2), size=(1000, 800), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_compartments_fixed_voltage.png")) #src
 println("Figure saved in ", joinpath(output, "1D_compartments_fixed_voltage.png")) #src
-#md figure
+#hide-end
+#md figure #hide

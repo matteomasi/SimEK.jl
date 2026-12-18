@@ -1,8 +1,8 @@
 #=
 # Binary electrolyte under a fixed voltage
 
-This example demonstrates steady-state transport in a 1 cm water-saturated porous column 
-(porosity 0.4, tortuosity factor 0.5). Both the anode and cathode reservoirs contain NaCl 
+The setup consists of a 1 cm column of a water-saturated porous medium (porosity 0.4,
+tortuosity factor 0.5). Both the anode and cathode reservoirs contain a NaCl solution, 
 at concentrations of 10 mol/m³ (anolyte) and 100 mol/m³ (catholyte), respectively. 
 The electric potential is fixed at 0.5 V at the anode and 0 V at the cathode. 
 The simulated steady-state concentration and electric potential profiles are 
@@ -26,11 +26,23 @@ with ``\psi = F \phi / (R T)``, is constant along the column. Electroneutrality 
 
 The sum of the two equations shows that ``\mathrm{d}c/\mathrm{d}x`` is constant, so the
 concentration is linear. Their difference shows that ``c \, \mathrm{d}\psi/\mathrm{d}x`` is
-constant; with a linear ``c``, its integration gives the logarithmic potential, whose
+constant; with a linear ``c``, its integration gives a logarithmic potential profile, whose
 constant is fixed by the boundary potentials. The diffusion coefficients enter only through
 the constants ``J_i / D_i``, so the steady state depends neither on them nor on the porosity
 and the tortuosity factor. The comparison is repeated on three grids to show the
 second-order convergence of the discretisation.
+
+Adding the two steady-state transport equations shows that ``\mathrm{d}c/\mathrm{d}x`` is constant, 
+yielding a linear concentration profile. Subtracting them shows that ``c \, \mathrm{d}\psi/\mathrm{d}x`` 
+is constant; the integration therefore gives a logarithmic potential profile, with the integration 
+constant determined by the prescribed boundary potentials. The diffusion coefficients enter 
+only through the constant flux ratios ``J_i / D_i``. They therefore affect the fluxes required 
+to sustain the steady state, but not the concentration and potential profiles, which are also 
+independent of porosity and tortuosity. 
+
+
+The numerical solution is computed on three grids with decreasing sizes are used to assess the 
+second-order convergence of the numerical solution towards the analytical solution.
 
 The example script can be run from the repository root:
 
@@ -108,6 +120,11 @@ for k in 1:(length(spacing) - 1)
 end
 println("(second-order scheme: p → 2 as h → 0)\n")
 
+# The figure shows the profiles of the concentrations and of the electric potential at steady
+# state, computed with SimEK on the finest grid (lines), compared with the analytical solution
+# (points).
+
+#hide-begin
 model = models[end]
 x = coordinates(model)
 marker = (; markerstrokewidth=0, markersize=3.5)
@@ -122,4 +139,5 @@ scatter!(p2, x[points] .* 1e3, φ_exact.(x[points]); color=:black, label="analyt
 figure = plot(p1, p2; layout=(1, 2), size=(1000, 400), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_binary_fixed_potential.png")) #src
 println("Figure saved in ", joinpath(output, "1D_binary_fixed_potential.png")) #src
-#md figure
+#hide-end
+#md figure #hide
