@@ -277,4 +277,5 @@ Crank, J., 1975. The Mathematics of Diffusion, 2nd ed. Clarendon Press, Oxford.
 
 Domenico, P.A., Palciauskas, V.V., 1982. Alternative boundaries in solid waste management.
 Ground Water 20(3), 303–311.
+[https://doi.org/10.1111/j.1745-6584.1982.tb01351.x](https://doi.org/10.1111/j.1745-6584.1982.tb01351.x)
 =#
