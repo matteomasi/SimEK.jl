@@ -46,14 +46,13 @@ function Chemistry(
     threads::Integer=1,
     output::Union{AbstractString,Nothing}=nothing,
 )
-    isfile(database) || throw(ArgumentError("PHREEQC database not found: $database"))
-    run_input = isfile(input) ? LibPhreeqcRM.RM_RunFile : LibPhreeqcRM.RM_RunString
-    isfile(input) || occursin('\n', input) || throw(ArgumentError("PHREEQC input file not found: $input"))
+    _check_phreeqc_files(database, input)
     ic = _initial_conditions(initial, ncells)
 
     chemistry = Chemistry(LibPhreeqcRM.RM_Create(ncells, threads), ncells)
     try
-        _initialize!(chemistry, database, input, run_input, ic, output)
+        _load!(chemistry, database, input, output)
+        _initialize!(chemistry, ic)
     catch
         close(chemistry)
         rethrow()
@@ -61,7 +60,9 @@ function Chemistry(
     return chemistry
 end
 
-function _initialize!(chemistry::Chemistry, database, input, run_input, ic, output)
+# Load the database and run the input; the components and the aqueous species of the system
+# are then known, but the cells are empty
+function _load!(chemistry::Chemistry, database, input, output)
     (; id, ncells) = chemistry
     rm = LibPhreeqcRM
     rm.RM_SetScreenOn(id, false)
@@ -93,11 +94,19 @@ function _initialize!(chemistry::Chemistry, database, input, run_input, ic, outp
     # The input is also run in the worker instances, which compute the cells and need the
     # selected output and rate definitions; their solutions and reactants are then deleted,
     # so that the cells contain only the definitions assigned by `initial`.
+    run_input = isfile(input) ? rm.RM_RunFile : rm.RM_RunString
     run_input(id, true, true, false, input)
     rm.RM_RunString(id, true, false, false, "DELETE; -all")
     ncomps = rm.RM_FindComponents(id)
     chemistry.components = [rm.RM_GetComponent(id, i) for i in 0:(ncomps - 1)]
     chemistry.species = [rm.RM_GetSpeciesName(id, i) for i in 0:(rm.RM_GetSpeciesCount(id) - 1)]
+    return nothing
+end
+
+# Assign the initial conditions to the cells and equilibrate them
+function _initialize!(chemistry::Chemistry, ic)
+    id = chemistry.id
+    rm = LibPhreeqcRM
     rm.RM_InitialPhreeqc2Module(id, ic)
     rm.RM_SetTime(id, 0.0)
     rm.RM_SetTimeStep(id, 0.0)

@@ -13,7 +13,8 @@ are compared with the corresponding analytical solutions. The resulting diffusio
 
 A column of length ``L`` = 10 cm (porosity ``n`` = 0.4, tortuosity factor ``\tau`` = 0.5,
 hydraulic conductivity ``K_h`` = 10⁻⁵ m/s) initially contains a MgCl₂ solution with
-``c_b`` = 0.1 mol/m³ of Mg²⁺. A head difference of 0.8 mm drives a Darcy flux
+``c_b`` = 0.1 mol/m³ of Mg²⁺. A hydraulic head gradient of 8 × 10⁻³, imposed across the
+column, drives a Darcy flux
 ``q`` = 8 × 10⁻⁸ m/s, i.e. a pore-water velocity ``v = q/n`` = 2 × 10⁻⁷ m/s. From ``t = 0``,
 a MgCl₂ solution with ``c_0`` = 10 mol/m³ of Mg²⁺ enters the column at ``x = 0``, 
 and the pore water leaves the column at ``x = L``. 
@@ -77,7 +78,7 @@ mkpath(output) #src
 L = 0.1                                # column length (m)
 porosity, tortuosity = 0.4, 0.5
 K_h = 1.0e-5                           # hydraulic conductivity (m/s)
-Δh = 8.0e-4                            # head difference (m)
+i_h = 8.0e-3                           # hydraulic head gradient (–)
 cb, c0 = 0.1, 10.0                     # Mg²⁺ initially in the column and in the inflow (mol/m³)
 times = collect(2.0:2.0:288.0) .* 3600 # output times (s), every 2 h for 12 d
 profile_times = [16.0, 32.0, 48.0] .* 3600
@@ -86,37 +87,47 @@ ions = [Species("Mg+2", 2, 0.705e-9), Species("Cl-", -1, 2.03e-9)]
 labels = Dict("Mg+2" => "Mg²⁺", "Cl-" => "Cl⁻")
 mgcl2(c) = Dict("Mg+2" => c, "Cl-" => 2c)
 
+#md nothing #hide
+
+# Define the geometry and the mesh (uniform grid of 0.25 mm)
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=2.5e-4)
+medium = PorousMedium(; porosity, tortuosity, hydraulic_conductivity=K_h)
+
+# Creates the 1D model. The potential is fixed at 0 V at the inlet, and the pore water leaves 
+# the column through an outflow boundary, with head set to 0 m.
 function column(potential)
-    return Model1D(;
-        length=L,
-        grid=collect(range(0, L; length=401)),   # uniform, 0.25 mm
+    return Model1D(
+        grid;
         species=ions,
         initial=mgcl2(cb),
-        left=Reservoir(mgcl2(c0); potential=0.0, head=Δh),
-        right=Outflow(),
+        medium,
+        boundaries=(left=Reservoir(mgcl2(c0); potential=0.0, head=i_h * L), right=Outflow()),
         potential,
-        porosity,
-        tortuosity,
-        hydraulic_conductivity=K_h,
     )
 end
 np = column(Electroneutrality())
+solve_flow!(np)                 # steady water flow, solved before the transport
 display(np) #src
 println() #src
 #md np
 
 # The same column described by the SSM:
 ssm = column(Laplace())
+solve_flow!(ssm)
 cases = (("NP", np, :solid), ("SSM", ssm, :dot))
-start = time() #src
-for (_, model, _) in cases
-    run!(model, times; progress=false)
-end
-@printf("Run time: %.1f s\n\n", time() - start) #src
+for (name, model, _) in cases #src
+    println(name) #src
+    run!(model, times) #src
+end #src
+#md for (_, model, _) in cases
+#md     run!(model, times; progress=false)
+#md end
 
 # The analytical solutions, with the second term of the Ogata–Banks solution written with
 # the scaled complementary error function to avoid overflow:
-v = darcy_flow(np, times[end]) / porosity                          # pore-water velocity (m/s)
+v = darcy_flow(np) / porosity                                      # pore-water velocity (m/s)
 z, D, ν = [s.z for s in ions], [s.D for s in ions], [1, 2]
 D_e = (z[1] - z[2]) * D[1] * D[2] / (z[1] * D[1] - z[2] * D[2])     # electrolyte (m²/s)
 RT_F = GAS_CONSTANT * 298.15 / FARADAY
@@ -199,7 +210,7 @@ end
 
 # (a) Breakthrough curves
 breakthrough(model, name) = [concentration(model, name, tk)[end] for tk in times]
-p1 = plot(; title="(a) Outlet, x = L", xlabel="t (d)", ylabel="c/cᵢₙ", legend=:bottomright)
+p1 = plot(; title="(a) Outlet, x = L", xlabel="t (d)", ylabel=raw"$c/c_\mathrm{in}$", legend=:bottomright)
 for (k, s) in enumerate(ions), (case, model, style) in cases
     c = breakthrough(model, s.name) ./ (ν[k] * c0)
     plot!(p1, times ./ 86400, c; color=colors[k], linestyle=style, label="SimEK, $(labels[s.name]), $case")
@@ -223,7 +234,9 @@ end
 scatter!(p2, [NaN], [NaN]; color=:gray, label="analytical", marker...)
 
 # (c) Concentrations
-p3 = plot(; title="(c) Concentration, $(time_label(t))", xlabel="x (cm)", ylabel="c/cᵢₙ", legend=:topright)
+p3 = plot(;
+    title="(c) Concentration, $(time_label(t))", xlabel="x (cm)", ylabel=raw"$c/c_\mathrm{in}$", legend=:topright
+)
 for k in eachindex(ions), (case, _, _) in cases
     Dk = case == "NP" ? D_e : D[k]
     scatter!(p3, x[points] .* 100, ogata_banks.(x[points], t, Dk) ./ c0; color=colors[k], label="", marker...)

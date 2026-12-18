@@ -1,4 +1,12 @@
-# Geochemistry
+# Reactions
+
+## Reactions of a model
+
+```@docs
+WaterDissociation
+PhreeqcRM
+transported_species
+```
 
 ## PhreeqcRM library
 

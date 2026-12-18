@@ -3,7 +3,8 @@
 ```@docs
 Species
 PorousMedium
-grid_refined
+Dispersivity
+CompoundSpecific
 ```
 
 ## Electrolyte properties

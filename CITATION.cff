@@ -5,7 +5,7 @@ title: "SimEK.jl: simulation of multicomponent electrokinetic transport and biog
 abstract: >-
   SimEK is a Julia package for the simulation of multicomponent electrokinetic
   transport and biogeochemical reactions in porous media, designed primarily for
-  the simulation and design of (bio)electrokinetic remediation of contaminated
+  the simulation and design of electrokinetic (bio)remediation of contaminated
   soils and sediments. Species fluxes are described by the Nernst–Planck equations,
   while the electric potential is determined from charge conservation under the
   electroneutrality assumption or, alternatively, by solving the Poisson equation or

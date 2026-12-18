@@ -42,22 +42,28 @@ SELECTED_OUTPUT 1
     -pH true
 END
 """
+#md nothing #hide
 
+# The column consists of a single domain, discretised on a uniform grid of 2 mm. The
+# cross-sectional area is given in the geometry, because it is required by the electrode
+# compartments.
 L = 0.1                    # column length (m)
 U = 10.0                   # applied voltage (V)
+geometry = Geometry1D(; area=5.0e-3)
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=2.0e-3)
+
 compartment(potential) = Compartment(; initial=(solution=1,), volume=5.0e-4, potential)
-model = Model1D(;
-    length=L,
-    grid=collect(range(0, L; length=51)),
+model = Model1D(
+    grid;
     initial=(solution=1,),
-    left=compartment(U),         # anode
-    right=compartment(0.0),      # cathode
+    medium=PorousMedium(; porosity=0.4, tortuosity=0.5),
+    boundaries=(
+        left=compartment(U),         # anode
+        right=compartment(0.0),      # cathode
+    ),
     potential=Electroneutrality(),
-    porosity=0.4,
-    tortuosity=0.5,
-    area=5.0e-3,
-    database,
-    input,
+    reactions=PhreeqcRM(; database, input),
 )
 display(model) #src
 println() #src
@@ -66,7 +72,9 @@ println() #src
 # The model is run for 2 days, with results every hour
 hour = 3600.0
 times = collect(1.0:48.0) .* hour
-run!(model, times; coupling_step=300.0)
+run!(model, times; coupling_step=300.0) #src
+#md run!(model, times; coupling_step=300.0, progress=false)
+#md nothing #hide
 
 # Current density J and pH of the compartments (first and last node) as a function of time
 t = output_times(model)
@@ -92,6 +100,11 @@ charge = sum((J[1:(end - 1)] .+ J[2:end]) ./ 2 .* diff(t)) / FARADAY   # trapezo
     pH_cathode[end]
 )
 
+# The figure shows the profiles of the pH and of the concentrations of Na⁺ and Cl⁻ in the
+# column after 1, 2, 6 and 48 h, and the evolution of the pH of the compartments and of the
+# current density.
+
+#hide-begin
 # Profiles in the column (the compartment nodes are excluded)
 x = coordinates(model)[2:(end - 1)] .* 100
 column(values) = values[2:(end - 1)]
@@ -113,4 +126,5 @@ plot!(p4, t ./ hour, J; color=:black, linewidth=2)
 figure = plot(p1, p2, p3, p4; layout=(2, 2), size=(1000, 800), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_compartments_fixed_voltage.png")) #src
 println("Figure saved in ", joinpath(output, "1D_compartments_fixed_voltage.png")) #src
-#md figure
+#hide-end
+#md figure #hide

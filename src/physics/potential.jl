@@ -6,8 +6,8 @@ abstract type PotentialModel end
 @doc raw"""
     Poisson()
 
-The electric potential ``\phi`` is described by the Poisson equation, written per unit bulk
-volume of the porous medium:
+In this formulation, the electric potential ``\phi`` is computed from the Poisson's equation, 
+written per unit bulk volume of the porous medium:
 
 ```math
 -\nabla \cdot (\varepsilon_\mathrm{eff} \nabla \phi) = n F \sum_i z_i c_i,

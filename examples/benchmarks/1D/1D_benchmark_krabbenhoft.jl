@@ -1,39 +1,36 @@
 #=
 # Krabbenhøft and Krabbenhøft benchmark
 
-Electromigration of Na⁺, Cl⁻, K⁺ and OH⁻ under a fixed electric potential difference,
-compared with the analytical steady state of
+This example shows the electromigration of Na⁺, Cl⁻, K⁺ and OH⁻ under an imposed electric potential difference 
+and compares the computed steady-state profiles with the analytical solution of
 [Krabbenhøft and Krabbenhøft (2008)](@ref krabbenhoft-references).
 
 ## Setup
 
-The domain is a column of length ``L`` = 10 mm, filled with free solution (porosity and
-tortuosity factor equal to 1). The electric potential is fixed at 3 V at the anode
-(``x = 0``) and at 0 V at the cathode (``x = L``), and it is described by the Poisson
-equation. The concentrations at the boundaries are (mol/m³):
+The domain consists of a 10 mm-long column filled with an aqueous solution, with porosity 
+and tortuosity both set to 1. The electric potential is set to 3 V at the anode (``x = 0``) 
+and 0 V at the cathode (``x = L``). The boundary concentrations (mol/m³) are:
 
 | Boundary            | Na⁺ | Cl⁻ | K⁺ | OH⁻ |
 |:--------------------|----:|----:|---:|----:|
 | ``x = 0`` (anode)   |  25 |   0 | 83 | 108 |
 | ``x = L`` (cathode) | 525 | 500 | 83 | 108 |
 
-The column initially has the composition of the cathode boundary. Chloride migrates towards
-the anode, and the other ions are displaced by the Coulombic interactions. The input data
-are taken from Table 3 in [Sprocati et al. (2019)](@ref krabbenhoft-references). The
-concentrations and the electric potential are shown after 0.25 h and 1.5 h, and at steady
-state (24 h).
+The column is initially filled with a solution having the composition specified at the cathode boundary. 
+Under the imposed electric field, Cl⁻ migrates towards the anode, while the other ions undergo coupled 
+transport due to Coulombic interactions. The input data are taken from [Sprocati et al. (2019)](@ref krabbenhoft-references). 
 
 ## Analytical solution
 
 At steady state, the electric potential is
-([Krabbenhøft and Krabbenhøft, 2008](@ref krabbenhoft-references); Eq. 16 in
+([Krabbenhøft and Krabbenhøft, 2008](@ref krabbenhoft-references); 
 [Sprocati et al., 2019](@ref krabbenhoft-references))
 
 ```math
 \phi(x) = \phi_0 + \frac{\ln\left(1 + \dfrac{\Delta c}{c_0} \dfrac{x}{L}\right)}{\ln(c_L / c_0)} \, \Delta\phi,
 ```
 
-and the concentration of each ion is (Eq. 17)
+and the concentration of each ion is:
 
 ```math
 c_i^\pm(x) = \frac{c_{i,0}^\pm c_L^{\pm\alpha} - c_{i,L}^\pm c_0^{\pm\alpha}}{c_0 c_L^{\pm\alpha} - c_L c_0^{\pm\alpha}}
@@ -73,16 +70,17 @@ L = 0.01                   # length of the domain (m)
 T = 298.15                 # temperature (K)
 #md nothing #hide
 
-# Aqueous diffusion coefficients ``D_i`` (m²/s) and boundary concentrations ``c_{i,0}`` and
-# ``c_{i,L}`` (mol/m³)
+# Define the species, with diffusion coefficients ``D_i`` (m²/s) and valences ``z_i``.
 species = [
     Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("K+", 1, 1.96e-9), Species("OH-", -1, 5.27e-9)
 ]
+
+# Define boundary concentrations ``c_{i,0}`` and ``c_{i,L}`` (mol/m³)
 ci0 = Dict("Na+" => 25.0, "Cl-" => 0.0, "K+" => 83.0, "OH-" => 108.0)
 ciL = Dict("Na+" => 525.0, "Cl-" => 500.0, "K+" => 83.0, "OH-" => 108.0)
 #md nothing #hide
 
-# Analytical steady state (Eqs. 16 and 17)
+# Analytical steady state
 k = FARADAY / (GAS_CONSTANT * T)
 c0 = sum(ci0[sp.name] for sp in species if sp.z > 0)   # concentration of all cations or anions at x = 0
 cL = sum(ciL[sp.name] for sp in species if sp.z > 0)   # concentration of all cations or anions at x = L
@@ -113,14 +111,18 @@ end
 # Current density ``J = F \sum_i z_i N_i``, with the ionic flux
 # ``N_i = -D_i (\Delta c / L) A_i (1 - z_i \alpha)`` at steady state
 J_exact = FARADAY * sum(sp.z * (-sp.D * Δc / L * coefficients(sp)[1] * (1 - sp.z * α)) for sp in species)
+#md nothing #hide
 
-model = Model1D(;
-    length=L,
-    grid=(h_min=1.25e-6, h_max=1.0e-5, growth=1.1),
+# Create the model geometry and the mesh. The mesh is refined at the boundaries.
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h_min=1.25e-6, h_max=1.0e-5, growth=1.1)
+
+model = Model1D(
+    grid;
     species,
     initial=ciL,
-    left=Reservoir(ci0; potential=φ0),
-    right=Reservoir(ciL; potential=φL),
+    boundaries=(left=Reservoir(ci0; potential=φ0), right=Reservoir(ciL; potential=φL)),
     potential=Poisson(),
     temperature=T,
 )
@@ -133,8 +135,9 @@ println() #src
 hour = 3600.0
 transient = [0.25, 1.5] .* hour
 t_end = 24 * hour
-println("\nSimulation")
-run!(model, [transient; t_end])
+println("\nSimulation") #src
+run!(model, [transient; t_end]) #src
+#md run!(model, [transient; t_end]; progress=false)
 
 x = coordinates(model)
 J_end = current_density(model, t_end)[1]   # between the first two nodes
@@ -148,26 +151,21 @@ end
 @printf("  max error of φ / |Δφ|: %.2e\n", error_φ)
 @printf("  current density J: %.2f A/m² (analytical steady state %.2f A/m²)\n", J_end, J_exact)
 
-# Concentration and electric potential at the transient times and at steady state (markers,
-# at the nodes closest to equally spaced points)
-xf = sort(unique([range(0, L; length=2001); range(0, 2e-4; length=401); range(L - 1e-3, L; length=401)]))
-marks = unique([argmin(abs.(x .- ξ)) for ξ in range(0, L; length=41)])
-colors = ["#0072B2", "#D55E00", "#009E73"]   # Okabe–Ito palette (colour-blind safe)
+# The figure shows the profiles of the concentrations and of the electric potential computed
+# with SimEK (lines), compared with the analytical solution at steady state (points).
+
+#hide-begin
+positions = [range(0, 1.0e-4; length=6); range(0, L; length=41); range(L - 5.0e-4, L; length=6)]
+points = sort(unique([argmin(abs.(x .- ξ)) for ξ in positions]))
+colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe); steady state in black
+marker = (; markerstrokewidth=0, markersize=3.5)
 
 function profile_panel(exact, numerical, title, ylabel; legend=false)
     p = plot(; title, xlabel="x (mm)", ylabel, legend)
     for (j, t) in enumerate([transient; t_end])
-        scatter!(
-            p,
-            x[marks] .* 1e3,
-            numerical(t)[marks];
-            label="SimEK, t = $(t / hour) h",
-            markercolor=t == t_end ? :black : colors[j],
-            markerstrokewidth=0,
-            markersize=3.5,
-        )
+        plot!(p, x .* 1e3, numerical(t); color=colors[j], label="SimEK, t = $(t / hour) h")
     end
-    plot!(p, xf .* 1e3, exact.(xf); color=:black, label="analytical (steady state)")
+    scatter!(p, x[points] .* 1e3, exact.(x[points]); color=:black, label="analytical (steady state)", marker...)
     return p
 end
 
@@ -185,7 +183,8 @@ push!(panels, profile_panel(φ_exact, t -> electric_potential(model, t), "Electr
 figure = plot(panels...; layout=@layout([a b; c d; e _]), size=(1000, 1200), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_benchmark_krabbenhoft.png")) #src
 println("Figure saved in ", joinpath(output, "1D_benchmark_krabbenhoft.png")) #src
-#md figure
+#hide-end
+#md figure #hide
 
 #=
 ## [References](@id krabbenhoft-references)

@@ -3,13 +3,17 @@
 ```@docs
 SimEK
 Model1D
+Model2D
+solve_flow!
 run!
+steady_state!
 ```
 
 ## Results
 
 ```@docs
-coordinates
+coordinates(::Model1D)
+coordinates(::Model2D)
 output_times
 concentration
 electric_potential
@@ -17,9 +21,11 @@ voltage
 current_density
 species_flux
 water_flow
+head
 darcy_flow
 electroosmotic_flow
 amount
+write_vtk
 selected_output(::Model1D, ::Real)
 debye_ratio
 ```

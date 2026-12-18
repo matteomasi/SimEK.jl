@@ -12,7 +12,8 @@ PHREEQC adopts the same formulation. Advective transport accounts for mechanical
 mixing neighbouring cells with a common mixing factor for all species, while multicomponent molecular 
 diffusion is treated separately. In this example, electrolyte transport through a column is simulated 
 for two values of longitudinal dispersivity and the results are compared with those obtained 
-using the "Ampere" version of PHREEQC ([Appelo, 2017](@ref dispersion-references)).
+using the Nernst–Planck module of PHREEQC ([Appelo, 2017](@ref dispersion-references)).
+The PHREEQC version used to perform the simulations is 3.9.0.
 
 PHREEQC does not account for an externally applied electric potential in its advective transport formulation. 
 Accordingly, no electric current is imposed in this benchmark, and the ions interact through the diffusion 
@@ -22,15 +23,16 @@ potential alone, as in [Coulombic interactions in a flow-through column](1D_coul
 ## Setup
 
 The column (``L`` = 10 cm, ``n`` = 0.4, ``\tau`` = 0.5, ``K_h`` = 10⁻⁵ m/s) is the same as in
-[Coulombic interactions in a flow-through column](1D_coulombic_interactions.md): a head
-difference of 0.8 mm drives a pore-water velocity ``v`` = 2 × 10⁻⁷ m/s. The pore water
+[Coulombic interactions in a flow-through column](1D_coulombic_interactions.md): a hydraulic
+head gradient of 8 × 10⁻³, imposed across the column, drives a pore-water velocity
+``v`` = 2 × 10⁻⁷ m/s. The pore water
 initially contains 0.01 mol/m³ of MgCl₂ at pH 7, and a solution with ``c_0`` = 1 mol/m³ of
 MgCl₂ enters the column at ``x = 0``. The mechanical dispersion coefficients for
 ``\alpha_L`` = 1 mm and 10 mm, ``\alpha_L v`` = 2 × 10⁻¹⁰ and 2 × 10⁻⁹ m²/s, are
 respectively smaller and larger than the pore diffusion coefficient of MgCl₂,
 6.2 × 10⁻¹⁰ m²/s. The speciation is computed by PhreeqcRM with the database
-`minteq.v4.dat`, with the same diffusion coefficients as in the benchmark 
-[PHREEQC Ampere benchmark](1D_benchmark_phreeqc.md).
+`minteq.v4.dat`, with the same diffusion coefficients as in
+[Surface complexation: PHREEQC benchmark](1D_complexation_phreeqc.md).
 
 ## Reference solution
 
@@ -80,37 +82,44 @@ END
 """
 #md nothing #hide
 
-# All aqueous species except water are transported. For the species without a diffusion
-# coefficient in the database, a value of 10⁻⁹ m²/s is used.
-chemistry = Chemistry(1; database, input, initial=(solution=1,))
-species = [Species(s.name, s.z, s.D > 0 ? s.D : 1.0e-9) for s in aqueous_species(chemistry) if s.name != "H2O"]
-close(chemistry)
+# Create an instance of PhreeqcRM and read the database, and the input file.
+reactions = PhreeqcRM(; database, input)
+#md nothing #hide
 
-# The column is discretized on a uniform grid of 0.25 mm, whose nodes include the centres of
-# the cells of PHREEQC. The potential (0 V) is fixed at the inlet, and the outflow boundary
-# the current is zero, therefore the current density is zero along the column.
+# Get the list of all aqueous species (except water) to be transported.
+# The default diffusion coefficient of 10⁻⁹ m²/s is assigned to the
+# species without `-dw`.
+species = transported_species(reactions)
+
 L = 0.1                                # column length (m)
 porosity, tortuosity = 0.4, 0.5
 K_h = 1.0e-5                           # hydraulic conductivity (m/s)
-Δh = 8.0e-4                            # head difference (m)
+i_h = 8.0e-3                           # hydraulic head gradient (–)
 c0 = 1.0                               # Mg²⁺ in the inflow (mol/m³)
 dispersivities = [1.0e-3, 1.0e-2]      # m
-tags = ["1mm", "10mm"]                 # suffixes of the reference files
+ref_files = ["1mm", "10mm"]            # suffixes of the reference files (dispersivities in mm)
+#md nothing #hide
 
-function column(dispersivity)
-    return Model1D(;
-        length=L,
-        grid=collect(range(0, L; length=401)),
+# Define the geometry and create the mesh. 
+# The column consists of a single domain, discretised on a uniform grid of 0.25 mm.
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=2.5e-4)
+
+# Creates the 1D model (as a function of the longitudinal dispersivity).
+# The current density is zero along the column, and the reference potential is set at the inlet (left).
+# The longitudinal dispersivity is set using ([`Dispersivity`](@ref)).
+function column(α_L)
+    medium = PorousMedium(;
+        porosity, tortuosity, hydraulic_conductivity=K_h, dispersion=Dispersivity(; longitudinal=α_L)
+    )
+    return Model1D(
+        grid;
         species,
         initial=(solution=1,),
-        left=Reservoir(; solution=2, potential=0.0, head=Δh),
-        right=Outflow(),
-        porosity,
-        tortuosity,
-        hydraulic_conductivity=K_h,
-        dispersivity,
-        database,
-        input,
+        medium,
+        boundaries=(left=Reservoir(; solution=2, potential=0.0, head=i_h * L), right=Outflow()),
+        reactions,
     )
 end
 models = [column(α) for α in dispersivities]
@@ -126,12 +135,13 @@ for (α, model) in zip(dispersivities, models) #src
     @printf("Dispersivity α_L = %.0f mm\n", α * 1000) #src
     run!(model, times; coupling_step=Δt) #src
 end #src
+#md foreach(solve_flow!, models) #hide
 #md for model in models
 #md     run!(model, times; coupling_step=Δt, progress=false)
 #md end
 #md nothing #hide
 
-# The reference solution of PHREEQC (Ampere) contains the profiles at ``t_p`` = 3 × 10⁵ s
+# Read the output from PHREEQC, which contains the profiles at ``t_p`` = 3 × 10⁵ s
 # and the concentrations at the outlet after each time step.
 #hide-begin
 function read_table(file)
@@ -141,8 +151,8 @@ function read_table(file)
     return Dict(String(h) => [row[k] for row in rows] for (k, h) in enumerate(header))
 end
 data = joinpath(pkgdir(SimEK), "examples", "benchmarks", "1D", "data")
-profiles = [read_table(joinpath(data, "1D_dispersion_phreeqc_profiles_$tag.tsv")) for tag in tags]
-outlets = [read_table(joinpath(data, "1D_dispersion_phreeqc_outlet_$tag.tsv")) for tag in tags]
+profiles = [read_table(joinpath(data, "1D_dispersion_phreeqc_profiles_$suffix.tsv")) for suffix in ref_files]
+outlets = [read_table(joinpath(data, "1D_dispersion_phreeqc_outlet_$suffix.tsv")) for suffix in ref_files]
 #hide-end
 #md nothing #hide
 
@@ -156,6 +166,7 @@ outlets = [read_table(joinpath(data, "1D_dispersion_phreeqc_outlet_$tag.tsv")) f
 #
 # where ``D_i`` are the diffusion coefficients in water; it is integrated from the inlet,
 # where ``\phi = 0``.
+#hide-begin
 D = Dict(s.name => s.D for s in species)
 z = Dict(s.name => s.z for s in species)
 RT_F = GAS_CONSTANT * 298.15 / FARADAY
@@ -172,6 +183,7 @@ function zero_current_potential(ref)
     end
     return φ
 end
+#hide-end
 #md nothing #hide
 
 # Maximum deviations from PHREEQC: the concentrations relative to the inflow concentration #src
@@ -205,7 +217,7 @@ end #src
 
 #hide-begin
 x = coordinates(models[1])
-v = darcy_flow(models[1], t_p) / porosity        # pore-water velocity (m/s)
+v = darcy_flow(models[1]) / porosity             # pore-water velocity (m/s)
 colors = ["#0072B2", "#D55E00"]                  # dispersivities (Okabe–Ito palette, colour-blind safe)
 styles = [:solid, :dot]                          # dispersivities
 component_colors = ["#009E73", "#0072B2", "#CC79A7"]
@@ -215,7 +227,7 @@ xm = (x[1:(end - 1)] .+ x[2:end]) ./ 2          # midpoints between the nodes (f
 reference_symbol(p) = scatter!(p, [NaN], [NaN]; color=:gray, label="PHREEQC", marker...)
 
 # (a) Concentration of Mg²⁺ at the outlet
-p1 = plot(; title="(a) Mg²⁺ at the outlet, x = L", xlabel="pore volumes", ylabel="c/c₀", legend=:bottomright)
+p1 = plot(; title="(a) Mg²⁺ at the outlet, x = L", xlabel="pore volumes", ylabel=raw"$c/c_0$", legend=:bottomright)
 for (k, α) in enumerate(dispersivities)
     out = outlets[k]
     points = 1:4:length(out["time_s"])
@@ -226,7 +238,7 @@ end
 reference_symbol(p1)
 
 # (b) Concentration profiles of Mg²⁺
-p2 = plot(; title="(b) Mg²⁺, t = 0.6 pore volumes", xlabel="x (cm)", ylabel="c/c₀", legend=:bottomleft)
+p2 = plot(; title="(b) Mg²⁺, t = 0.6 pore volumes", xlabel="x (cm)", ylabel=raw"$c/c_0$", legend=:bottomleft)
 for (k, α) in enumerate(dispersivities)
     ref = profiles[k]
     points = 2:3:length(ref["x_m"])

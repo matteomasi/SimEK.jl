@@ -15,7 +15,9 @@ Laplace
 BoundaryCondition
 Reservoir
 Compartment
+Inflow
 Outflow
+NoFlux
 ```
 
 ## Numerical flux
@@ -23,4 +25,5 @@ Outflow
 ```@docs
 sg_flux
 SimEK.species_edge_flux
+SimEK.edge_dispersion
 ```

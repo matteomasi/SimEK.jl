@@ -1,12 +1,11 @@
 #=
 # Binary electrolyte under a fixed current
 
-A 1 cm column of a water-saturated porous medium (porosity 0.4, tortuosity factor 0.5) lies
-between two reservoirs with NaCl at 10 mol/m³ (anolyte) and 100 mol/m³ (catholyte). A
-current density of 5 A/m² is applied at the anode, and the potential at the cathode is
-fixed at 0 V. The potential is described by the charge-conservation equation. The model is
-run until the steady state is reached, and the result is compared with the analytical
-solution.
+The setup consists of a 1 cm column of a water-saturated porous medium (porosity 0.4,
+tortuosity factor 0.5). The anolyte is a 10 mol/m³ NaCl solution, while the catholyte is 
+a 100 mol/m³ NaCl solution. A current density of 5 A/m² is applied at the anode,
+and the potential at the cathode is fixed at 0 V. The simulation is run until steady 
+state is reached, and the resulting solution is compared with the analytical solution.
 
 At steady state, the flux of each ion,
 ``J_i = -D_i^* \left( \mathrm{d}c_i/\mathrm{d}x + z_i c_i \, \mathrm{d}\psi/\mathrm{d}x \right)``
@@ -35,9 +34,10 @@ The second equation then gives ``c \, \mathrm{d}\psi/\mathrm{d}x = B``, with
 \phi(x) = \frac{R T}{F} \frac{B}{\mathrm{d}c/\mathrm{d}x} \ln\frac{c(x)}{c_R}.
 ```
 
-Unlike the steady state under a fixed voltage, this solution depends on the diffusion
-coefficients, the porosity and the tortuosity factor, through the conductivity of the
-column.
+Unlike the previous example, in which the voltage difference is prescribed, 
+the steady-state solution under fixed current depends on the ionic diffusion 
+coefficients, porosity and tortuosity factor, through their effect on the 
+effective ionic conductivity of the porous medium.
 
 The example script can be run from the repository root:
 
@@ -74,16 +74,20 @@ B = -(Jp / Dp - Jm / Dm) / 2
 c_exact(x) = cL + dcdx * x
 φ_exact(x) = GAS_CONSTANT * T / FARADAY * B / dcdx * log(c_exact(x) / cR)
 
-model = Model1D(;
-    length=L,
-    grid=collect(range(0, L; length=201)),
+#md nothing #hide
+
+# Define the model geometry and the mesh (a uniform grid of 0.05 mm).
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=5.0e-5)
+
+model = Model1D(
+    grid;
     species,
     initial=electrolyte(cL),
-    left=Reservoir(electrolyte(cL); current_density=i),
-    right=Reservoir(electrolyte(cR); potential=0.0),
+    medium=PorousMedium(; porosity=n, tortuosity=τ),
+    boundaries=(left=Reservoir(electrolyte(cL); current_density=i), right=Reservoir(electrolyte(cR); potential=0.0)),
     potential=Electroneutrality(),
-    porosity=n,
-    tortuosity=τ,
     temperature=T,
 )
 display(model) #src
@@ -93,8 +97,9 @@ println() #src
 # Output times from 10 s to 10⁶ s, much longer than the diffusion time
 # ``L^2 / (\tau D) \approx 1.5 \times 10^5`` s
 times = 10.0 .^ range(1, 6; length=26)
-println("\nSimulation")
-run!(model, times)
+println("\nSimulation") #src
+run!(model, times) #src
+#md run!(model, times; progress=false)
 t_end = times[end]
 
 x = coordinates(model)
@@ -108,21 +113,24 @@ println("\nResults at t = $(t_end) s")
 @printf("  max error of c / c_R: %.2e;  max error of φ / φ_an: %.2e\n", error_c, error_φ)
 @printf("  current density: %.6f to %.6f A/m² (applied %.1f A/m²)\n", extrema(i_model)..., i)
 
-# Steady-state profiles and potential at the anode as a function of time
-xf = range(0, L; length=400)
-marks = 1:10:length(x)
+# The figure shows the profiles of the concentration and of the electric potential at steady
+# state, and the evolution of the potential at the anode, computed with SimEK (lines), compared
+# with the analytical solution (points and dashed line).
+
+#hide-begin
+marker = (; markerstrokewidth=0, markersize=3.5)
+points = 1:10:length(x)
 p1 = plot(; title="Concentration (steady state)", xlabel="x (mm)", ylabel="c (mol/m³)", legend=:topleft)
-scatter!(
-    p1, x[marks] .* 1e3, concentration(model, "Na+", t_end)[marks]; label="SimEK", markercolor=:black, markersize=6
-)
-plot!(p1, xf .* 1e3, c_exact.(xf); color=:black, label="analytical")
+plot!(p1, x .* 1e3, concentration(model, "Na+", t_end); color=:black, label="SimEK")
+scatter!(p1, x[points] .* 1e3, c_exact.(x[points]); color=:black, label="analytical", marker...)
 p2 = plot(; title="Electric potential (steady state)", xlabel="x (mm)", ylabel="φ (V)", legend=:topright)
-scatter!(p2, x[marks] .* 1e3, electric_potential(model, t_end)[marks]; label="SimEK", markercolor=:black, markersize=6)
-plot!(p2, xf .* 1e3, φ_exact.(xf); color=:black, label="analytical")
+plot!(p2, x .* 1e3, electric_potential(model, t_end); color=:black, label="SimEK")
+scatter!(p2, x[points] .* 1e3, φ_exact.(x[points]); color=:black, label="analytical", marker...)
 p3 = plot(; title="Potential at the anode", xlabel="t (s)", ylabel="φ (V)", xscale=:log10, legend=:topright)
-scatter!(p3, output_times(model)[2:end], φ_an[2:end]; label="SimEK", markercolor=:black, markersize=6)
-hline!(p3, [φ_exact(0.0)]; color=:black, label="analytical (steady state)")
+plot!(p3, output_times(model)[2:end], φ_an[2:end]; color=:black, label="SimEK")
+hline!(p3, [φ_exact(0.0)]; color=:gray, linestyle=:dash, label="analytical (steady state)")
 figure = plot(p1, p2, p3; layout=@layout([a b; c _]), size=(1000, 800), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_binary_fixed_current.png")) #src
 println("Figure saved in ", joinpath(output, "1D_binary_fixed_current.png")) #src
-#md figure
+#hide-end
+#md figure #hide

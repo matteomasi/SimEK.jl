@@ -1,4 +1,4 @@
-# PHREEQC Ampere reference solution for examples/benchmarks/1D/1D_dispersion_phreeqc.jl.
+# PHREEQC Reference simulation for examples/benchmarks/1D/1D_dispersion_phreeqc.jl.
 #
 # Run from this folder with the database minteq.v4.dat of PhreeqcRM:
 #     phreeqc 1D_dispersion_phreeqc.phr 1D_dispersion_phreeqc.out <path>/minteq.v4.dat

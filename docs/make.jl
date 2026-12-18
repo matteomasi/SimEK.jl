@@ -44,10 +44,15 @@ example_groups = [
         "benchmarks/1D/1D_binary_fixed_potential.jl" => "Binary electrolyte, fixed voltage",
         "benchmarks/1D/1D_binary_fixed_current.jl" => "Binary electrolyte, fixed current",
         "benchmarks/1D/1D_benchmark_krabbenhoft.jl" => "Krabbenhøft and Krabbenhøft benchmark",
-        "benchmarks/1D/1D_benchmark_phreeqc.jl" => "PHREEQC Ampere benchmark",
+        "benchmarks/1D/1D_complexation_phreeqc.jl" => "Surface complexation: PHREEQC benchmark",
         "benchmarks/1D/1D_dispersion_phreeqc.jl" => "Mechanical dispersion: PHREEQC benchmark",
     ],
-    "Other examples" => ["misc/1D_compartments_fixed_voltage.jl" => "1D setup with electrode compartments and controlled voltage"],
+    "2D benchmarks" => [
+        "benchmarks/2D/2D_steady_plume_analytical.jl" => "Coulombic interactions in a two-dimensional plume",
+        "benchmarks/2D/2D_steady_heterogeneous.jl" => "Flow-through with high-permeability inclusions",
+    ],
+    "Other examples" =>
+        ["misc/1D_compartments_fixed_voltage.jl" => "1D setup with electrode compartments and controlled voltage"],
 ]
 
 # Fingerprint of an example: the script, the files in the data/ folder next to it, the source
@@ -141,15 +146,16 @@ makedocs(;
         "User guide" => [
             "Installation" => "guide/installation.md",
             "Model set-up" => "guide/model.md",
-            "Geochemical reactions" => "guide/reactions.md",
+            "Reactions" => "guide/reactions.md",
             "Simulation and results" => "guide/simulation.md",
         ],
         "Examples" => ["Overview" => "examples.md"; example_pages],
         "API reference" => [
             "Models" => "reference/models.md",
+            "Geometry and grid" => "reference/geometry.md",
             "Species and porous medium" => "reference/medium.md",
             "Potential and boundaries" => "reference/boundaries.md",
-            "Geochemistry" => "reference/geochemistry.md",
+            "Reactions" => "reference/geochemistry.md",
         ],
         "Development" => ["Development set-up" => "development.md", "Private functions" => "private.md"],
     ],

@@ -23,12 +23,12 @@ k_v = -\frac{z F}{R T} D^* \left( \frac{\partial \phi}{\partial x} \right)
 - k_{eo} \left( \frac{\partial \phi}{\partial x} \right).
 ```
 
-With ``c(0, t) = c_{in}`` and ``c(x, 0) = 0``, the analytical solution on a semi-infinite
+With ``c(0, t) = c_\mathrm{in}`` and ``c(x, 0) = 0``, the analytical solution on a semi-infinite
 domain is ([Ogata and Banks, 1961](@ref trace-electromigration-references);
 [Acar et al., 1990](@ref trace-electromigration-references))
 
 ```math
-c(x, t) = \frac{c_{in}}{2} \left[ \operatorname{erfc}\left( \frac{x - k_v t}{2 \sqrt{D^* t}} \right)
+c(x, t) = \frac{c_\mathrm{in}}{2} \left[ \operatorname{erfc}\left( \frac{x - k_v t}{2 \sqrt{D^* t}} \right)
 + \exp\left( \frac{k_v x}{D^*} \right) \operatorname{erfc}\left( \frac{x + k_v t}{2 \sqrt{D^* t}} \right) \right],
 ```
 
@@ -58,25 +58,31 @@ porosity, tortuosity = 0.5, 0.7
 k_eo = 5.0e-9              # electroosmotic permeability (m² V⁻¹ s⁻¹)
 times = [10.0, 20.0, 30.0] .* 3600   # s
 
+#md nothing #hide
+
+# Define the geometry and create the mesh (a uniform grid of 0.5 mm)
+geometry = Geometry1D()
+add_domain!(geometry, Interval1D(0.0, L))
+grid = mesh(geometry; h=5.0e-4)
+
 trace = Species("T+", 1, 1.96e-9)
-model = Model1D(;
-    length=L,
-    grid=collect(range(0, L; length=601)),       # uniform, 0.5 mm
+model = Model1D(
+    grid;
     species=[Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), trace],
     initial=Dict("Na+" => cb, "Cl-" => cb),
-    left=Reservoir(Dict("Na+" => cb, "Cl-" => cb + c_in, "T+" => c_in); potential=ΔV),
-    right=Reservoir(Dict("Na+" => cb, "Cl-" => cb); potential=0.0),
-    porosity,
-    tortuosity,
-    electroosmotic_permeability=k_eo,
+    medium=PorousMedium(; porosity, tortuosity, electroosmotic_permeability=k_eo),
+    boundaries=(
+        left=Reservoir(Dict("Na+" => cb, "Cl-" => cb + c_in, "T+" => c_in); potential=ΔV),
+        right=Reservoir(Dict("Na+" => cb, "Cl-" => cb); potential=0.0),
+    ),
 )
 display(model) #src
 println() #src
 #md model
 
 # The model is run up to the last output time.
-elapsed = @elapsed run!(model, times)
-@printf("Run time: %.1f s\n\n", elapsed)
+run!(model, times) #src
+#md run!(model, times; progress=false)
 
 Dstar = porosity * tortuosity * trace.D                     # effective diffusion coefficient D* (m²/s)
 dφdx = -ΔV / L                                              # potential gradient (V/m)
@@ -89,21 +95,15 @@ function exact(x, t)
 end
 #md nothing #hide
 
-# Position where the concentration falls to cᵢₙ/2 (linear interpolation between nodes)
+# Position where the concentration falls to ``c_\mathrm{in}/2`` (linear interpolation between nodes)
 function half_point(x, c)
     i = findlast(>=(c_in / 2), c)
     return x[i] + (c_in / 2 - c[i]) * (x[i + 1] - x[i]) / (c[i + 1] - c[i])
 end
 
 x = coordinates(model)
-colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe)
-p1 = plot(; title="Trace ion T⁺", xlabel="x (cm)", ylabel="c/cᵢₙ", xlims=(-1, 31), legend=:topright)
-xf = range(0, L; length=400)   # analytical solutions, drawn behind the points
-for (k, t) in enumerate(times)
-    plot!(p1, xf .* 100, exact.(xf, t / porosity) ./ c_in; color=:black, label=k == 1 ? "analytical" : "")
-end
 println("    t (s)   x(c = cᵢₙ/2), SimEK   x(c = cᵢₙ/2), analytical   max |c − c_exact| / cᵢₙ")
-for (k, t) in enumerate(times)
+for t in times
     c = concentration(model, "T+", t)
     @printf(
         "%9.0f   %16.5f m   %21.5f m   %22.2e\n",
@@ -112,33 +112,45 @@ for (k, t) in enumerate(times)
         half_point(x, exact.(x, t / porosity)),
         maximum(abs.(c .- exact.(x, t / porosity))) / c_in
     )
-    scatter!(
-        p1,
-        x[1:10:end] .* 100,
-        c[1:10:end] ./ c_in;
-        label=@sprintf("SimEK, t = %.0f h", t / 3600),
-        markercolor=colors[k],
-        markerstrokewidth=0,
-        markersize=6,
-    )
 end
+
+# The figure shows the concentration profiles of T⁺ at the output times, computed with SimEK
+# (lines), compared with the analytical solution (points), and the electric potential at the
+# last output time, compared with the uniform field assumed by the analytical solution.
+
+#hide-begin
+# Concentration profiles: SimEK (lines) and analytical solution (points, at every tenth node)
+colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe)
+marker = (; markerstrokewidth=0, markersize=3.5)
+points = 1:10:length(x)
+p1 = plot(; title="Trace ion T⁺", xlabel="x (cm)", ylabel=raw"$c/c_\mathrm{in}$", xlims=(-1, 31), legend=:topright)
+for (k, t) in enumerate(times)
+    plot!(
+        p1,
+        x .* 100,
+        concentration(model, "T+", t) ./ c_in;
+        color=colors[k],
+        label=@sprintf("SimEK, t = %.0f h", t / 3600),
+    )
+    scatter!(p1, x[points] .* 100, exact.(x[points], t / porosity) ./ c_in; color=colors[k], label="", marker...)
+end
+scatter!(p1, [NaN], [NaN]; color=:gray, label="analytical", marker...)
 # Electric potential at the last output time, compared with the uniform field assumed by the
 # analytical solution
 p2 = plot(; title="Electric potential", xlabel="x (cm)", ylabel="φ (V)", xlims=(-1, 31), legend=:topright)
-plot!(p2, [0, L * 100], [ΔV, 0]; color=:black, label="uniform field")
-scatter!(
+plot!(
     p2,
-    x[1:30:end] .* 100,
-    electric_potential(model, times[end])[1:30:end];
+    x .* 100,
+    electric_potential(model, times[end]);
+    color=colors[end],
     label=@sprintf("SimEK, t = %.0f h", times[end] / 3600),
-    markercolor=colors[end],
-    markerstrokewidth=0,
-    markersize=6,
 )
+scatter!(p2, x[points] .* 100, ΔV .* (1 .- x[points] ./ L); color=colors[end], label="uniform field", marker...)
 figure = plot(p1, p2; layout=(1, 2), size=(1000, 400), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_trace_electromigration.png")) #src
 println("\nFigure saved in ", joinpath(output, "1D_trace_electromigration.png")) #src
-#md figure
+#hide-end
+#md figure #hide
 
 #=
 ## [References](@id trace-electromigration-references)

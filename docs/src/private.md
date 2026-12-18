@@ -9,16 +9,26 @@ to change without notice and should not be relied upon by external code.
 
 ```@docs
 SimEK.TransportProblem
+SimEK.residual_geometry
 SimEK.NPPData
 SimEK.solve_transport
 SimEK.solve_potential
 SimEK.solve_potential!
+SimEK.solve_steady
+SimEK.steady_newton!
 SimEK.ode_function
 SimEK.residual!
 SimEK.update_water_flux!
 SimEK.electrode_production!
 SimEK.SOLVERS
 SimEK.PROGRESS_INTERVAL
+```
+
+## Geometry
+
+```@docs
+SimEK.Geometry
+SimEK.Shape
 ```
 
 ## Species and medium
@@ -28,6 +38,10 @@ SimEK.concentration_vector
 SimEK.charge_imbalance
 SimEK.effective_diffusion
 SimEK.effective_permittivity
+SimEK.DispersionModel
+SimEK.longitudinal_dispersivity
+SimEK.longitudinal_dispersion
+SimEK.transverse_dispersion
 ```
 
 ## Boundaries and coupling
@@ -35,6 +49,6 @@ SimEK.effective_permittivity
 ```@docs
 SimEK.fixed_potential
 SimEK.Coupling
-SimEK.transported_species
+SimEK.select_species
 SimEK.react_nodes!
 ```

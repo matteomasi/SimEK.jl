@@ -9,9 +9,23 @@ run!(model, [3600.0, 86400.0])               # output after 1 h and 1 d
 run!(model, [7 * 86400.0]; solver=:FBDF)     # continue up to 7 d with FBDF
 ```
 
+If the water flow has not been solved with [`solve_flow!`](@ref), the first call of `run!`
+solves it before the transport.
+
 The solver time step is adapted automatically. `reltol` is the relative error tolerance of the
 concentrations, and `abstol` the absolute tolerance relative to the largest concentration
 of each species.
+
+!!! note "Functions ending with `!`"
+    In Julia, an exclamation mark at the end of a function name indicates, by convention,
+    that the function modifies one or more of its arguments, usually the first, instead of
+    returning a new object (see the
+    [Julia style guide](https://docs.julialang.org/en/v1/manual/style-guide/)). In SimEK,
+    [`run!`](@ref) advances the model and stores the results in it; a further call
+    continues the simulation from the last state. The same convention
+    applies to [`solve_flow!`](@ref), which stores the water flow in the model, to
+    [`steady_state!`](@ref), which stores the steady state, and to
+    [`add_domain!`](@ref), which adds a domain to the geometry.
 
 ## Time integration methods
 
@@ -29,6 +43,25 @@ but it conserves the amounts of the species only to within relative errors of th
 can be integrated with different methods, as in the example above. The two methods are
 described in [Time integration](@ref time-integration).
 
+## Steady state
+
+The method [`steady_state!`](@ref) computes the steady state of the model directly, 
+without time integration:
+
+```julia
+steady_state!(model)
+c = concentration(model, "Na+")              # steady state: no time argument
+```
+
+The steady state is computed using Newton's method, starting from the current state of the
+model, i.e., the initial state or the state at the last output time of [`run!`](@ref). The
+results are retrieved with the result functions without the time argument. 
+
+The steady state is computed for models without PhreeqcRM reactions or with
+[`WaterDissociation`](@ref). It is not available for models using [`Compartment`](@ref), 
+and it requires [`Reservoir`](@ref) or water flow through the model (see
+[`steady_state!`](@ref) and [Steady state](@ref steady-state)).
+
 ## Results
 
 After a simulation, results can be retrieved using the functions listed in the following table:
@@ -36,22 +69,54 @@ After a simulation, results can be retrieved using the functions listed in the f
 | Function | Result |
 |:---------|:-------|
 | [`coordinates`](@ref) | node coordinates (m) |
-| [`output_times`](@ref) | times of the stored results (s), starting with 0 |
-| [`concentration`](@ref) | pore-water concentration of a species at the nodes (mol m⁻³) |
-| [`electric_potential`](@ref) | potential at the nodes (V) |
-| [`voltage`](@ref) | potential difference between the boundaries (V) |
-| [`current_density`](@ref) | current density between neighbouring nodes (A m⁻²) |
+| [`output_times`](@ref) | times at which results are stored (s), including the initial time 0 |
+| [`concentration`](@ref) | pore-water concentration of a species at the nodes or at specified points (mol m⁻³) |
+| [`electric_potential`](@ref) | potential at the nodes or at specified points (V) |
+| [`voltage`](@ref) | (1D only) potential difference between anode and cathode (V) |
+| [`current_density`](@ref) | electric current density (A m⁻²) |
 | [`species_flux`](@ref) | species fluxes (advection by Darcy flow, electroosmosis, electromigration, mechanical dispersion and diffusion) (mol m⁻² s⁻¹) |
 | [`water_flow`](@ref) | water flux, sum of the Darcy and electroosmotic fluxes (m s⁻¹) |
+| [`head`](@ref) | hydraulic head (m) |
 | [`darcy_flow`](@ref) | Darcy flux, pressure-driven (m s⁻¹) |
-| [`electroosmotic_flow`](@ref) | electroosmotic flux (m s⁻¹) |
-| [`amount`](@ref) | amount of a species in the column and the compartments (mol m⁻²) |
-| [`selected_output`](@ref) | PHREEQC selected output at the nodes |
+| [`electroosmotic_flow`](@ref) | (1D only) electroosmotic flow (m s⁻¹) |
+| [`amount`](@ref) | moles of a species in the column and the compartments (mol m⁻²), or per unit thickness in two dimensions (mol m⁻¹) |
+| [`selected_output`](@ref) | (1D only) PHREEQC selected output at the nodes |
+| [`write_vtk`](@ref) | (2D only) export the results of `Model2D` to VTK files |
 
-Except for `coordinates` and `output_times`, all functions require the model and the desired output time as arguments:
+Except for `coordinates`, `output_times`, `head` and `darcy_flow`, whose results do not depend on time,
+the functions accept the model and an output time as arguments. The steady state computed by
+[`steady_state!`](@ref) is returned when the time argument is omitted; this does not apply to
+`selected_output`, which is available only for models coupled with PhreeqcRM. The keyword
+`at` of `concentration` and `electric_potential` returns the values at specified coordinates
+``x`` or points ``(x, y)`` (m), interpolated linearly between the nodes.
 
 ```julia
 x = coordinates(model)
 c = concentration(model, "Na+", 86400.0)
 φ = electric_potential(model, 86400.0)
+φ_steady = electric_potential(model)         # after steady_state!(model)
+c_out = concentration(model, "Na+", 86400.0; at=[(1.0, 0.055), (1.0, 0.06)])   # at two points (x, y)
+```
+
+### Results of two-dimensional models
+
+In two dimensions, `coordinates` returns a matrix with two rows, ``x`` and ``y``, and one
+column per node. The fluxes (`species_flux`, `current_density`, `water_flow` and
+`darcy_flow`) are returned for each element of the grid as matrices
+with two rows, the components along ``x`` and ``y``, and one column per element;
+`coordinates(model; elements=true)` returns the centroids of the elements.
+
+[`write_vtk`](@ref) exports the results of a [`Model2D`](@ref) simulation, including concentrations, electric potential, hydraulic head and fluxes, to VTK files. These files 
+can be opened in [ParaView](https://www.paraview.org).
+
+When [Plots.jl](https://docs.juliaplots.org/stable/) is loaded, the results can be displayed 
+as colour maps using `plot(model, values)`. Concentrations, electric potential and hydraulic
+head are defined at the nodes and are interpolated linearly within each element. 
+Fluxes and current density, by contrast, are defined per element, therefore the component 
+to display (``x`` or ``y``) must be specified:
+
+```julia
+using Plots
+plot(model, concentration(model, "Na+"))               # values at the nodes
+plot(model, species_flux(model, "Na+").total[2, :])    # y component of the flux, per element
 ```

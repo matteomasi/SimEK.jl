@@ -1,10 +1,9 @@
-# PHREEQC Ampere benchmark: reference solution of PHREEQC (version "Ampere")
-# for examples/benchmarks/1D/1D_benchmark_phreeqc.jl.
+# PHREEQC reference simulation for examples/benchmarks/1D/1D_complexation_phreeqc.jl.
 #
 # Run from this folder with the database minteq.v4.dat of PhreeqcRM:
-#     phreeqc 1D_benchmark_phreeqc_ampere.phr 1D_benchmark_phreeqc_ampere.out <path>/minteq.v4.dat
-# Output: 1D_benchmark_phreeqc_profiles.tsv (all cells at 80 h) and
-# 1D_benchmark_phreeqc_current.tsv (current every 2 h).
+#     phreeqc 1D_complexation_phreeqc.phr 1D_complexation_phreeqc.out <path>/minteq.v4.dat
+# Output: 1D_complexation_phreeqc_profiles.tsv (all cells at 80 h) and
+# 1D_complexation_phreeqc_current.tsv (current every 2 h).
 #
 # Column: 0.30 m, 240 cells of 1.25 mm, cross-sectional area A = 0.01 m2, porosity 0.4,
 # tortuosity factor 0.2. Water per cell: 0.00125 m * A * 0.4 * 1000 kg/m3 = 0.005 kg.
@@ -50,7 +49,7 @@ END
 # Each output writes its own lines (-new_line false): the profiles at 80 h, and the current
 # (the same in all cells) once per output time
 SELECTED_OUTPUT 1
--file 1D_benchmark_phreeqc_profiles.tsv
+-file 1D_complexation_phreeqc_profiles.tsv
 -reset false
 -new_line false
 USER_PUNCH 1
@@ -61,7 +60,7 @@ USER_PUNCH 1
 50 a$ = a$ + t$ + str_e$(mol("Ni+2") * 1e3, 12, 5) + t$ + str_e$(mol("NiCl+") * 1e3, 12, 5) + t$ + str_e$(mol("H+") * 1e3, 12, 5)
 60 punch a$ + t$ + str_e$(mol("SurfONi+"), 12, 5) + t$ + str_e$(mol("SurfOH2+"), 12, 5) + t$ + str_e$(mol("SurfOH"), 12, 5) + eol$
 SELECTED_OUTPUT 2
--file 1D_benchmark_phreeqc_current.tsv
+-file 1D_complexation_phreeqc_current.tsv
 -reset false
 -new_line false
 USER_PUNCH 2
