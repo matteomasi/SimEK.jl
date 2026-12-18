@@ -2,42 +2,94 @@
 
 ## What is SimEK?
 
-SimEK is a Julia package for the simulation of multicomponent electrokinetic transport and
-biogeochemical reactions in porous media. It is designed primarily for the simulation
-and design of electrokinetic (bio)remediation of contaminated soils and sediments.
+SimEK is a Julia package for the simulation of **multicomponent electrokinetic transport** and
+biogeochemical reactions in saturated porous media. It is designed primarily for the
+analysis and design of **electrokinetic (bio)remediation (EKR)** of contaminated soils,
+sediments and groundwater. It is also applicable to systems without an applied electric
+field, in which the potential gradient arises from the different diffusive velocities of the
+ions (Coulombic interactions).
+
+SimEK provides user-friendly interfaces for setting up models for one-, two- and three-dimensional systems: 
+- [`Model1D`](@ref) for columns and other one-dimensional laboratory set-ups; 
+- [`Model2D`](@ref) for two-dimensional laboratory set-ups and field applications, including vertical cross-sections and horizontal plan views; 
+- `Model3D` for three-dimensional field applications (not yet implemented).
+
+
+## The modelling problem
 
 ![Conceptual scheme of electrokinetic remediation of a low-permeability contaminated zone](assets/EKR_scheme.png)
 
-The transport of chemical species through the porous medium under the effect of chemical and
-electric potential gradients is described by the **Nernst–Planck equation** (see [Transport](@ref transport)),
-which accounts for diffusion, electromigration and advection. The advective contribution includes both 
-electroosmotic flow and pressure-driven flow. In saturated porous media, the latter is determined by 
-solving the continuity equation in conjunction with **Darcy's law**.
 
-Since the electromigration term depends on the gradient of the electric potential, the
-Nernst–Planck equations of the transported species do not form a closed system and must be
-complemented by an equation for the potential. When coupled with **Poisson's equation**, which relates 
-the electric potential to the local charge density, the Nernst–Planck-Poisson (NPP) formulation
-is obtained.
+In EKR, an electric potential difference is imposed between electrodes, establishing 
+an electric field within the porous medium. The electric field drives the electromigration 
+of charged aqueous species and electroosmotic water flow. Dissolved species are transported
+through the pore water by diffusion, electromigration and advection, which can also 
+pressure-driven flow (Darcy's flow). 
 
-In SimEK, the electrical potential is determined using either Poisson's equation, or a simplified 
-formulation that assumes local electroneutrality and determines the potential from the current continuity equation
-(see [Electric potential](@ref electric-potential)).
+During transport, dissolved species undergo geochemical reactions in the pore water and 
+at interfaces with the solid matrix. These include aqueous complexation, 
+mineral precipitation and dissolution, adsorption, and ion exchange. 
+Such reactions govern aqueous speciation and the partitioning of species between the 
+pore water and solid phases, thereby influencing their mobility.
 
-The governing equations are discretised in space with the Voronoi finite volume method
-([VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl)) using Scharfetter–Gummel
-fluxes, and they are integrated in time with adaptive implicit methods. The equations and
-the numerical methods are described on the [Model description](model.md) page.
+Electrochemical reactions also occur at the electrodes, typically including water electrolysis, 
+which produces H⁺ at the anode and OH⁻ at the cathode. Unless the electrode electrolytes are 
+conditioned by acid or base addition to control pH, these ions can migrate into the porous medium, 
+forming acidic and alkaline fronts that alter its pH and geochemical conditions.
 
-Geochemical reactions, including homogeneous and heterogeneous equilibrium and kinetic reactions, 
-are computed using [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm) as the reaction module. 
-Transport and reactions are coupled through a sequential non-iterative operator-splitting approach 
-(see [Reactions](@ref reactions-guide)).
+In SimEK, these processes are described and coupled as follows:
 
-SimEK provides three model configurations according to the spatial dimension of the problem: 
-[`Model1D`](@ref) for columns and laboratory setups, and `Model2D` and `Model3D` for pilot- and 
-field-scale applications.
+- **solute transport**, described by the Nernst–Planck equation, which accounts for
+  diffusion, electromigration, advection and mechanical dispersion (see
+  [Multicomponent transport](@ref transport));
+- **electric potential**, determined from Poisson's equation or, from charge conservation (see
+  [Electric potential](@ref electric-potential));
+- **water flow**, resulting from pressure-driven flow described by Darcy's law and electroosmosis (see
+  [Water flux in one dimension](@ref water-flux-1d) and
+  [Water flow in two dimensions](@ref water-flow-2d));
+- **geochemical reactions**, including equilibrium reactions and kinetically controlled processes, 
+  computed through [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm) (see
+  [Coupling with geochemical reactions](@ref coupling)). When PhreeqcRM is not used, 
+  water dissociation can still be included as a built-in kinetic reaction ([`WaterDissociation`](@ref)).
 
+The interactions among these processes result in a **nonlinear and strongly coupled system of 
+partial differential equations (PDEs)**.
+
+## Numerical solution
+
+The governing PDEs are discretised in space using the Voronoi finite volume method 
+([VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl)). Nernst–Planck fluxes are approximated 
+using the Scharfetter–Gummel scheme, which provides a robust discretisation when electromigration or 
+advection dominates diffusion (see [Discretisation](@ref discretisation)).
+
+Spatial discretisation transforms the governing PDEs into a semi-discrete differential–algebraic 
+system, consisting of ordinary differential equations for the species concentrations coupled to 
+algebraic equations for the electric potential. This stiff system is integrated in time using 
+adaptive implicit methods from [OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl)
+(see [Time integration](@ref time-integration)). 
+
+A steady-state solver is also implemented to compute the steady-state concentrations and electric 
+potential directly by solving the nonlinear algebraic system with Newton's method
+(see [Steady state](@ref steady-state)) (only for models without PhreeqcRM or electrode 
+compartments).
+
+Geochemical reactions are coupled with transport through a sequential non-iterative operator-splitting 
+approach (SNIA). PhreeqcRM is accessed through its C API, for which SimEK includes its own Julia interface; 
+the shared library is loaded at run time (see [PhreeqcRM library](guide/installation.md#PhreeqcRM-library)). 
+
+## Setting up a model
+
+The set-up of a model involves the following steps (see [Model set-up](guide/model.md)):
+
+1. the geometry is defined as a set of domains (e.g. layers or zones), and the grid is
+   generated with [`mesh`](@ref);
+2. the transported species are defined with [`Species`](@ref), or obtained from a PHREEQC
+   input with [`transported_species`](@ref) (see [Reactions](@ref reactions-guide));
+3. the properties of each domain are assigned with [`PorousMedium`](@ref);
+4. the boundary conditions and the operating mode (applied voltage or current) are
+   specified;
+5. the model is run with [`run!`](@ref) or [`steady_state!`](@ref), and the results can be
+   retrieved, plotted or exported (see [Simulation and results](guide/simulation.md)).
 
 ## Getting started
 
@@ -99,19 +151,22 @@ The following table summarises the main features of SimEK and their implementati
 | Feature | Status |
 |:--------|:-------|
 | `Model1D`: Nernst–Planck transport in a column of one or more domains (layers) | implemented |
+| `Model2D`: Nernst–Planck transport in a rectangular region with rectangular domains, on tensor-product or triangular grids | implemented |
 | Potential: electroneutrality (default), Poisson, Laplace equation (uniform conductivity) | implemented |
 | Voltage control, current control, and no applied current (Coulombic interactions) | implemented |
-| Geochemical reactions (PhreeqcRM), sequential non-iterative coupling | implemented |
-| Water dissociation as a kinetic reaction, in models without PhreeqcRM | implemented |
-| Reservoirs, and electrode compartments under current or voltage control | implemented |
-| Inflow, outflow and impermeable boundaries (no current) | implemented |
+| Electroosmosis | implemented |
+| Darcy flow | implemented |
+| Mechanical dispersion (dispersivity or compound-specific model) | implemented |
+| PhreeqcRM coupling (only 1D) | implemented |
+| Built-in water dissociation reaction | implemented |
+| Boundary conditions (concentration): Dirichlet, and electrode compartments with electrolysis | implemented |
+| Inflow, outflow and impermeable boundaries (no current, no flow) | implemented |
 | Inflow boundaries in models with geochemical reactions | implemented |
-| Electroosmosis (electroosmotic permeability per domain) | implemented |
-| Darcy flow driven by a hydraulic head gradient imposed across the column or by a prescribed inflow (hydraulic conductivity per domain) | implemented |
+| Steady-state simulations | implemented |
+| Results extraction at specified points, VTK output and plotting | implemented |
+| Electroosmosis, electrode compartments and PhreeqcRM coupling in `Model2D` | not implemented |
 | Prescribed water flux combined with electroosmosis | not implemented |
-| Longitudinal mechanical dispersion (dispersivity or compound-specific model, per domain) | implemented |
-| Steady-state simulations (solves the steady-state equations) | implemented |
-| `Model2D`, `Model3D` | not implemented |
+| `Model3D` | not implemented |
 
-The package is at a pre-alpha stage; its interface may change.
+The package is at an alpha stage. The implemented features are tested, but the interface may change between minor versions.
 
