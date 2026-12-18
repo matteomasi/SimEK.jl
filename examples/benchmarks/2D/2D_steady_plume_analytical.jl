@@ -1,24 +1,20 @@
 #=
 # Coulombic interactions in a two-dimensional plume
 
-A solution injected through part of the inlet of a flow-through system forms a plume that 
-spreads transversely by diffusion and mechanical dispersion. In the plume, 
-the electric field that maintains electroneutrality couples the transport of the ions, 
-causing their transverse spreading to differ from that of uncharged solutes with the 
-same diffusion coefficients.
+A two-dimensional flow-through system is considered, in which a NaCl solution is injected 
+into a homogeneous porous medium, forming a plume that spreads transversely through diffusion
+and mechanical dispersion. The steady-state distribution is computed by solving the Nernst–Planck (NP) 
+equations, which account for Coulombic interactions between ions, and the results are validated against 
+an analytical solution. A single-species model (SSM), which transports each ion independently, is also 
+simulated for comparison to illustrate the effects of neglecting ionic interactions.
 
-In this benchmark, the steady-state distribution of a NaCl plume in a homogeneous porous 
-medium is computed using two approaches: the Nernst–Planck model (NP), which accounts for 
-Coulombic interactions between ions, and a single-species model (SSM), which transports 
-each ion independently. The results are compared with analytical solutions.
-
-The section is ``L`` = 1 m long and ``H`` = 12 cm high, with porosity ``n`` = 0.41, 
+The experimental cell is ``L`` = 1 m long and ``H`` = 12 cm high, with porosity ``n`` = 0.41, 
 tortuosity factor ``\tau`` = 0.41, hydraulic conductivity ``K_h`` = 1.27 × 10⁻² m/s, and
 the longitudinal and transverse dispersivities ``\alpha_L`` = 0.5 mm and ``\alpha_T`` =
 0.05 mm. 
 
-A uniform flow along ``x`` crosses the section with the seepage velocity ``v`` =
-1 m/d and the Darcy flux ``q = n v``. The section initially contains a NaCl solution of
+The flow is uniform and directed along ``x``, with a seepage velocity ``v = 1`` m/d and a 
+Darcy flux ``q = nv``. The section initially contains a NaCl solution of
 ``c_b`` = 0.1 mol/m³. The same solution enters through the inlet at ``x = 0``, except between
 ``y = a`` = 5.5 cm and ``y = b`` = 6.5 cm, where a solution of ``c_0`` = 1 mol/m³ enters. The
 water leaves the section at ``x = L``. 
@@ -147,6 +143,7 @@ for (name, model, _) in cases #src
     println(name) #src
     steady_state!(model) #src
 end #src
+#md foreach(solve_flow!, (np, ssm)) #hide
 #md for (_, model, _) in cases
 #md     steady_state!(model; progress=false)
 #md end
@@ -168,11 +165,11 @@ potential_exact(x, y) = -k * RT_F * log(plume(x, y, D_e) / plume(L, 0.0, D_e))
 
 @printf("Darcy flux q = %.3g m/s; transverse dispersion coefficients (m²/s):\n", q)
 @printf("  NP, electrolyte: %.3g; SSM, Na⁺: %.3g, Cl⁻: %.3g\n", D_e + α_T * q, (D_star .+ α_T * q)...)
-#md nothing #hide
 
 # The deviations from the analytical solutions on the transverse profiles are calculated #src
 # relative to c₀, and to the largest potential difference. #src
 y = collect(range(0, H; length=241)) #hide
+#md nothing #hide
 println("  x (m)   NP: Na⁺          φ   SSM: Na⁺        Cl⁻") #src
 for x in profile_x #src
     points = [(x, yk) for yk in y] #src
@@ -188,16 +185,11 @@ for x in profile_x #src
     ) #src
 end #src
 
-# The figure shows (a) the concentration of NaCl in the NP model, normalized by ``c_0`` and
-# drawn as a colour map with the plot recipe of SimEK; (b) the transverse profiles of Na⁺ and
-# (d) of the potential in the NP model at three distances from the inlet; and (c) the outlet
-# profiles of Na⁺ and Cl⁻ in both models. The values on the profiles are interpolated by
-# [`concentration`](@ref) and [`electric_potential`](@ref) with the keyword `at`. In the NP
-# model, the profiles of Na⁺ and Cl⁻ coincide and lie between those of the two ions in the
-# SSM: the electric field retards the transverse spreading of Cl⁻ and accelerates that of
-# Na⁺. In the SSM, the potential is uniform. The differences between SimEK and the analytical
-# solutions are of the order of 10⁻³ ``c_0``; they decrease as the grid spacing along the flow
-# is refined, whereas a finer spacing across the flow has little effect.
+# The figure shows: (a) the normalized NaCl concentration field (``c/c_0``) in the NP model; 
+# (b) transverse Na⁺ concentration profiles, (d) electric-potential profiles at three distances 
+# from the inlet; and (c) outlet concentration profiles of Na⁺ and Cl⁻ in both models. 
+# In the NP model, the Na⁺ and Cl⁻ profiles coincide: the electric field reduces the transverse 
+# spreading of Cl⁻ and increases that of Na⁺. 
 
 #hide-begin
 colors = ["#0072B2", "#D55E00"]                   # ions (Okabe–Ito palette, colour-blind safe)
