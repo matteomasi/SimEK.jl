@@ -134,6 +134,37 @@ export react!, selected_output
             ),
         )
         run!(compartments, [1.0]; progress=false)
+        # Two-dimensional flow-through model with a lens, on a tensor-product and a triangular grid
+        solution(value) = Dict("S1" => value, "S2" => value)
+        geometry2d = Geometry2D()
+        add_domain!(geometry2d, :sand, Rectangle(; width=0.01, height=0.005))
+        add_domain!(geometry2d, :lens, Rectangle(; width=0.004, height=0.001, position=(0.005, 0.002), base=:center))
+        add_boundary!(geometry2d, :source, Segment((0.0, 0.002), (0.0, 0.003)))
+        medium = PorousMedium(;
+            hydraulic_conductivity=1.0e-3, dispersion=Dispersivity(; longitudinal=1.0e-4, transverse=1.0e-5)
+        )
+        for grid2d in (mesh(geometry2d; h=(1.0e-3, 5.0e-4)), mesh(geometry2d; h_max=1.0e-3))
+            model2d = Model2D(
+                grid2d;
+                species=[Species("S1", 1, 1.0e-9), Species("S2", -1, 2.0e-9)],
+                initial=solution(1.0),
+                medium,
+                boundaries=(
+                    source=Inflow(solution(2.0); water_flux=1.0e-5),
+                    left=Inflow(solution(1.0); water_flux=1.0e-5),
+                    right=Outflow(),
+                ),
+            )
+            solve_flow!(model2d)
+            run!(model2d, [1.0]; progress=false)
+            steady_state!(model2d; progress=false)
+            concentration(model2d, "S1"; at=[(0.01, 0.0025)])
+            electric_potential(model2d)
+            species_flux(model2d, "S1")
+            current_density(model2d)
+            amount(model2d, "S1")
+            sprint(show, MIME("text/plain"), model2d)
+        end
     end
 end
 
