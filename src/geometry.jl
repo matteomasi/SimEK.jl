@@ -33,7 +33,7 @@ end
 
 Represent a rectangle with sides parallel to the coordinate axes, of extent `width` along
 ``x`` and `height` along ``y`` (m). `position` gives the coordinates ``(x, y)`` (m) of the
-lower-left corner (`base=:corner`) or of the centre (`base=:center`). See [`Geometry2D`](@ref)).
+lower-left corner (`base=:corner`) or of the centre (`base=:center`). See [`Geometry2D`](@ref).
 
 # Example
 A lens 20 cm long and 1 cm thick, centred at ``x`` = 0.8 m and ``y`` = 0.04 m:
@@ -156,7 +156,7 @@ thickness ``b`` (m, `thickness`), for example the width of a flow-through chambe
 amounts ([`amount`](@ref)) are returned per unit thickness (mol m⁻¹).
 
 The domains are added as rectangles with [`add_domain!`](@ref). The first domain defines
-the modelled region, whose outer boundaries are named `:left` and `:right` (at the minumim and
+the modelled region, whose outer boundaries are named `:left` and `:right` (at the minimum and
 maximum ``x`` coordinates) and `:bottom` and `:top` (minimum and maximum ``y`` coordinates). 
 Individual portions of these boundaries can be assigned separate names using [`add_boundary!`](@ref).
 

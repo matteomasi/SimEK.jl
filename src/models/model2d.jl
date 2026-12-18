@@ -15,7 +15,7 @@ end
             potential=Electroneutrality(), temperature=298.15, reference=nothing,
             reactions=nothing)
 
-Creates a two-dimensional model on the grid `grid`, generated from a `Geometry2D`](@ref).
+Creates a two-dimensional model on the grid `grid`, generated from a [`Geometry2D`](@ref).
 The keywords have the same meaning as in [`Model1D`](@ref). `boundaries` specifies one boundary 
 condition for each boundary name in the grid. `reference` specifies a point ``(x, y)`` (m) 
 whose nearest grid node is assigned zero potential if no boundary condition fixes the potential. 
