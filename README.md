@@ -48,7 +48,8 @@ Currently, there are two available model classes, representing one- and two-dime
 - `Model1D` for columns and other one-dimensional laboratory setups;
 - `Model2D` for two-dimensional laboratory setups and field-scale applications, in either  cross-section or horizontal plan view.
 
-The package is currently at a pre-alpha stage. The capabilities of the implemented models include:
+The package is at an alpha stage. The implemented features are tested, but the interface may change between minor versions. 
+The capabilities include:
 
 - multicomponent electrokinetic transport by diffusion, electromigration and advection, described by the Nernst–Planck equations;
 - domain-specific porous-medium properties and initial chemical compositions, allowing different layers in a one-dimensional domain (e.g. sand and clay) or geological features in a two-dimensional domain (e.g. lenses) to be represented;
