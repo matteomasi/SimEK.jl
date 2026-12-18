@@ -1,39 +1,36 @@
 #=
 # Krabbenhøft and Krabbenhøft benchmark
 
-Electromigration of Na⁺, Cl⁻, K⁺ and OH⁻ under a fixed electric potential difference,
-compared with the analytical steady state of
+This example shows the electromigration of Na⁺, Cl⁻, K⁺ and OH⁻ under an imposed electric potential difference 
+and compares the computed steady-state profiles with the analytical solution of
 [Krabbenhøft and Krabbenhøft (2008)](@ref krabbenhoft-references).
 
 ## Setup
 
-The domain is a column of length ``L`` = 10 mm, filled with free solution (porosity and
-tortuosity factor equal to 1). The electric potential is fixed at 3 V at the anode
-(``x = 0``) and at 0 V at the cathode (``x = L``), and it is described by the Poisson
-equation. The concentrations at the boundaries are (mol/m³):
+The domain consists of a 10 mm-long column filled with an aqueous solution, with porosity 
+and tortuosity both set to 1. The electric potential is set to 3 V at the anode (``x = 0``) 
+and 0 V at the cathode (``x = L``). The boundary concentrations (mol/m³) are:
 
 | Boundary            | Na⁺ | Cl⁻ | K⁺ | OH⁻ |
 |:--------------------|----:|----:|---:|----:|
 | ``x = 0`` (anode)   |  25 |   0 | 83 | 108 |
 | ``x = L`` (cathode) | 525 | 500 | 83 | 108 |
 
-The column initially has the composition of the cathode boundary. Chloride migrates towards
-the anode, and the other ions are displaced by the Coulombic interactions. The input data
-are taken from Table 3 in [Sprocati et al. (2019)](@ref krabbenhoft-references). The
-concentrations and the electric potential are shown after 0.25 h and 1.5 h, and at steady
-state (24 h).
+The column is initially filled with a solution having the composition specified at the cathode boundary. 
+Under the imposed electric field, Cl⁻ migrates towards the anode, while the other ions undergo coupled 
+transport due to Coulombic interactions. The input data are taken from [Sprocati et al. (2019)](@ref krabbenhoft-references). 
 
 ## Analytical solution
 
 At steady state, the electric potential is
-([Krabbenhøft and Krabbenhøft, 2008](@ref krabbenhoft-references); Eq. 16 in
+([Krabbenhøft and Krabbenhøft, 2008](@ref krabbenhoft-references); 
 [Sprocati et al., 2019](@ref krabbenhoft-references))
 
 ```math
 \phi(x) = \phi_0 + \frac{\ln\left(1 + \dfrac{\Delta c}{c_0} \dfrac{x}{L}\right)}{\ln(c_L / c_0)} \, \Delta\phi,
 ```
 
-and the concentration of each ion is (Eq. 17)
+and the concentration of each ion is:
 
 ```math
 c_i^\pm(x) = \frac{c_{i,0}^\pm c_L^{\pm\alpha} - c_{i,L}^\pm c_0^{\pm\alpha}}{c_0 c_L^{\pm\alpha} - c_L c_0^{\pm\alpha}}
@@ -78,12 +75,12 @@ species = [
     Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("K+", 1, 1.96e-9), Species("OH-", -1, 5.27e-9)
 ]
 
-# Define  boundary concentrations ``c_{i,0}`` and ``c_{i,L}`` (mol/m³)
+# Define boundary concentrations ``c_{i,0}`` and ``c_{i,L}`` (mol/m³)
 ci0 = Dict("Na+" => 25.0, "Cl-" => 0.0, "K+" => 83.0, "OH-" => 108.0)
 ciL = Dict("Na+" => 525.0, "Cl-" => 500.0, "K+" => 83.0, "OH-" => 108.0)
 #md nothing #hide
 
-# Analytical steady state (Eqs. 16 and 17)
+# Analytical steady state
 k = FARADAY / (GAS_CONSTANT * T)
 c0 = sum(ci0[sp.name] for sp in species if sp.z > 0)   # concentration of all cations or anions at x = 0
 cL = sum(ciL[sp.name] for sp in species if sp.z > 0)   # concentration of all cations or anions at x = L
@@ -154,6 +151,10 @@ end
 @printf("  max error of φ / |Δφ|: %.2e\n", error_φ)
 @printf("  current density J: %.2f A/m² (analytical steady state %.2f A/m²)\n", J_end, J_exact)
 
+# The figure shows the profiles of the concentrations and of the electric potential computed
+# with SimEK (lines), compared with the analytical solution at steady state (points).
+
+#hide-begin
 positions = [range(0, 1.0e-4; length=6); range(0, L; length=41); range(L - 5.0e-4, L; length=6)]
 points = sort(unique([argmin(abs.(x .- ξ)) for ξ in positions]))
 colors = ["#0072B2", "#D55E00", "#000000"]   # Okabe–Ito palette (colour-blind safe); steady state in black
@@ -182,7 +183,8 @@ push!(panels, profile_panel(φ_exact, t -> electric_potential(model, t), "Electr
 figure = plot(panels...; layout=@layout([a b; c d; e _]), size=(1000, 1200), margin=5Plots.mm)
 savefig(figure, joinpath(output, "1D_benchmark_krabbenhoft.png")) #src
 println("Figure saved in ", joinpath(output, "1D_benchmark_krabbenhoft.png")) #src
-#md figure
+#hide-end
+#md figure #hide
 
 #=
 ## [References](@id krabbenhoft-references)
