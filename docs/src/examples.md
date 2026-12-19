@@ -43,9 +43,10 @@ results of SimEK with analytical solutions or with PHREEQC.
   by simulating the injection of a MgCl₂ solution into a column, with no applied current, 
   for two values of the longitudinal dispersivity (1 mm and 10 mm).
 - [Coulombic interactions in a two-dimensional plume](examples/benchmarks/2D/2D_steady_plume_analytical.md)
-  (`2D_steady_plume_analytical.jl`): simulates the steady-state spreading of a NaCl injected 
-  under constant flow. It compares the transverse concentration and electric potential profiles 
-  obtained with and without Coulombic interactions against analytical solutions.
+  (`2D_steady_plume_analytical.jl`): simulates the steady-state spreading of a NaCl solution 
+  injected under constant flow. The transverse concentration and electric-potential profiles
+  are compared with analytical solutions and with a single-species simulation that neglects
+  Coulombic interactions.
 - [Electrolyte plumes: Rolle et al. (2018) benchmark](examples/benchmarks/2D/2D_steady_heterogeneous.md)
   (`2D_steady_heterogeneous.jl`): simulates the steady-state spreading of NaCl and MgCl₂ injected in 
   a porous matrix with two inclusions of higher permeability, in the setup of the flow-through experiments simulated by
