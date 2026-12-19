@@ -20,7 +20,7 @@ Darcy flux ``q = nv``. The section initially contains a NaCl solution of
 water leaves the section at ``x = L``. 
 The diffusion coefficient of Cl⁻ in water is about 1.5 times that of Na⁺.
 
-## Analytical solutions
+## Analytical solution
 
 In SimEK, the molar flux of species ``i`` per unit bulk area (mol m⁻² s⁻¹) is
 
@@ -36,8 +36,7 @@ Faraday constant. The mechanical dispersion tensor ``\mathbf{D}_D`` has the comp
 ``\alpha_L |\mathbf{q}|`` along the flow and ``\alpha_T |\mathbf{q}|`` in the transverse direction, 
 with the same value for both ions.
 
-In the SSM, each ion is transported with its own diffusion coefficient. In the NP model,
-electroneutrality requires equal concentrations of Na⁺ and Cl⁻,
+In the NP model, electroneutrality requires equal concentrations of Na⁺ and Cl⁻,
 ``c_\mathrm{Na} = c_\mathrm{Cl} = c``. Because the mechanical dispersion tensor is the same
 for both ions and does not enter the electromigration term, the condition of zero current,
 ``\mathbf{J}_\mathrm{Na} - \mathbf{J}_\mathrm{Cl} = 0``, is satisfied everywhere by the
@@ -58,10 +57,9 @@ D_e^* = \frac{2 D_\mathrm{Na}^* D_\mathrm{Cl}^*}{D_\mathrm{Na}^* + D_\mathrm{Cl}
 
 At steady state, and if the longitudinal dispersion is neglected compared with advection,
 the concentration satisfies ``q \, \partial c / \partial x = D_T \, \partial^2 c / \partial y^2``,
-where ``D_T = D^* + \alpha_T q`` is the transverse hydrodynamic dispersion coefficient, with
-``D^* = D_e^*`` in the NP model and ``D^* = D_i^*`` in the SSM. This equation has the form of
-the one-dimensional diffusion equation, substituting time with ``x / q`` 
-([Domenico and Palciauskas, 1982](@ref plume-references)). For the source between
+where ``D_T = D_e^* + \alpha_T q`` is the transverse hydrodynamic dispersion coefficient of
+NaCl. This equation has the form of the one-dimensional diffusion equation, substituting
+time with ``x / q`` ([Domenico and Palciauskas, 1982](@ref plume-references)). For the source between
 ``y = a`` and ``y = b``, the no-flow boundaries at ``y = 0`` and ``y = H`` are represented
 by successive reflections of the source ([Crank, 1975](@ref plume-references)), 
 and the solution is:
@@ -78,7 +76,8 @@ and the solution is:
 In SimEK, the NP model uses the [`Electroneutrality`](@ref) formulation of the potential, and
 the SSM the [`Laplace`](@ref) formulation (uniform conductivity). Since no current is applied, 
 the Laplace formulation yields a uniform potential, and the ions do not
-migrate. The steady states are computed by [`steady_state!`](@ref).
+migrate: each ion is transported with its own diffusion coefficient. The steady states are
+computed by [`steady_state!`](@ref).
 
 The example script can be run from the repository root:
 
@@ -148,11 +147,12 @@ end #src
 #md     steady_state!(model; progress=false)
 #md end
 
-# Analytical solutions
-D_star = [porosity * tortuosity * s.D for s in ions]      # effective diffusion (m²/s)
-D_e = 2 * D_star[1] * D_star[2] / (D_star[1] + D_star[2]) # electrolyte (m²/s)
-function plume(x, y, D)
-    s = 2sqrt((D + α_T * q) * x / q)
+# Analytical solution of the NP model
+D_Na, D_Cl = ions[1].D, ions[2].D
+D_e = porosity * tortuosity * 2 * D_Na * D_Cl / (D_Na + D_Cl)   # effective diffusion of NaCl (m²/s)
+D_T = D_e + α_T * q                                             # transverse dispersion of NaCl (m²/s)
+function plume(x, y)
+    s = 2sqrt(D_T * x / q)
     f = sum(
         erf((y - a + 2m * H) / s) - erf((y - b + 2m * H) / s) + erf((y + b + 2m * H) / s) - erf((y + a + 2m * H) / s)
         for m in -3:3
@@ -160,28 +160,24 @@ function plume(x, y, D)
     return cb + (c0 - cb) * f / 2
 end
 RT_F = GAS_CONSTANT * 298.15 / FARADAY
-k = (ions[1].D - ions[2].D) / (ions[1].D + ions[2].D)
-potential_exact(x, y) = -k * RT_F * log(plume(x, y, D_e) / plume(L, 0.0, D_e))
+potential_exact(x, y) = -(D_Na - D_Cl) / (D_Na + D_Cl) * RT_F * log(plume(x, y) / plume(L, 0.0))
 
-@printf("Darcy flux q = %.3g m/s; transverse dispersion coefficients (m²/s):\n", q)
-@printf("  NP, electrolyte: %.3g; SSM, Na⁺: %.3g, Cl⁻: %.3g\n", D_e + α_T * q, (D_star .+ α_T * q)...)
+@printf("Darcy flux q = %.3g m/s; transverse dispersion coefficient of NaCl = %.3g m²/s\n", q, D_T)
 
-# The deviations from the analytical solutions on the transverse profiles are calculated #src
-# relative to c₀, and to the largest potential difference. #src
+# The deviations of the NP model from the analytical solution on the transverse profiles are #src
+# calculated relative to c₀, and to the largest potential difference. #src
 y = collect(range(0, H; length=241)) #hide
 #md nothing #hide
-println("  x (m)   NP: Na⁺          φ   SSM: Na⁺        Cl⁻") #src
+println("  x (m)        Na⁺          φ") #src
 for x in profile_x #src
     points = [(x, yk) for yk in y] #src
-    deviation(model, name, D) = maximum(abs.(concentration(model, name; at=points) .- plume.(x, y, D))) / c0 #src
-    φ, φ_exact = electric_potential(np; at=points), potential_exact.(x, y) #src
+    c, φ = concentration(np, "Na+"; at=points), electric_potential(np; at=points) #src
+    c_exact, φ_exact = plume.(x, y), potential_exact.(x, y) #src
     @printf( #src
-        "%7.2f   %10.2e %10.2e   %10.2e %10.2e\n", #src
+        "%7.2f   %10.2e %10.2e\n", #src
         x, #src
-        deviation(np, "Na+", D_e), #src
-        maximum(abs.(φ .- φ_exact)) / maximum(abs, φ_exact), #src
-        deviation(ssm, "Na+", D_star[1]), #src
-        deviation(ssm, "Cl-", D_star[2]) #src
+        maximum(abs.(c .- c_exact)) / c0, #src
+        maximum(abs.(φ .- φ_exact)) / maximum(abs, φ_exact) #src
     ) #src
 end #src
 
@@ -195,7 +191,7 @@ end #src
 colors = ["#0072B2", "#D55E00"]                   # ions (Okabe–Ito palette, colour-blind safe)
 x_colors = ["#000000", "#CC79A7", "#009E73"]      # positions of the profiles
 marker = (; markerstrokewidth=0, markersize=3.5)
-every = 1:6:length(y)                             # points of the analytical solutions
+every = 1:6:length(y)                             # points of the analytical solution
 x_label(x) = @sprintf("x = %.2g m", x)
 c_label = raw"$c/c_0$"                            # normalized concentration
 profile(model, name, x) = concentration(model, name; at=[(x, yk) for yk in y])
@@ -216,25 +212,20 @@ p1 = plot(
 # (b) Transverse profiles of Na⁺, NP
 p2 = plot(; title="(b) Na⁺, NP", xlabel=c_label, ylabel="y (cm)", ylims=ylims_profile)
 for (j, x) in enumerate(profile_x)
-    scatter!(p2, plume.(x, y[every], D_e) ./ c0, y[every] .* 100; color=x_colors[j], label="", marker...)
+    scatter!(p2, plume.(x, y[every]) ./ c0, y[every] .* 100; color=x_colors[j], label="", marker...)
 end
 for (j, x) in enumerate(profile_x)
-    plot!(p2, profile(np, "Na+", x) ./ c0, y .* 100; color=x_colors[j], label="SimEK, $(x_label(x))")
+    plot!(p2, profile(np, "Na+", x) ./ c0, y .* 100; color=x_colors[j], label="SimEK, NP, $(x_label(x))")
 end
 scatter!(p2, [NaN], [NaN]; color=:gray, label="analytical", marker...)
 
-# (c) Profiles of Na⁺ and Cl⁻ at the outlet, NP and SSM
+# (c) Profiles of Na⁺ and Cl⁻ at the outlet, NP and SSM (in the NP model, the two ions coincide)
 p3 = plot(; title="(c) Outlet, x = L", xlabel=c_label, ylabel="y (cm)", ylims=ylims_profile)
-for (i, s) in enumerate(ions), (case, _, _) in cases
-    D = case == "NP" ? D_e : D_star[i]
-    case == "NP" && i == 2 && continue          # the same analytical profile as Na⁺
-    scatter!(p3, plume.(L, y[every], D) ./ c0, y[every] .* 100; color=colors[i], label="", marker...)
-end
 for (i, s) in enumerate(ions), (case, model, style) in cases
     c = profile(model, s.name, L) ./ c0
     plot!(p3, c, y .* 100; color=colors[i], linestyle=style, label="SimEK, $(labels[s.name]), $case")
 end
-scatter!(p3, [NaN], [NaN]; color=:gray, label="analytical", marker...)
+scatter!(p3, plume.(L, y[every]) ./ c0, y[every] .* 100; color=:gray, label="analytical, NP", marker...)
 
 # (d) Transverse profiles of the potential, NP and SSM
 p4 = plot(; title="(d) Electric potential", xlabel="φ (mV)", ylabel="y (cm)", ylims=ylims_profile)
