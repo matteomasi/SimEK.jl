@@ -431,7 +431,7 @@ end
     model = solve_flow!(column())
     @test darcy_flow(model) ≈ q_D
     @test electroosmotic_flow(model, 0.0) ≈ q_eo
-    # The head is prescribed at both boundaries, and the Darcy flux in each cell follows
+    # The head is specified at both boundaries, and the Darcy flux in each cell follows
     # from Darcy's law with the hydraulic conductivity of its layer
     h = head(model)
     @test h[1] == Δh && abs(h[end]) < 1.0e-15
@@ -487,8 +487,8 @@ end
     @test darcy_flow(impermeable) == 0 && head(impermeable) == zeros(length(x))
     @test_logs run!(impermeable, [1.0]; progress=false)
 
-    # Prescribed water flux: the head decreases from the inlet to the outflow boundary, at
-    # which it is prescribed. In a closed column, the head is not prescribed at any boundary
+    # Specified water flux: the head decreases from the inlet to the outflow boundary, at
+    # which it is specified. In a closed column, the head is not specified at any boundary
     # and is set to zero.
     q = 1.0e-7
     fed = solve_flow!(column(; left=Inflow(electrolyte; water_flux=q), right=Outflow(; head=0.01)))
@@ -638,7 +638,7 @@ end
 end
 
 @testset "Inflow boundary" begin
-    # NaCl and a neutral tracer enter the column with a prescribed water flux q and leave it
+    # NaCl and a neutral tracer enter the column with a specified water flux q and leave it
     # through an outflow boundary. The total flux at the inlet is q c_in (condition of
     # Danckwerts): before the tracer reaches the outlet, its amount in the column increases
     # as q c_in t. At steady state, the concentrations are those of the inflowing water.
@@ -666,7 +666,7 @@ end
     @test maximum(abs, current_density(model, 200.0)) < 1.0e-6 * FARADAY * q * 20
     @test abs(electric_potential(model, 200.0)[end]) < 1.0e-12
 
-    # Inflow with a prescribed head: Darcy flux K_h (h_left − h_right) / L
+    # Inflow with a specified head: Darcy flux K_h (h_left − h_right) / L
     @test darcy_flow(solve_flow!(column(; left=Inflow(water; head=0.02)))) ≈ 1.0e-5 * 0.02 / L
 
     # Input checks

@@ -1,7 +1,6 @@
 using Test
 using SimEK
 using SimEK: RecipesBase
-using SpecialFunctions: erf
 
 const NACL_2D = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
 nacl_2d(c) = Dict("Na+" => c, "Cl-" => c)
@@ -107,7 +106,7 @@ boundary_fluxes(model, r) = model.flow.boundary_flux[r, model.flow.boundary_leng
     @test all(isapprox.(qD[1, regions .== 2], K_b * Δh; rtol=1.0e-10))
     @test boundary_flows(model)[2] ≈ (0.2K_a + 0.3K_b) * Δh rtol = 1.0e-10
 
-    # Prescribed water flux: the flux is uniform, and the head decreases linearly toward the
+    # Specified water flux: the flux is uniform, and the head decreases linearly toward the
     # outflow boundary
     q_in = 1.0e-5
     square = Geometry2D()
@@ -159,7 +158,7 @@ boundary_fluxes(model, r) = model.flow.boundary_flux[r, model.flow.boundary_leng
         @test all(0.85 .< silt[1, :] .< 0.95) && all(0.03 .< silt[2, :] .< 0.06)
     end
 
-    # Without flow: a uniform head, equal to the prescribed one, or zero if no boundary
+    # Without flow: a uniform head, equal to the specified one, or zero if no boundary
     # prescribes it
     grid = mesh(series_geometry(); h=0.1)
     closed = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), medium=conductive(K_a))
@@ -229,9 +228,9 @@ end
     @test_throws ArgumentError build(; boundaries=(left=Inflow(Dict("Cl-" => 1.0); head=1.0), right=Outflow()))
     @test_throws ArgumentError Model2D(grid; species=[NACL_2D; NACL_2D], initial=nacl_2d(1.0))
     @test_throws ArgumentError build(; temperature=0.0)
-    # Water flow: a prescribed flux without a boundary with a prescribed head; flow without
+    # Water flow: a specified flux without a boundary with a specified head; flow without
     # hydraulic conductivity in a domain
-    @test_throws "prescribed head" build(;
+    @test_throws "specified head" build(;
         medium=conductive(1.0e-3), boundaries=(left=Inflow(nacl_2d(1.0); water_flux=1.0e-6),)
     )
     @test_throws "hydraulic_conductivity" build(;
@@ -391,6 +390,11 @@ end
     steady_state!(np; progress=false)
     steady_state!(ssm; progress=false)
 
+    # Error function, integrated by the midpoint rule (erf(±6) = ±1 to round-off)
+    function erf(x)
+        z = clamp(x, -6.0, 6.0)
+        return 2z / sqrt(π) * sum(exp(-(z * (i - 0.5) / 500)^2) for i in 1:500) / 500
+    end
     function plume(y, D)
         s = 2sqrt((D + α_T * q) * L / q)
         f = sum(
