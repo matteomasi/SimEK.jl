@@ -59,15 +59,15 @@ electroneutral.
 
 # Electric potential
 The electric conditions at the boundaries can be defined among three modes of operation:
-- voltage control: the potential is prescribed at both boundaries;
-- current control: the current density is prescribed at one boundary and the potential at
+- voltage control: the potential is specified at both boundaries;
+- current control: the current density is specified at one boundary and the potential at
   the other (only with the [`Electroneutrality`](@ref) formulation);
-- no applied current: the prescribed current density is zero, or both boundaries are
+- no applied current: the specified current density is zero, or both boundaries are
   electrically insulating ([`Inflow`](@ref), [`Outflow`](@ref) and [`NoFlux`](@ref)). The
   current density is then zero throughout the column, and the [`Laplace`](@ref)
   formulation yields a uniform potential.
 
-If the potential is not prescribed at any boundary, it is set to zero at a single node, the
+If the potential is not specified at any boundary, it is set to zero at a single node, the
 reference node:
 - by default, the node of the first [`Outflow`](@ref) boundary or, without an outflow
   boundary, the node of the left boundary;
@@ -103,12 +103,12 @@ where ``\Delta\phi_j`` is the potential difference across layer ``j``. This expr
 which requires a positive hydraulic conductivity in all layers, reduces to the previous one
 for a uniform medium.
 
-Alternatively, the water flux in the column is determined by the flux prescribed at a
+Alternatively, the water flux in the column is determined by the flux specified at a
 boundary with one of the following conditions:
 - [`Inflow`](@ref) with `water_flux`: the head must be given at the other boundary;
 - [`NoFlux`](@ref): the water flux is zero.
 
-A prescribed water flux combined with electroosmosis is not implemented yet.
+A water flux boundary condition combined with electroosmosis is not implemented yet.
 
 The steady water flow is computed by [`solve_flow!`](@ref) before the transport; if it has not
 been solved, it is computed at the start of [`run!`](@ref). Since the head and the Darcy
@@ -841,7 +841,7 @@ The two methods differ in the accuracy of the mass balance of the species. Rodas
 fixed number of linear systems at each step, without Newton iteration, so that the mass
 balance of each species is satisfied to within round-off error. FBDF solves a nonlinear
 system at each step by Newton iteration, which terminates when the residual falls below a
-prescribed tolerance; the mass balances are therefore satisfied only to within this
+specified tolerance; the mass balances are therefore satisfied only to within this
 tolerance, with relative errors typically of the order of `reltol` (see
 [Time integration](@ref time-integration)).
 
@@ -1238,7 +1238,7 @@ end
 
 Return the Darcy flux (pressure-driven flow) ``q_D`` (m s⁻¹) in the ``+x`` direction,
 computed by [`solve_flow!`](@ref). The Darcy flux is constant in time: it is computed from
-the heads at the boundaries, or it is equal to the water flux prescribed at a boundary (see
+the heads at the boundaries, or it is equal to the water flux specified at a boundary (see
 the section Water flow of [`Model1D`](@ref)).
 """
 function darcy_flow(model::Model1D)
@@ -1253,7 +1253,7 @@ Return the piezometric head ``h`` (m) at the nodes, computed by [`solve_flow!`](
 head varies linearly within each domain, and its gradient gives the Darcy flux,
 ``q_D = -K_h \partial h/\partial x`` ([`darcy_flow`](@ref)). The head does not include the
 pressure induced by electroosmosis, which changes with the potential. If the head is not
-prescribed at any boundary, as in a closed column, it is set to zero.
+specified at any boundary, as in a closed column, it is set to zero.
 """
 function head(model::Model1D)
     _check_flow(model)

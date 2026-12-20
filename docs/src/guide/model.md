@@ -216,7 +216,7 @@ hydraulic resistance of each layer (see [Water flux in one dimension](@ref water
 the resulting expression requires hydraulic conductivity > 0 in all layers.
 
 A Darcy flux ``q_D`` through a uniform medium can be obtained in two ways. In the first, a
-hydraulic head gradient is imposed across the column by the heads prescribed at the
+hydraulic head gradient is imposed across the column by the heads specified at the
 boundaries, such that ``(h_\mathrm{left} - h_\mathrm{right}) / L = q_D / K_h``. In the
 following boundary conditions, a hydraulic head gradient of 1 is imposed across a column of
 length 0.1 m (head of 0.1 m at the left boundary and 0 at the right boundary), which gives,
@@ -228,7 +228,7 @@ boundaries = (left=Reservoir(electrolyte; potential=1.0, head=0.1),
               right=Reservoir(electrolyte; potential=0.0))         # head 0
 ```
 
-In the second approach, the water flux is prescribed at an [`Inflow`](@ref) boundary, 
+In the second approach, the water flux is specified at an [`Inflow`](@ref) boundary, 
 as in a column supplied by a pump, while water leaves the column through an `Outflow` boundary:
 
 ```julia
@@ -248,8 +248,8 @@ q_D = darcy_flow(model)      # Darcy flux (m s⁻¹)
 ```
 
 In two dimensions, the head is computed from the steady flow equation with the heads and
-water fluxes prescribed at the boundaries (see
-[Water flow in two dimensions](@ref water-flow-2d)); a water flux prescribed at an
+water fluxes specified at the boundaries (see
+[Water flow in two dimensions](@ref water-flow-2d)); a water flux specified at an
 [`Inflow`](@ref) boundary is uniform along the boundary. [`head`](@ref) returns the head at
 the nodes, and [`darcy_flow`](@ref) the Darcy flux in each triangle, as a matrix with two
 rows, the components along ``x`` and ``y``.
@@ -331,14 +331,14 @@ ions must be included, because the anode is identified from the direction of the
 current.
 
 At an [`Inflow`](@ref) boundary, water enters the column with a constant composition, and the
-total flux of each species is prescribed according to the Danckwerts boundary condition. 
+total flux of each species is specified according to the Danckwerts boundary condition. 
 
-At an [`Outflow`](@ref) boundary, no solute concentrations are prescribed; solutes leave the column 
+At an [`Outflow`](@ref) boundary, no solute concentrations are specified; solutes leave the column 
 by advection only, as in a column experiment where the effluent is collected. The Darcy flux must be 
 directed into the column at an inflow boundary and out of the column at an outflow boundary. 
 No electric current crosses [`Inflow`](@ref), [`Outflow`](@ref) or impermeable boundaries. 
 
-In two dimensions, all types except [`Compartment`](@ref) are available, and the prescribed
+In two dimensions, all types except [`Compartment`](@ref) are available, and the specified
 compositions, heads, water fluxes, potentials and current densities are assumed uniform along each
 boundary. In the section defined above, for example, a tracer
 solution enters through `source` and the background solution through the rest of the left
@@ -372,7 +372,7 @@ operating electrokinetic experimental and field systems; the third mode describe
 without applied current. The current density is defined as positive when current enters the
 column (anode) and negative when it leaves the column (cathode). In two dimensions, the
 conditions of the table can be assigned to more than two boundaries; as in one dimension,
-an applied current density requires the potential to be prescribed at another boundary.
+an applied current density requires the potential to be specified at another boundary.
 
 In a system without applied current, the current density is zero throughout the column, and
 the ions interact only through the diffusion potential (Coulombic interactions). The

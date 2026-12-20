@@ -28,12 +28,12 @@ not implemented in two dimensions.
 # Water flow
 The steady Darcy flow is computed by [`solve_flow!`](@ref) from
 ``\nabla \cdot (K_h \nabla h) = 0``, where ``K_h`` (m s⁻¹) is the hydraulic conductivity
-of each domain and ``h`` (m) the piezometric head. The head is prescribed at
-[`Reservoir`](@ref) and [`Outflow`](@ref) boundaries and at [`Inflow`](@ref) boundaries
-with `head`; the water flux is prescribed at [`Inflow`](@ref) boundaries with `water_flux`
-and is zero at [`NoFlux`](@ref) boundaries. A prescribed water flux therefore requires at
-least one boundary with a prescribed head, and water flow requires ``K_h > 0`` in all
-domains.
+of each domain and ``h`` (m) the piezometric head. The head can be specified when using the
+[`Reservoir`](@ref) and [`Outflow`](@ref) boundary conditions, and at [`Inflow`](@ref) boundaries
+using `head` keywork; the water flux can be specified when using [`Inflow`](@ref) boundary condition
+using the keywork `water_flux`, and is zero at [`NoFlux`](@ref) boundaries. 
+When `water_flux` is specified, there must be at least one boundary with a specified `head`, 
+and ``K_h > 0`` in all domains.
 
 # Mechanical dispersion
 For each element (triangle), the mechanical dispersion tensor, defined by the longitudinal and transverse 
@@ -198,8 +198,8 @@ function _check_electroneutral(species, composition, label)
     return nothing
 end
 
-# Check that the boundary conditions and the media determine the water flow: a prescribed
-# water flux requires a boundary with a prescribed head, and flow requires a positive
+# Check that the boundary conditions and the media determine the water flow: a specified
+# water flux requires a boundary with a specified head, and flow requires a positive
 # hydraulic conductivity in all domains. The direction of the flow at inflow and outflow
 # boundaries is checked when the flow is solved.
 function _check_water_flow(media, conditions::AbstractVector{BoundaryCondition})
@@ -210,8 +210,8 @@ function _check_water_flow(media, conditions::AbstractVector{BoundaryCondition})
         any(!iszero, fluxes) &&
         throw(
             ArgumentError(
-                "A prescribed water flux requires a boundary with a prescribed head (Reservoir, Outflow, or Inflow " *
-                "with `head`), through which the water leaves",
+                "A water flux boundary condition requires a boundary with a specified head (Reservoir, Outflow, " *
+                "or Inflow with `head`).",
             ),
         )
     flows = any(!iszero, fluxes) || !allequal(heads)
@@ -253,7 +253,7 @@ Solve the steady Darcy flow of a two-dimensional model (see the section Water fl
 [`Model2D`](@ref)) by the finite-volume method on the grid of the model. The head at the
 nodes and the Darcy flux in each triangle, ``\mathbf{q}_D = -K_h \nabla h``, are returned
 by [`head`](@ref) and [`darcy_flow`](@ref). The water flux through the boundaries with a
-prescribed head is computed from the water balance of the control volumes of their nodes,
+specified head is computed from the water balance of the control volumes of their nodes,
 so that the outflow equals the inflow to round-off. An error is raised if water enters the
 model through an [`Outflow`](@ref) boundary, or leaves it through an [`Inflow`](@ref)
 boundary. If the flow is solved before the first transport simulation, the initial
@@ -558,8 +558,8 @@ end
 # node k is
 #     Σₗ (σₖₗ/hₖₗ) K (hₖ − hₗ) = sₖ − Qₖ,
 # where the sum runs over the edges of the triangles around k, with the conductivity of each
-# triangle, sₖ is the water that enters through the parts of the boundary with a prescribed
-# water flux, and Qₖ the water that leaves through the parts with a prescribed head (all per
+# triangle, sₖ is the water that enters through the parts of the boundary with a specified
+# water flux, and Qₖ the water that leaves through the parts with a specified head (all per
 # unit thickness, m² s⁻¹). The heads of the other nodes are the unknowns of a linear system;
 # Qₖ then follows from the balance.
 function _water_flow(grid::Grid{Geometry2D}, media, conditions)
@@ -569,7 +569,7 @@ function _water_flow(grid::Grid{Geometry2D}, media, conditions)
     K = [m.hydraulic_conductivity for m in media]
     water = water_condition.(conditions)
 
-    # Length of the boundary of each node in each region, prescribed heads and inflows
+    # Length of the boundary of each node in each region, specified heads and inflows
     boundary_length = _boundary_lengths(g, nb)
     fixed, h = falses(nnodes), zeros(nnodes)
     inflow = zeros(nnodes)
@@ -604,8 +604,8 @@ function _water_flow(grid::Grid{Geometry2D}, media, conditions)
         darcy[2, c] = -K[regions[c]] * (x21 * h31 - x31 * h21) / det
     end
 
-    # Water flux through the boundary, positive out of the model: the prescribed flux, or the
-    # outflow Qₖ of the node divided by the length of its boundary with a prescribed head
+    # Water flux through the boundary, positive out of the model: the specified flux, or the
+    # outflow Qₖ of the node divided by the length of its boundary with a specified head
     boundary_flux = zeros(nb, nnodes)
     head_length = vec(sum(boundary_length[[kind === :head for (kind, _) in water], :]; dims=1))
     for r in 1:nb, k in 1:nnodes
@@ -664,7 +664,7 @@ end
 
 # Initial estimate of the potential, which is then corrected by the solution of the potential
 # equation: the solution of ∇·(σ ∇φ) = 0 with the conductivity σ of each triangle, computed
-# from the mean initial concentrations at its nodes, the potentials prescribed at the
+# from the mean initial concentrations at its nodes, the potentials specified at the
 # boundaries and the applied current densities. Without an applied potential difference or
 # current, the potential is uniform.
 function _initial_potential(grid::Grid{Geometry2D}, conditions, d::NPPData, c, temperature)
@@ -734,7 +734,7 @@ end
     head(model::Model2D) -> Vector{Float64}
 
 Return the piezometric head ``h`` (m) at the nodes of a two-dimensional model, computed by
-[`solve_flow!`](@ref). If the head is not prescribed at any boundary, it is set to zero.
+[`solve_flow!`](@ref). If the head is not specified at any boundary, it is set to zero.
 """
 function head(model::Model2D)
     _check_flow(model)

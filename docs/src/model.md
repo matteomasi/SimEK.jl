@@ -200,7 +200,7 @@ uniform ``K_h`` and ``k_{eo}``, gives
 q = \frac{K_h}{L} \left[ h(0) - h(L) \right] + \frac{k_{eo}}{L} \left[ \phi(0) - \phi(L) \right],
 ```
 
-where ``h(0)`` and ``h(L)`` are the heads prescribed at the boundaries. The first term is
+where ``h(0)`` and ``h(L)`` are the heads specified at the boundaries. The first term is
 the Darcy flux due to the hydraulic head gradient imposed across the column, which is
 constant. The second term is
 the electroosmotic flux, the mean of ``-k_{eo} \partial\phi/\partial x`` over the column;
@@ -212,7 +212,7 @@ conductivities ``K_{h,j}`` and electroosmotic permeabilities ``k_{eo,j}``, the s
 expression is integrated over each layer. The mean hydraulic head gradient in layer ``j`` is
 ``-(q - k_{eo,j} \Delta\phi_j / \ell_j) / K_{h,j}``, where ``\Delta\phi_j`` (V) is the
 difference between the potentials at the left and right ends of the layer. The integration
-of the hydraulic head gradient over all layers, with the heads prescribed at the
+of the hydraulic head gradient over all layers, with the heads specified at the
 boundaries, gives
 
 ```math
@@ -227,14 +227,15 @@ water through the other layers. The expression requires a positive hydraulic con
 all layers, and it reduces to the previous one in a uniform medium. In the discrete
 equations, the sums run over the cells of the grid.
 
-The water flux is prescribed instead at an inflow boundary with a given flux
-([`Inflow`](@ref)), and it is zero at an impermeable boundary ([`NoFlux`](@ref)). The water
-flux in the column is then equal to the prescribed flux. The combination of a prescribed
-water flux with electroosmosis is not implemented.
+The water flux can be specified at an inflow boundary ([`Inflow`](@ref)), while it is zero 
+at an impermeable boundary ([`NoFlux`](@ref)). In one-dimensional models, the water flux 
+throughout the column is then equal to the specified value. 
+When using an ([`Inflow`](@ref)) boundary condition with specified water flux, 
+electroosmosis cannot be computed (not yet implemented).
 
 The electroosmotic flux is computed from the potentials at the start of each time step and
 held fixed over the step. In a uniform medium under voltage control, it depends only on the
-potentials prescribed at the boundaries and is therefore constant. In an electroneutral
+potentials specified at the boundaries and is therefore constant. In an electroneutral
 solution, the water flux carries no net charge and does not contribute to the current.
 
 ### [Water flow in two dimensions](@id water-flow-2d)
@@ -251,15 +252,15 @@ flow equation:
 where ``K_h`` is uniform within each domain. To solve this equation, a flow condition must be
 specified at each boundary of the model. The following options are available:
 
-- **Prescribed head**: the piezometric head at the boundary is specified with the keyword
+- **Specified head**: the piezometric head at the boundary is specified with the keyword
   `head` of [`Reservoir`](@ref), [`Outflow`](@ref) or [`Inflow`](@ref). The water flux through
   the boundary is then computed from the solution of the flow equation.
-- **Prescribed water flux**: the water flux entering the domain, normal to the boundary, is
+- **Specified water flux**: the water flux entering the domain, normal to the boundary, is
   specified with the keyword `water_flux` of [`Inflow`](@ref).
 - **Impermeable boundary**: the water flux is zero ([`NoFlux`](@ref)). This condition is applied
   by default to the boundaries for which no condition is specified.
 
-If a water flux is prescribed at an [`Inflow`](@ref) boundary, at least one [`Reservoir`](@ref)
+If a water flux is specified at an [`Inflow`](@ref) boundary, at least one [`Reservoir`](@ref)
 or [`Outflow`](@ref) boundary must also be specified, so that water can leave the domain.
 
 The pore-water density and viscosity are assumed constant, so the flow is independent of 
@@ -370,10 +371,10 @@ equation
 \nabla^2 \phi = 0,
 ```
 
-which is solved subject to the potentials prescribed at the boundaries. The potential is
+which is solved subject to the potentials specified at the boundaries. The potential is
 therefore independent of the concentrations. In one dimension, the electric field,
 ``E = [\phi(0) - \phi(L)] / L``, is uniform and constant in time (constant field
-approximation). Without applied current, the potential is prescribed at one boundary at
+approximation). Without applied current, the potential is specified at one boundary at
 most, and the solution is a uniform potential: the species do not migrate, and each one is
 transported independently, without Coulombic interactions.
 
@@ -397,7 +398,7 @@ boundary to which no condition is assigned is [`NoFlux`](@ref).
 
 One type of boundary condition for the concentrations is applied where the domain is in
 contact with a reservoir, defined as a well-mixed solution of constant composition. In this
-case, the concentrations at the boundary are prescribed as Dirichlet conditions,
+case, the concentrations at the boundary are specified as Dirichlet conditions,
 ``c_i = c_i^\mathrm{res}``, where ``c_i^\mathrm{res}`` (mol m⁻³) is the concentration of
 species ``i`` in the reservoir. The composition of the reservoir is required to be
 electroneutral.
@@ -463,7 +464,7 @@ mobilities of the ions (diffusion potential).
 
 An inflow boundary represents an inlet through which an electrolyte of constant
 composition enters the domain, such as the inlet of a column supplied by a pump.
-Unlike at a [`Reservoir`](@ref) boundary, the fluxes of the species are prescribed instead of
+Unlike at a [`Reservoir`](@ref) boundary, the fluxes of the species are specified instead of
 the concentrations. The total flux of each species across the boundary is
 determined by the **Danckwerts** boundary condition:
 
@@ -476,7 +477,7 @@ where ``q_\mathrm{in} \ge 0`` (m s⁻¹) is the water flux into the domain and
 The concentration at the boundary results from the balance between this flux and the
 diffusive and dispersive fluxes into the domain. A [`Reservoir`](@ref) at the inlet would
 instead fix the concentration at the boundary, so that the solutes would also enter by
-diffusion against the flow. The water flux into the domain is either prescribed or computed
+diffusion against the flow. The water flux into the domain is either specified or computed
 from the head at the boundary. The composition of the inflowing water is required to be
 electroneutral, and the electric current across the boundary is zero.
 
@@ -489,8 +490,8 @@ At an impermeable and electrically insulating boundary, the fluxes of solutes, w
 ### Operating mode
 
 The system can be operated under either voltage control or current control. Under voltage
-control, the electric potential is prescribed at the boundaries in contact with the
-electrodes. Under current control, the potential is prescribed at one boundary, and a
+control, the electric potential is specified at the boundaries in contact with the
+electrodes. Under current control, the potential is specified at one boundary, and a
 current density ``i_\mathrm{app}`` (A m⁻²) is applied at another one:
 
 ```math
@@ -514,7 +515,7 @@ independently.
 
 ### [Reference potential](@id reference-potential)
 
-If the potential is not prescribed at any boundary, a reference potential of zero is
+If the potential is not specified at any boundary, a reference potential of zero is
 assigned to a single node, called the reference node. By default, the reference node is a
 node of the first outflow boundary or, in the absence of an outflow boundary, a node of the
 first boundary (the left boundary in one dimension). Alternatively, the keyword `reference`
@@ -622,7 +623,7 @@ Jacobian is reused across iterations and time steps as long as convergence remai
 sufficiently rapid. This allows the method to take long steps at low computational cost when
 the solution varies slowly. Rapid changes, such as the passage of a sharp front, cause the
 method to reduce both its order and step size. Since Newton iteration terminates when the
-residual falls below a prescribed tolerance, species mass balances are satisfied only to
+residual falls below a specified tolerance, species mass balances are satisfied only to
 within this tolerance, with relative errors typically of the order of `reltol`.
 
 ### [Steady state](@id steady-state)
@@ -641,7 +642,7 @@ weighted by the charge numbers gives
 which is the potential equation of the [`Electroneutrality`](@ref) formulation. This
 equation is therefore linearly dependent on the mass balances, and the system is singular.
 It is replaced by local electroneutrality, ``\sum_i z_i c_i = 0``, which is imposed by a
-penalty term in the same way as the prescribed boundary values. The [`Poisson`](@ref) and
+penalty term in the same way as the specified boundary values. The [`Poisson`](@ref) and
 [`Laplace`](@ref) formulations are implemented unchanged.
 
 Newton's method requires an initial estimate close to the solution. The steady state is

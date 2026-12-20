@@ -48,7 +48,7 @@ model = Model1D(grid; species, initial, medium=PorousMedium(; porosity=0.4, tort
 - Keyword `reference` of `Model1D` and `Model2D` for specifying the node with the reference
   potential.
 - Darcy flux (pressure-driven flow), determined by the hydraulic conductivity of each domain (keyword
-  `hydraulic_conductivity` of `PorousMedium`) and the hydraulic heads prescribed at the
+  `hydraulic_conductivity` of `PorousMedium`) and the hydraulic heads specified at the
   boundaries (keyword `head` of the boundary conditions).
 - `solve_flow!`, which computes the steady-state water flow before the transport calculations.
 - `head`, `darcy_flow` and `water_flow`, which return the piezometric head, the Darcy flux
@@ -66,7 +66,7 @@ model = Model1D(grid; species, initial, medium=PorousMedium(; porosity=0.4, tort
   `water_flow`, `darcy_flow`) in each element, the centroids of the elements (triangles)
   (`coordinates(model; elements=true)`), and the moles per unit thickness (`amount`).
 - `write_vtk`, which writes the results of a two-dimensional model to VTK files.
-- Boundary conditions `Inflow` (water enters with a prescribed composition and water flux
+- Boundary conditions `Inflow` (water enters with a specified composition and water flux
   or head), `Outflow` (solutes leave by advection only) and `NoFlux` (impermeable boundary,
   the default for boundaries not listed in `boundaries`). With PhreeqcRM, the inflowing water 
   corresponds to a PHREEQC solution (`Inflow(; solution, water_flux)`).

@@ -165,7 +165,7 @@ The following table summarises the main features of SimEK and their implementati
 | Steady-state simulations | implemented |
 | Results extraction at specified points, VTK output and plotting | implemented |
 | Electroosmosis, electrode compartments and PhreeqcRM coupling in `Model2D` | not implemented |
-| Prescribed water flux combined with electroosmosis | not implemented |
+| Water-flux boundary condition combined with electroosmosis | not implemented |
 | `Model3D` | not implemented |
 
 The package is at an alpha stage. The implemented features are tested, but the interface may change between minor versions.

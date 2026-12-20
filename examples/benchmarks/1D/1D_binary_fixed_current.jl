@@ -34,7 +34,7 @@ The second equation then gives ``c \, \mathrm{d}\psi/\mathrm{d}x = B``, with
 \phi(x) = \frac{R T}{F} \frac{B}{\mathrm{d}c/\mathrm{d}x} \ln\frac{c(x)}{c_R}.
 ```
 
-Unlike the previous example, in which the voltage difference is prescribed, 
+Unlike the previous example, in which the voltage difference is specified, 
 the steady-state solution under fixed current depends on the ionic diffusion 
 coefficients, porosity and tortuosity factor, through their effect on the 
 effective ionic conductivity of the porous medium.

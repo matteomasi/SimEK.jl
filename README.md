@@ -20,7 +20,7 @@ Electrokinetic remediation uses an applied electric field to promote the migrati
   <img src="docs/src/assets/EKR_scheme.png" width="500" alt="Conceptual scheme of electrokinetic remediation of a low-permeability contaminated zone">
 </p>
 
-In EKR, the electric field drives both the migration of ions and the electroosmotic flow of water, while the ionic composition of the pore water, which is modified by transport and geochemical reactions, determines the distribution of the electric potential. These processes are therefore interdependent, and the behaviour of the system cannot be predicted by treating species migration as transport under a prescribed electric field (Masi, 2017; Masi et al., 2017; Sprocati et al., 2019; Mahyapour and Sadat-Noori, 2026). 
+In EKR, the electric field drives both the migration of ions and the electroosmotic flow of water, while the ionic composition of the pore water, which is modified by transport and geochemical reactions, determines the distribution of the electric potential. These processes are therefore interdependent, and the behaviour of the system cannot be predicted by treating species migration as transport under an applied electric field (Masi, 2017; Masi et al., 2017; Sprocati et al., 2019; Mahyapour and Sadat-Noori, 2026). 
 
 ## Coupled processes and numerical approach
 

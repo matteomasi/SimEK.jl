@@ -35,7 +35,7 @@ second-order convergence of the discretisation.
 Adding the two steady-state transport equations shows that ``\mathrm{d}c/\mathrm{d}x`` is constant, 
 yielding a linear concentration profile. Subtracting them shows that ``c \, \mathrm{d}\psi/\mathrm{d}x`` 
 is constant; the integration therefore gives a logarithmic potential profile, with the integration 
-constant determined by the prescribed boundary potentials. The diffusion coefficients enter 
+constant determined by the specified boundary potentials. The diffusion coefficients enter 
 only through the constant flux ratios ``J_i / D_i``. They therefore affect the fluxes required 
 to sustain the steady state, but not the concentration and potential profiles, which are also 
 independent of porosity and tortuosity. 

@@ -59,7 +59,7 @@ In this formulation, the diffusion current is neglected and the electric conduct
 \nabla^2 \phi = 0,
 ```
 
-which is solved subject to the potentials prescribed at the boundaries. The potential is
+which is solved subject to the potentials specified at the boundaries. The potential is
 therefore independent of the concentrations. In one dimension, the electric field is uniform,
 ``E = (\phi_\mathrm{left} - \phi_\mathrm{right}) / L``, and constant in time (constant
 field approximation). If no current is applied, i.e. if the current density applied at one

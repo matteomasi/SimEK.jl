@@ -21,7 +21,7 @@ specified by the number of a `SOLUTION` defined in the PHREEQC input.
 The boundary condition for the electric potential is specified using one of the
 following keyword arguments:
 - `potential`: fixed electric potential (V), a Dirichlet condition (voltage control);
-- `current_density`: prescribed electric current density (A m⁻²) at the boundary, 
+- `current_density`: specified electric current density (A m⁻²) at the boundary, 
    expressed per unit cross-sectional area of the porous medium (current control). 
    It is positive at the anode, where current enters the domain, and negative at the 
    cathode. The potential is computed afterwards. Current control requires the 
@@ -32,7 +32,7 @@ following keyword arguments:
 
 The piezometric head of the reservoir (m, `head`) is assumed to be constant. A Darcy flux
 (pressure-driven flow) is established when a hydraulic head gradient is imposed across the
-column by the heads prescribed at the boundaries; this flux requires that a positive
+column by the heads specified at the boundaries; this flux requires that a positive
 hydraulic conductivity of the porous medium is specified (see the section Water flow of
 [`Model1D`](@ref)).
 
@@ -124,7 +124,7 @@ balances of H⁺ and OH⁻.
 The boundary condition for the electric potential is specified as for a
 [`Reservoir`](@ref), by either `potential` or `current_density`. Under current control, the
 electrolysis rate is computed from the applied current, which is equal at both electrodes.
-Under voltage control, where the potential is prescribed at both boundaries, the
+Under voltage control, where the potential is specified at both boundaries, the
 electrolysis rate is computed from the current between the compartment and the column.
 The charge produced by electrolysis is thus equal to the charge transferred to the column,
 and the compartment remains electroneutral. In this case, the anode is identified as the
@@ -217,7 +217,7 @@ Outflow(; head::Real=0.0) = Outflow(_head(head))
 
 Defines a boundary condition for water entering the domain with a constant composition, 
 such as at the inlet of a column supplied by a pump. The composition of the inflowing water
-is prescribed, but, unlike at a [`Reservoir`](@ref) boundary condition, fluxes are prescribed 
+is specified, but, unlike at a [`Reservoir`](@ref) boundary condition, fluxes are specified 
 instead of concentrations.
 The total flux of each species across the boundary is a Danckwerts boundary condition:
 
@@ -330,7 +330,7 @@ end
 _summary(::NoFlux) = "no flux"
 
 # Water condition of a boundary: (:head, h), with h the piezometric head (m), or (:flux, q),
-# with q ≥ 0 the prescribed water flux into the domain (m s⁻¹)
+# with q ≥ 0 the specified water flux into the domain (m s⁻¹)
 water_condition(b::Union{Reservoir,Compartment,Outflow}) = (:head, b.head)
 water_condition(b::Inflow) = b.head === nothing ? (:flux, b.water_flux) : (:head, b.head)
 water_condition(::NoFlux) = (:flux, 0.0)
