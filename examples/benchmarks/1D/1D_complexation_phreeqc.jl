@@ -196,7 +196,9 @@ marker = (; markerstrokewidth=0, markersize=3.5)
 
 # (a) Concentrations and pH (right axis); the legend lists both axes and lies in the empty
 # region between the profiles
-p1 = plot(; title="(a) Concentration", xlabel="x (cm)", ylabel="c (mol/m³)", ylims=(0, 36), legend=(0.55, 0.72))
+p1 = plot(;
+    title="(a) Concentration (t = 80 h)", xlabel="x (cm)", ylabel="c (mol/m³)", ylims=(0, 36), legend=(0.55, 0.72)
+)
 for (name, col, label, f, color) in ions
     plot!(p1, x .* 100, concentration(model, name, t_end) .* f; color, label)
     scatter!(p1, x_ref[marks] .* 100, ref[col][marks] .* f; color, label="", marker...)
@@ -208,7 +210,7 @@ plot!(p1_pH, x .* 100, so["pH"]; color=:black, ylims=(0, 8), ylabel="pH", legend
 scatter!(p1_pH, x_ref[marks] .* 100, ref["pH"][marks]; color=:black, marker...)
 
 # (b) Surface species (without the boundary nodes and cells, which have no surface)
-p2 = plot(; title="(b) Surface species", xlabel="x (cm)", ylabel="c (mol/kgw)", legend=:right)
+p2 = plot(; title="(b) Surface species (t = 80 h)", xlabel="x (cm)", ylabel="c (mol/kgw)", legend=:right)
 inner = 2:(length(x) - 1)
 inner_marks = filter(k -> 1 < k < length(x_ref), marks)
 surface_species = [
@@ -223,7 +225,7 @@ end
 scatter!(p2, [NaN], [NaN]; color=:gray, label="PHREEQC", marker...)
 
 # (c) Contribution of each ion to the conductivity
-p3 = plot(; title="(c) Conductivity", xlabel="x (cm)", ylabel=raw"$\sigma_i$ (S/m)", legend=:topright)
+p3 = plot(; title="(c) Conductivity (t = 80 h)", xlabel="x (cm)", ylabel=raw"$\sigma_i$ (S/m)", legend=:topright)
 for (name, col, label, f, color) in [ions; ("H+", "H", "H⁺", 1, "#E69F00")]
     plot!(p3, x .* 100, σ(z[name], D[name], concentration(model, name, t_end)) .* f; color, label)
     scatter!(p3, x_ref[marks] .* 100, σ(z[name], D[name], ref[col][marks]) .* f; color, label="", marker...)
