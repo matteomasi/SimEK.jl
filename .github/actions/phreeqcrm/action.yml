@@ -1,0 +1,30 @@
+name: PhreeqcRM library
+description: >-
+  Installs the compiled PhreeqcRM library of the Julia package PhreeqcRM_jll, and selects it
+  with the environment variable SIMEK_PHREEQCRM (Linux and Windows)
+
+runs:
+  using: composite
+  steps:
+    - shell: julia --color=yes {0}
+      run: |
+        using Pkg
+        Pkg.activate(; temp=true)
+        Pkg.add("PhreeqcRM_jll")
+        using PhreeqcRM_jll
+
+        # The tests and the examples read the databases from the folder `database`, next to
+        # the folder of the library
+        prefix = joinpath(ENV["RUNNER_TEMP"], "phreeqcrm")
+        library = joinpath(prefix, "lib", basename(PhreeqcRM_jll.libPhreeqcRM_path))
+        mkpath(dirname(library))
+        cp(realpath(PhreeqcRM_jll.libPhreeqcRM_path), library)
+        cp(joinpath(PhreeqcRM_jll.artifact_dir, "share", "phreeqcrm", "database"), joinpath(prefix, "database"))
+        open(io -> println(io, "SIMEK_PHREEQCRM=", library), ENV["GITHUB_ENV"], "a")
+
+        # On Windows, the libraries required by PhreeqcRM are searched in the folders of PATH
+        if Sys.iswindows()
+            open(ENV["GITHUB_PATH"], "a") do io
+                foreach(dir -> println(io, dir), split(PhreeqcRM_jll.LIBPATH[], ';'))
+            end
+        end
