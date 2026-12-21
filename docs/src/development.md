@@ -37,7 +37,7 @@ The unit tests are located in the `test/` folder and are intended to verify phys
 principles, including mass and charge conservation, chemical equilibrium, stoichiometry 
 and analytical solutions. They avoid comparisons against reference values that may vary across 
 versions of external databases or libraries. 
-More comprehensive benchmarcks and example simulations are provided in `examples/`.
+More comprehensive benchmarks and example simulations are provided in `examples/`.
 
 Tests involving geochemical reactions are skipped if the PhreeqcRM library is unavailable. 
 By default, these tests use the `../database/phreeqc.dat` database, resolved relative to the 
@@ -46,21 +46,13 @@ environment variable.
 
 ## Documentation
 
-The documentation is built with [Documenter.jl](https://documenter.juliadocs.org/). The
-page sources are in `docs/src`; the pages of the examples are generated from the scripts 
-in `examples/` by [Literate.jl](https://fredrikekre.github.io/Literate.jl/), which runs them 
-and writes their output into the pages and their figures into PNG files next to the pages. An example is run
-again only when the script, the files in the `data/` folder next to it, or the source code
-and dependencies of SimEK (`src/`, `Project.toml`) have changed since the previous build;
-`make docs-rerun` runs all of them again. In the scripts, lines ending with `#src` are omitted from the pages, and lines
-starting with `#md` appear only in the pages.
-
 The documentation is built using [Documenter.jl](https://documenter.juliadocs.org/). 
 The page sources are located in `docs/src`, while the example pages are generated from the scripts in 
 `examples/` using [Literate.jl](https://fredrikekre.github.io/Literate.jl/). Literate executes the scripts 
 and incorporates their output into the corresponding pages, saving generated figures as PNG files.
-Examples are re-executed only when their script or the SimEK source code and dependencies (`src/`, `Project.toml`) 
-have changed since the previous build. The command `make docs-rerun` forces the re-execution of all examples.
+Examples are re-executed only when their script, the files in the `data/` folder, or the SimEK 
+source code and dependencies (`src/`, `Project.toml`) have changed since the previous build. 
+The command `make docs-rerun` forces the re-execution of all examples.
 
 In the example scripts, lines ending with `#src` are excluded from the generated pages, whereas lines beginning
 with `#md` are included only in the documentation.
