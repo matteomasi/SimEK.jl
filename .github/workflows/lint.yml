@@ -1,0 +1,35 @@
+name: Linting
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  actions: write   # deletion of old caches by julia-actions/cache
+  contents: read
+
+jobs:
+  lint:
+    name: Linting
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v3
+      - name: Install the packages
+        run: |
+          julia --project=. -e 'using Pkg; Pkg.instantiate()'
+          julia scripts/dev.jl install-tools
+      - name: Check the formatting (JuliaFormatter)
+        run: make format-check
+      - name: Check the package quality (Aqua)
+        if: ${{ !cancelled() }}
+        run: make lint
