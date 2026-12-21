@@ -110,6 +110,12 @@ model = Model1D(grid; species, initial, medium=PorousMedium(; porosity=0.4, tort
   the keyword `grid` (node coordinates or refinement parameters); see Changed.
 - `grid_refined`, replaced by `mesh(geometry; h_min, h_max, growth)`.
 
+### Fixed
+
+- On Linux, a PHREEQC input given as text raised an error if it was longer than 255 characters.
+- SimEK could not be installed with Julia 1.10 and 1.11, because the minimum versions of two
+  dependencies (RecipesBase and PrecompileTools) required Julia 1.12.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

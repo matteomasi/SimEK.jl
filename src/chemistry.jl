@@ -94,7 +94,7 @@ function _load!(chemistry::Chemistry, database, input, output)
     # The input is also run in the worker instances, which compute the cells and need the
     # selected output and rate definitions; their solutions and reactants are then deleted,
     # so that the cells contain only the definitions assigned by `initial`.
-    run_input = isfile(input) ? rm.RM_RunFile : rm.RM_RunString
+    run_input = _is_input_file(input) ? rm.RM_RunFile : rm.RM_RunString
     run_input(id, true, true, false, input)
     rm.RM_RunString(id, true, false, false, "DELETE; -all")
     ncomps = rm.RM_FindComponents(id)

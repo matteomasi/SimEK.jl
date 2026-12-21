@@ -4,8 +4,15 @@
 
 # SimEK.jl
 
-[![Documentation](https://img.shields.io/badge/docs-stable-blue.svg)](https://matteomasi.github.io/SimEK.jl/stable/)
+[![GitHub](https://img.shields.io/badge/github-SimEK.jl-blue?logo=github)](https://github.com/matteomasi/SimEK.jl)
+[![License](https://img.shields.io/github/license/matteomasi/SimEK.jl)](https://github.com/matteomasi/SimEK.jl/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24713334.svg)](https://doi.org/10.5281/zenodo.24713334)
+[![Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://matteomasi.github.io/SimEK.jl/stable/)
+[![Docs, development version](https://img.shields.io/badge/docs-dev-blue.svg)](https://matteomasi.github.io/SimEK.jl/dev/)
+[![Documentation](https://github.com/matteomasi/SimEK.jl/actions/workflows/docs.yml/badge.svg)](https://github.com/matteomasi/SimEK.jl/actions/workflows/docs.yml)
+[![Linting](https://github.com/matteomasi/SimEK.jl/actions/workflows/lint.yml/badge.svg)](https://github.com/matteomasi/SimEK.jl/actions/workflows/lint.yml)
+[![Tests](https://github.com/matteomasi/SimEK.jl/actions/workflows/tests.yml/badge.svg)](https://github.com/matteomasi/SimEK.jl/actions/workflows/tests.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/matteomasi/SimEK.jl/gh-pages/badges/coverage.json)](https://github.com/matteomasi/SimEK.jl/actions/workflows/tests.yml)
 
 SimEK is an open-source Julia package for modelling multicomponent electrokinetic transport and biogeochemical reactions in porous media, developed to support the analysis, simulation and design of **electrokinetic (bio)remediation (EKR)** of contaminated soils and sediments. 
 
@@ -135,6 +142,7 @@ make test-pkg       # run the unit tests with Pkg.test, in an isolated test envi
 make examples       # run all examples
 make docs           # build the documentation (site in docs/build)
 make docs-rerun     # build the documentation, running all examples again
+make docs-norun     # build the documentation without running the examples
 make docs-serve     # build the documentation and serve it locally with live reload
 make lint           # check package quality with Aqua.jl
 make format         # format the code with JuliaFormatter (settings in .JuliaFormatter.toml)

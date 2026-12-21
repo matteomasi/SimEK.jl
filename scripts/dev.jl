@@ -2,8 +2,8 @@
 #
 #     julia --project=. scripts/dev.jl <task> [argument]
 #
-# Tasks: help, install, examples, coverage, lint, format, format-check,
-#        bump <patch|minor|major>, clean.
+# Tasks: help, install, install-tools, examples, coverage [badge file], lint, format,
+#        format-check, bump <patch|minor|major>, clean.
 #
 # The development tools (Aqua, Coverage, JuliaFormatter) are installed by `install` in the
 # shared Julia environment `simek-dev`, which is added to the load path when a task needs
@@ -50,11 +50,17 @@ function help()
     return nothing
 end
 
-"Install the development tools and instantiate the package, examples and docs environments."
-function install()
+"Install the development tools in the shared environment `simek-dev`."
+function install_tools()
     Pkg.activate(DEV_ENV; shared=true)
     Pkg.add(DEV_TOOLS)
     Pkg.instantiate()   # downloads packages recorded in the manifest but missing from the depot
+    return nothing
+end
+
+"Install the development tools and instantiate the package, examples and docs environments."
+function install()
+    install_tools()
     for project in (ROOT, joinpath(ROOT, "examples"), joinpath(ROOT, "docs"))
         Pkg.activate(project)
         Pkg.instantiate()
@@ -87,8 +93,11 @@ function examples()
     return nothing
 end
 
-"Run the tests with coverage tracking, print the coverage of src/ and write lcov.info."
-function coverage()
+"""
+Run the tests with coverage tracking, print the coverage of src/ and write lcov.info. If the path
+`badge` is given, the data of the coverage badge (shields.io endpoint) are written to this file.
+"""
+function coverage(badge::AbstractString)
     Pkg.test("SimEK"; coverage=true)
     files = Coverage.process_folder(joinpath(ROOT, "src"))
     println("\nLine coverage of src/:")
@@ -119,6 +128,17 @@ function coverage()
         " %)",
     )
     Coverage.LCOV.writefile(joinpath(ROOT, "lcov.info"), files)
+    if !isempty(badge)
+        percent = floor(Int, 100 * covered / total)
+        color = if percent >= 90
+            "brightgreen"
+        elseif percent >= 75
+            "yellow"
+        else
+            "red"
+        end
+        write(badge, """{"schemaVersion": 1, "label": "coverage", "message": "$percent%", "color": "$color"}\n""")
+    end
     println("\nLCOV report written to lcov.info. Remove the coverage files with `make clean`.")
     return nothing
 end
@@ -180,10 +200,12 @@ if TASK == "help"
     help()
 elseif TASK == "install"
     install()
+elseif TASK == "install-tools"
+    install_tools()
 elseif TASK == "examples"
     examples()
 elseif TASK == "coverage"
-    coverage()
+    coverage(TASK_ARG)
 elseif TASK == "lint"
     lint()
 elseif TASK == "format"

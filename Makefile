@@ -49,6 +49,10 @@ docs:  ## Build the documentation (site in docs/build)
 docs-rerun:  ## Build the documentation, running all examples again
 	$(JULIA) --project=docs docs/make.jl rerun
 
+.PHONY: docs-norun
+docs-norun:  ## Build the documentation without running the examples, to check pages and links
+	$(JULIA) --project=docs docs/make.jl norun
+
 .PHONY: docs-serve
 docs-serve:  ## Serve the documentation locally (LiveServer.jl), rebuilt when a page or an example changes
 	$(JULIA) --project=docs docs/make.jl serve
