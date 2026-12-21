@@ -57,7 +57,8 @@ bugs, together with the reference solution.
 
 6. Add an entry to the section `[Unreleased]` of [CHANGELOG.md](CHANGELOG.md).
 7. Push the branch to the fork and open a pull request against `main`. The continuous
-   integration runs the tests on Linux, Windows and macOS.
+   integration runs the tests on Linux, Windows and macOS, checks the formatting and the
+   package quality, and builds the documentation without running the examples.
 
 A contribution is not refused because tests or documentation are missing: the pull request
 can be opened anyway, and help will be provided to complete it.
@@ -77,13 +78,26 @@ can be opened anyway, and help will be provided to complete it.
 
 ## Releases
 
-SimEK follows [Semantic Versioning](https://semver.org/). A release is made by the
-maintainer:
+SimEK follows [Semantic Versioning](https://semver.org/). To make a release, please follow these steps:
 
-1. the version in `Project.toml` is increased (`make bump-patch`, `make bump-minor` or
-   `make bump-major`), and the section `[Unreleased]` of the changelog is renamed after the
-   new version;
-2. a Git tag (`vX.Y.Z`) and a GitHub release with the changelog entry are created.
+1. increase the version number in `Project.toml` using `make bump-patch`, `make bump-minor` or
+   `make bump-major`. The section `[Unreleased]` of the changelog must be renamed. 
+   The version is also updated in `CITATION.cff` (with the release date), in the
+   README and in the installation page of the documentation;
+2. check the complete documentation before it is published:
+   - on GitHub, open the *Actions* page of the repository, select the workflow *Documentation*,
+     press *Run workflow* and choose the branch `main`. The examples are run and all pages are
+     built, but they are not published;
+   - when the run is completed, open its page, download the file `documentation` from the
+     section *Artifacts*, extract it and open `index.html` in a browser;
+3. create the GitHub release, together with the Git tag of the version:
+   - in the *Releases* page of the repository, press *Draft a new release*;
+   - in the tag field, create the new tag `vX.Y.Z`, with the branch `main` as the target;
+   - copy the changelog entry of the version into the description and press *Publish release*.
+
+   The tag is created on the latest commit of `main`. The release is then archived by Zenodo,
+   the documentation of the version is published, and the link `stable` is updated, all
+   automatically. Check in the *Actions* page that the workflow *Documentation* is completed.
 
 ## Support and governance
 
