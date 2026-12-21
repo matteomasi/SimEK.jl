@@ -146,7 +146,7 @@ makedocs(;
         prettyurls=get(ENV, "CI", "false") == "true",
         canonical="https://matteomasi.github.io/SimEK.jl/stable/",
         edit_link="main",
-        assets=["assets/favicon.ico"],
+        assets=["assets/favicon.ico", "assets/version_menu.js"],
     ),
     pages=[
         "Home" => "index.md",
