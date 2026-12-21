@@ -1,0 +1,77 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  actions: write   # deletion of old caches by julia-actions/cache
+  contents: read
+
+jobs:
+  test:
+    name: Julia ${{ matrix.version }}, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            version: '1.10'   # lowest version supported (see Project.toml)
+          - os: windows-latest
+            version: '1'
+          - os: macos-latest
+            version: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v3
+      # On macOS, the tests of the geochemical reactions are skipped
+      - uses: ./.github/actions/phreeqcrm
+        if: runner.os != 'macOS'
+      - name: Run the tests
+        run: julia --project=. -e 'using Pkg; Pkg.test()'
+
+  # Tests on Linux with the current version of Julia, with the coverage of src/
+  coverage:
+    name: Julia 1, ubuntu-latest, coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: write
+      contents: write   # coverage badge is stored inside the branch gh-pages
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v3
+      - uses: ./.github/actions/phreeqcrm
+      - name: Install the packages
+        run: |
+          julia --project=. -e 'using Pkg; Pkg.instantiate()'
+          julia scripts/dev.jl install-tools
+      - name: Run the tests
+        run: julia --project=. scripts/dev.jl coverage coverage.json
+      - name: Update the coverage badge
+        if: github.event_name == 'push'
+        run: |
+          git fetch --depth=1 origin gh-pages
+          git worktree add --detach ../gh-pages FETCH_HEAD
+          mkdir -p ../gh-pages/badges
+          cp coverage.json ../gh-pages/badges/coverage.json
+          git -C ../gh-pages add badges/coverage.json
+          if ! git -C ../gh-pages diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C ../gh-pages commit -m "Update coverage badge"
+            git push origin "$(git -C ../gh-pages rev-parse HEAD):refs/heads/gh-pages"
+          fi
