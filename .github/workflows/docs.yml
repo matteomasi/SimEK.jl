@@ -1,0 +1,68 @@
+name: Documentation
+
+# - After pushes to main and pull requests: the pages are built without running the examples, to check
+# the pages and their links. 
+# - When a version tag is added: the examples are run and the documentation is
+# published in the branch gh-pages. 
+# - When manually runing (Actions > Documentation > Run workflow): the
+# examples are run and the pages are saved as an artifact, without publishing them.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  actions: write    # deletion of old caches by julia-actions/cache
+  contents: write   # publication in the branch gh-pages
+
+env:
+  RUN_EXAMPLES: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
+
+jobs:
+  docs:
+    name: Build the documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v3
+      - name: Install the packages
+        run: julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+
+      - name: Build the pages without running the examples
+        if: env.RUN_EXAMPLES == 'false'
+        run: julia --project=docs docs/make.jl norun
+
+      - uses: ./.github/actions/phreeqcrm
+        if: env.RUN_EXAMPLES == 'true'
+      # Pages of the previous complete build: only the examples that have changed are run. The
+      # pages saved by a manual run on main are also available to the version tags.
+      - name: Restore the pages of the examples
+        if: env.RUN_EXAMPLES == 'true'
+        uses: actions/cache@v6
+        with:
+          path: docs/src/examples
+          key: examples-${{ hashFiles('src/**', 'examples/**', 'Project.toml') }}
+          restore-keys: examples-
+      - name: Run the examples and build the pages
+        if: env.RUN_EXAMPLES == 'true'
+        run: julia --project=docs docs/make.jl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without a tag, the links between the pages also work without a web server
+          CI: ${{ github.ref_type == 'tag' }}
+      - name: Save the pages as an artifact
+        if: env.RUN_EXAMPLES == 'true' && github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: documentation
+          path: docs/build
