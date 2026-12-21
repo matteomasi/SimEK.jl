@@ -4,7 +4,7 @@ name: Documentation
 # the pages and their links. 
 # - When a version tag is added: the examples are run and the documentation is
 # published in the branch gh-pages. 
-# - When manually runing (Actions > Documentation > Run workflow): the
+# - When manually running (Actions > Documentation > Run workflow): the
 # examples are run and the pages are saved as an artifact, without publishing them.
 on:
   push:
