@@ -23,6 +23,10 @@ permissions:
 
 env:
   RUN_EXAMPLES: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
+  # The machines of GitHub have different processors. The packages are compiled for a common
+  # processor type, so that the cached packages can be used on all of them. If this value is
+  # changed, `cpu` in `cache-name` must also be changed.
+  JULIA_CPU_TARGET: haswell,-rdrnd
 
 jobs:
   docs:
@@ -35,6 +39,8 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/cache@v3
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=haswell
       # The packages are compiled when they are loaded by docs/make.jl: those used only by the
       # examples (e.g., Plots) are not compiled if the examples are not run
       - name: Install the packages

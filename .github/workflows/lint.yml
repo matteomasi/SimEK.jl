@@ -13,6 +13,12 @@ permissions:
   actions: write   # deletion of old caches by julia-actions/cache
   contents: read
 
+env:
+  # The machines of GitHub have different processors. The packages are compiled for a common
+  # processor type, so that the cached packages can be used on all of them. If this value is
+  # changed, `cpu` in `cache-name` must also be changed.
+  JULIA_CPU_TARGET: haswell,-rdrnd
+
 jobs:
   lint:
     name: Linting
@@ -24,6 +30,8 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/cache@v3
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=haswell
       - name: Install the packages
         run: |
           julia --project=. -e 'using Pkg; Pkg.instantiate()'
