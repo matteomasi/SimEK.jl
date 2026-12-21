@@ -6,4 +6,3 @@ var DOC_VERSIONS = [
 ];
 var DOCUMENTER_NEWEST = "v0.2.0";
 var DOCUMENTER_STABLE = "stable";
-var DOCUMENTER_CURRENT_VERSION = "dev";
