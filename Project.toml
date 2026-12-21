@@ -1,6 +1,6 @@
 name = "SimEK"
 uuid = "b6658382-0686-4936-8b22-cdcae2989d36"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Matteo Masi"]
 
 [deps]

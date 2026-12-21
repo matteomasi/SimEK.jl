@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before
 version 1.0.0, a minor version may contain breaking changes.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-21
 
 Breaking changes: this version introduces significant changes to the interface of `Model1D`: 
 the model is created on a grid generated from a geometry object (`Geometry1D`). The properties of the medium, 

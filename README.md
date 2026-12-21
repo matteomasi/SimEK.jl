@@ -78,11 +78,11 @@ The documentation is available at [https://matteomasi.github.io/SimEK.jl/stable/
 
 ## Getting started
 
-SimEK requires Julia 1.10 or later. The package is not registered yet; it is installed from this repository with the Julia package manager. The latest release (v0.1.0) is installed with:
+SimEK requires Julia 1.10 or later. The package is not registered yet; it is installed from this repository with the Julia package manager. The latest release (v0.2.0) is installed with:
 
 ```julia
 julia> ]
-pkg> add https://github.com/matteomasi/SimEK.jl#v0.1.0
+pkg> add https://github.com/matteomasi/SimEK.jl#v0.2.0
 ```
 
 The development version (branch `main`) is installed with `pkg> add https://github.com/matteomasi/SimEK.jl`.
