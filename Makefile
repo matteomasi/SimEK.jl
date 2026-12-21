@@ -76,15 +76,15 @@ format-check:  ## Check formatting without modifying files
 
 # Release
 .PHONY: bump-patch
-bump-patch:  ## Bump patch version in Project.toml
+bump-patch:  ## Bump patch version in all files except the changelog
 	$(DEV) bump patch
 
 .PHONY: bump-minor
-bump-minor:  ## Bump minor version in Project.toml
+bump-minor:  ## Bump minor version in all files except the changelog
 	$(DEV) bump minor
 
 .PHONY: bump-major
-bump-major:  ## Bump major version in Project.toml
+bump-major:  ## Bump major version in all files except the changelog
 	$(DEV) bump major
 
 # Utility targets

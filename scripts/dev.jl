@@ -9,7 +9,7 @@
 # shared Julia environment `simek-dev`, which is added to the load path when a task needs
 # them. They are therefore not dependencies of SimEK.
 
-using Pkg
+using Dates, Pkg
 
 const ROOT = dirname(@__DIR__)
 const DEV_ENV = "simek-dev"
@@ -160,11 +160,13 @@ function format_code(; check::Bool)
     return nothing
 end
 
-"Increase the patch, minor or major version number in Project.toml."
+"""
+Increase the patch, minor or major version number in `Project.toml`, `CITATION.cff` (with the
+current date as release date), the README and the installation page of the documentation.
+"""
 function bump(level::AbstractString)
-    file = joinpath(ROOT, "Project.toml")
-    text = read(file, String)
-    m = match(r"(?m)^version = \"(.+)\"$", text)
+    project = read(joinpath(ROOT, "Project.toml"), String)
+    m = match(r"(?m)^version = \"([^\"]+)\"", project)
     m === nothing && error("No version entry found in Project.toml")
     v = VersionNumber(m[1])
     new = if level == "patch"
@@ -176,8 +178,35 @@ function bump(level::AbstractString)
     else
         error("Unknown version level \"$level\"; use patch, minor or major")
     end
-    write(file, replace(text, m.match => "version = \"$new\""; count=1))
+    date = today()
+
+    # File, message and replacements
+    updates = [
+        ("Project.toml", "version", [m.match => "version = \"$new\""]),
+        (
+            "CITATION.cff",
+            "version, date-released: $date",
+            ["\nversion: $v" => "\nversion: $new", r"(?m)^date-released: [\d-]+" => "date-released: $date"],
+        ),
+        ("README.md", "v$v → v$new", ["v$v" => "v$new"]),
+        ("docs/src/guide/installation.md", "v$v → v$new", ["v$v" => "v$new"]),
+    ]
+
+    # All files are checked before the first one is written
+    texts = map(updates) do (file, _, replacements)
+        text = read(joinpath(ROOT, file), String)
+        all(occursin(old, text) for (old, _) in replacements) ||
+            error("Version $v or its release date not found in $file. No file was changed.")
+        return replace(text, replacements...)
+    end
+
     println("Version bumped: $v → $new")
+    for ((file, message, replacements), text) in zip(updates, texts)
+        write(joinpath(ROOT, file), text)
+        n = count(last(first(replacements)), text)
+        println("  ", rpad(file, 34), message, n > 1 ? " ($n places)" : "")
+    end
+    println("Still to be updated by hand: CHANGELOG.md")
     return nothing
 end
 

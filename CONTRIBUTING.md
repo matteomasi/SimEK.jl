@@ -80,10 +80,12 @@ can be opened anyway, and help will be provided to complete it.
 
 SimEK follows [Semantic Versioning](https://semver.org/). To make a release, please follow these steps:
 
-1. increase the version number in `Project.toml` using `make bump-patch`, `make bump-minor` or
-   `make bump-major`. The section `[Unreleased]` of the changelog must be renamed. 
-   The version is also updated in `CITATION.cff` (with the release date), in the
-   README and in the installation page of the documentation;
+1. increase the version number using `make bump-patch`, `make bump-minor` or `make bump-major`.
+   The version is updated in `Project.toml`, in `CITATION.cff` (with the current date as the
+   release date), in the README and in the installation page of the documentation. Then:
+   - in `CHANGELOG.md`, rename the section `[Unreleased]` with the new version and its date,
+     add a new empty section `[Unreleased]` and update the links at the end of the file;
+   - if the release is published on another day, correct `date-released` in `CITATION.cff`;
 2. check the complete documentation before it is published:
    - on GitHub, open the *Actions* page of the repository, select the workflow *Documentation*,
      press *Run workflow* and choose the branch `main`. The examples are run and all pages are
