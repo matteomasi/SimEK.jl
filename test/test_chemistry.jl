@@ -30,6 +30,13 @@ END
 """
 
 @testset "Chemistry" begin
+    @testset "Input given as text" begin
+        # The text is longer than the maximum length of a file name on Linux (255 bytes). The
+        # database is only checked for existence, so that any file can be used.
+        @test ncodeunits(CALCITE_SYSTEM) > 255
+        @test occursin("text of", sprint(show, PhreeqcRM(; database=@__FILE__, input=CALCITE_SYSTEM)))
+    end
+
     lib = phreeqcrm_library()
     if lib === nothing
         @info "No PhreeqcRM library set (see `set_phreeqcrm_library`): chemistry tests skipped"
