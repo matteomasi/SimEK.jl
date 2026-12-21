@@ -91,16 +91,20 @@ function PhreeqcRM(; database::AbstractString, input::AbstractString, threads::I
 end
 
 function Base.show(io::IO, r::PhreeqcRM)
-    input = isfile(r.input) ? repr(r.input) : "text of $(count('\n', r.input) + 1) lines"
+    input = _is_input_file(r.input) ? repr(r.input) : "text of $(count('\n', r.input) + 1) lines"
     print(io, "PhreeqcRM(database=", repr(r.database), ", input=", input, ", threads=", r.threads, ")")
     return nothing
 end
+
+# The PHREEQC input is a file or a text of several lines. The text is excluded first, because
+# `isfile` raises an error on Linux if it is longer than a file name can be.
+_is_input_file(input) = !occursin('\n', input) && isfile(input)
 
 # Error if the PHREEQC database is not found, or if the input is neither a file nor a text of
 # several lines
 function _check_phreeqc_files(database, input)
     isfile(database) || throw(ArgumentError("PHREEQC database not found: $database"))
-    isfile(input) || occursin('\n', input) || throw(ArgumentError("PHREEQC input file not found: $input"))
+    _is_input_file(input) || occursin('\n', input) || throw(ArgumentError("PHREEQC input file not found: $input"))
     return nothing
 end
 
