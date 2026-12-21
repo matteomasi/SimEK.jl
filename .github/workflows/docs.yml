@@ -35,8 +35,12 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/cache@v3
+      # The packages are compiled when they are loaded by docs/make.jl: those used only by the
+      # examples (e.g., Plots) are not compiled if the examples are not run
       - name: Install the packages
         run: julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+        env:
+          JULIA_PKG_PRECOMPILE_AUTO: 0
 
       - name: Build the pages without running the examples
         if: env.RUN_EXAMPLES == 'false'
