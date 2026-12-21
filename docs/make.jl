@@ -7,12 +7,18 @@
 #     julia --project=docs docs/make.jl          # static site in docs/build
 #     julia --project=docs docs/make.jl serve    # local server with live reload (LiveServer.jl)
 #     julia --project=docs docs/make.jl rerun    # run all examples again
+#     julia --project=docs docs/make.jl norun    # do not run the examples
+#
+# With `norun`, the pages of the examples that have changed contain the text and the code, but
+# no results. This option checks the pages and their links in a short time (continuous
+# integration); it is not used for the published documentation.
 
 ENV["GKSwstype"] = "100"   # GR (Plots) without a display window
 
 const ROOT = dirname(@__DIR__)
 const SRC = joinpath(@__DIR__, "src")
 const RERUN = "rerun" in ARGS
+const NORUN = "norun" in ARGS
 
 # LiveServer builds the documentation by running this script, serves the site and runs the
 # script again whenever a page or a file in examples/ changes. The generated example pages
@@ -111,17 +117,19 @@ function example_page(script, title)
     stamp = page * ".sha1"
     key = fingerprint(path)
     if RERUN || !isfile(page) || !isfile(stamp) || read(stamp, String) != key
-        @info "Running example $script"
+        @info NORUN ? "Example $script: page without results" : "Running example $script"
         Literate.markdown(
             path,
             dir;
             documenter=true,
-            execute=true,
+            execute=(!NORUN),
+            codefence="````julia" => "````",   # the code is not run by Documenter
             credit=false,
             preprocess=hide_regions,
             postprocess=figures_to_files(dir, name),
         )
-        write(stamp, key)
+        # Without a stamp, the example is run at the next build
+        NORUN ? rm(stamp; force=true) : write(stamp, key)
     else
         @info "Example $script unchanged: not run again"
     end
@@ -161,3 +169,11 @@ makedocs(;
     ],
     checkdocs=:exports,
 )
+
+# On GitHub Actions, the documentation of a version tag is published in the branch gh-pages, in
+# the folder of the version; `stable` is a link to the latest version.
+if get(ENV, "GITHUB_REF_TYPE", "") == "tag"
+    deploydocs(;
+        repo="github.com/matteomasi/SimEK.jl.git", devbranch="main", versions=["stable" => "v^", "v#.#.#"]
+    )
+end
