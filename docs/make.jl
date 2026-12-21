@@ -171,9 +171,12 @@ makedocs(;
 )
 
 # On GitHub Actions, the documentation of a version tag is published in the branch gh-pages, in
-# the folder of the version; `stable` is a link to the latest version.
+# the folder of the version; `stable` is a link to the latest version. The folder `dev`
+# (development version) is copied to this branch manually.
 if get(ENV, "GITHUB_REF_TYPE", "") == "tag"
     deploydocs(;
-        repo="github.com/matteomasi/SimEK.jl.git", devbranch="main", versions=["stable" => "v^", "v#.#.#"]
+        repo="github.com/matteomasi/SimEK.jl.git",
+        devbranch="main",
+        versions=["stable" => "v^", "v#.#.#", "dev" => "dev"],
     )
 end
