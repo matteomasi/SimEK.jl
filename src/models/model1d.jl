@@ -90,7 +90,7 @@ q = \frac{K_h}{L} \left( h_\mathrm{left} - h_\mathrm{right} \right)
 where ``h_\mathrm{left}`` and ``h_\mathrm{right}`` are the heads at the boundaries, and
 ``\phi_\mathrm{left}`` and ``\phi_\mathrm{right}`` the potentials. The first term, the Darcy
 flux, is constant; the second, the electroosmotic flux, is the mean of
-``-k_{eo} \partial\phi/\partial x`` over the column (Masi et al., 2017, Eq. 8). In a column
+``-k_{eo} \partial\phi/\partial x`` over the column (Masi et al., 2017). In a column
 that consists of layers ``j`` of length ``\ell_j`` (m) with different properties, the
 integration over each layer gives
 

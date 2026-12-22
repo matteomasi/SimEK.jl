@@ -51,8 +51,8 @@ end
 @doc raw"""
     CompoundSpecific(; grain_size, δ=6.0, β=0.5)
 
-Describe mechanical dispersion by the compound-specific model used by Rolle et al. (2018,
-Eqs. 7 and 8), in which the transverse coefficient depends on the aqueous diffusion
+Describe mechanical dispersion by the compound-specific model used by Rolle et al.
+(2018), in which the transverse coefficient depends on the aqueous diffusion
 coefficient of the species. The longitudinal and transverse mechanical dispersion
 coefficients of species ``i`` per unit bulk area (m² s⁻¹) are
 

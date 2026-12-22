@@ -91,7 +91,7 @@ cL = sum(ciL[sp.name] for sp in species if sp.z > 0)   # concentration of all ca
 φ_exact(x) = φ0 + log(1 + Δc / c0 * x / L) / log(cL / c0) * Δφ
 #md nothing #hide
 
-# Coefficients of Eq. (17), ``c_i = A_i c + B_i (c / m)^{\pm\alpha}``, with the powers divided
+# Coefficients of the analytical solution, ``c_i = A_i c + B_i (c / m)^{\pm\alpha}``, with the powers divided
 # by ``m^{\pm\alpha}``
 function coefficients(sp::Species)
     p = sp.z * α                  # ±α

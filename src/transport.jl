@@ -31,7 +31,7 @@
 # In one dimension, the water flux is uniform, and is the sum of a constant Darcy flux q_D and
 # of the electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where the sum runs over the cells and
 # φₑ, φₑ₊₁ are the potentials at the ends of cell e. In a uniform medium, wₑ = k_eo / L, and
-# q_eo is the mean of −k_eo ∂φ/∂x over the column (Masi et al., 2017, Eq. 8); the weights of
+# q_eo is the mean of −k_eo ∂φ/∂x over the column (Masi et al., 2017); the weights of
 # layered media are derived in `_water_flow` (src/models/model1d.jl).
 # At a boundary with an electrode compartment (well-mixed solution of volume V per
 # cross-sectional area A), the boundary node represents the compartment:

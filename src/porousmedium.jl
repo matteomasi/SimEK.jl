@@ -18,7 +18,7 @@ properties are specified by the following keyword arguments:
   ``q = -k_{eo} \nabla\phi``. It is positive when the flow is directed from the anode to the
   cathode, as for solids with a negative zeta potential ``\zeta``. By the
   Helmholtz–Smoluchowski equation with the correction of Casagrande,
-  ``k_{eo} = -\varepsilon \zeta n \tau / \mu`` (Masi et al., 2017, Eq. 6);
+  ``k_{eo} = -\varepsilon \zeta n \tau / \mu`` (Masi et al., 2017);
 - `hydraulic_conductivity` ``K_h`` (m s⁻¹), so that the Darcy flux (pressure-driven flow)
   is ``q = -K_h \nabla h``, with ``h`` (m) the piezometric head. The water flux is the
   sum of the Darcy flux and of the electroosmotic flux;
