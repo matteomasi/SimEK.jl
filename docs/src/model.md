@@ -171,6 +171,26 @@ Because mechanical dispersion acts on each dissolved species, differences in the
 can give rise to an electric current. This current is balanced by the diffusion potential, which couples 
 the dispersive transport of the ions through Coulombic interactions.
 
+!!! note "Cross-coupled dispersion coefficients"
+    In the absence of an applied electric current, the Coulombic interactions between
+    dispersing ions can also be described without computing the electric potential
+    ([Muniruzzaman et al., 2014](@ref model-references)). The potential gradient is
+    eliminated by means of the zero-current condition, and the flux of species ``i`` is
+    expressed as a function of the concentration gradients of all species ``j`` through
+    cross-coupled dispersion coefficients ``D_{ij}`` (m² s⁻¹), defined along and
+    perpendicular to the streamlines. This approach includes mechanical dispersion in both
+    the concentration-gradient and the electromigration terms.
+
+    In SimEK, the longitudinal and transverse coefficients of the [`CompoundSpecific`](@ref)
+    model are calculated as in [Pérez-Illanes et al. (2025)](@ref model-references), but
+    cross-coupled coefficients are not used because, as discussed above, mechanical
+    dispersion does not contribute to the ionic mobilities. The Coulombic interactions are
+    instead represented by the electromigration term, and the electric potential is computed
+    together with the concentrations. This formulation is therefore also valid under an
+    applied electric current and does not require a streamline-oriented grid. However, the
+    accuracy of the dispersion tensor depends on the orientation of the grid with respect to
+    the flow (see [Two-dimensional grids](@ref discretisation-2d)).
+
 
 ### [Electroosmosis](@id electroosmosis)
 
@@ -559,39 +579,46 @@ conserved.
 
 ### [Two-dimensional grids](@id discretisation-2d)
 
-In two dimensions, the cells of the grid are triangles, and the control volume of a node is
+In two dimensions, the cells of the grid are triangular elements, and the control volume of a node is
 bounded by the perpendicular bisectors of the edges that meet at the node (Voronoi cell).
 The flux between nodes ``k`` and ``l`` crosses the face shared by their control volumes, of
-length ``\sigma_{kl}`` (m). Each triangle that contains the edge contributes the part of the
+length ``\sigma_{kl}`` (m). Each element that contains the edge contributes the part of the
 face that lies within it, computed with the properties of its domain and with its Darcy
 flux. On a boundary-conforming Delaunay grid, the coefficients ``\sigma_{kl} / h_{kl}`` are
 non-negative, which is required for the concentrations to remain non-negative
 ([`Grid`](@ref)).
 
 The flow equation is discretised on the same grid. The head is interpolated linearly within
-each triangle, so that the Darcy flux of a triangle, ``-K_h \nabla h``, is uniform, and its
+each element, so that the Darcy flux of an element, ``-K_h \nabla h``, is uniform, and its
 component along an edge, ``q_{kl}``, equals the discrete water flux of the flow equation
 between the two nodes. The water fluxes in the transport equations therefore satisfy the
 water balance of each control volume exactly.
 
 The mechanical dispersion coefficient along an edge is the projection of the tensor
-``\mathbf{D}_{D,i}`` of the triangle onto the edge ([`SimEK.edge_dispersion`](@ref)):
+``\mathbf{D}_{D,i}`` of the element onto the edge ([`SimEK.edge_dispersion`](@ref)), as in
+the simplified formulation of MODFLOW 6 ([Langevin et al., 2022](@ref model-references)):
 
 ```math
-D_{D,i} = D_{D,i}^T + \left( D_D^L - D_{D,i}^T \right) \cos^2\theta,
+D_{D,i} = D_D^L \cos^2\theta + D_{D,i}^T \sin^2\theta,
 ```
 
-where ``\theta`` is the angle between the edge and the Darcy flux. The dispersive flux along
-the edge is thus computed from the concentration gradient along the edge only; the
-contribution of the gradient perpendicular to the edge, given by the off-diagonal terms of
-the tensor, is neglected. The tensor is therefore represented exactly only where the edges
-are parallel or perpendicular to the flux, as on a tensor-product grid with the flow
-parallel to one of the axes. On a tensor-product grid with the flux at the angle ``\theta``
-to the ``x`` axis, the coefficient perpendicular to the flux is increased, and the
-coefficient along the flux decreased, by ``2 (D_D^L - D_{D,i}^T) \sin^2\theta \cos^2\theta``.
-For ``\theta`` = 10° and ``D_D^L = 10\, D_{D,i}^T``, for example, the transverse coefficient
-is increased by about 50 %. On a triangular grid, whose edges may have various orientations, the
-representation is approximate even for a uniform flux parallel to one of the axes.
+where ``\theta`` is the angle between the edge and the Darcy flux. The dispersive flux is
+thus computed from the concentration gradient along the edge only, and the off-diagonal terms
+of the tensor are neglected. This approximation has the following limitations:
+
+- The tensor is represented exactly only where the edges are parallel or perpendicular to the
+  flow. A tensor-product grid aligned with the main direction of flow is therefore
+  recommended.
+- On a tensor-product grid with the flow inclined at an angle ``\theta`` to the ``x`` axis,
+  the transverse coefficient is overestimated, and the longitudinal coefficient
+  underestimated, by ``2 (D_D^L - D_{D,i}^T) \sin^2\theta \cos^2\theta``. For
+  ``D_D^L = 10\, D_{D,i}^T``, the transverse coefficient is overestimated by about 14 % at
+  ``\theta`` = 5° and by about 50 % at ``\theta`` = 10°.
+- On a triangular grid, the representation is approximate for any direction of flow, because
+  the edges have various orientations.
+
+Where the flow is inclined to the edges, the numerical dispersion of the advective flux also
+increases transverse mixing. This effect is reduced by refining the grid.
 
 ### [Time integration](@id time-integration)
 
@@ -721,10 +748,13 @@ the amounts of the components are conserved by the transfer.
 
 - Acar, Y.B., Alshawabkeh, A.N., 1993. Principles of electrokinetic remediation. Environ. Sci. Technol. 27, 2638–2647. [https://doi.org/10.1021/es00049a002](https://doi.org/10.1021/es00049a002)
 - Eigen, M., 1972. Immeasurably fast reactions. Nobel Lecture, 11 December 1967. In: Nobel Lectures, Chemistry 1963–1970. Elsevier, Amsterdam, pp. 170–203. [https://www.nobelprize.org/prizes/chemistry/1967/eigen/lecture/](https://www.nobelprize.org/prizes/chemistry/1967/eigen/lecture/)
+- Langevin, C.D., Provost, A.M., Panday, S., Hughes, J.D., 2022. Documentation for the MODFLOW 6 Groundwater Transport Model. U.S. Geological Survey Techniques and Methods, book 6, chap. A61, 56 pp. [https://doi.org/10.3133/tm6A61](https://doi.org/10.3133/tm6A61)
 - Masi, M., 2017. Electrokinetic remediation of heavy metal-contaminated marine sediments: experiments and modelling. PhD dissertation, University of Pisa. ISBN 978-88-90228-92-6. [https://doi.org/10.13131/unipi/etd/01122017-120456](https://doi.org/10.13131/unipi/etd/01122017-120456)
 - Masi, M., Ceccarini, A., Iannelli, R., 2017. Multispecies reactive transport modelling of electrokinetic remediation of harbour sediments. J. Hazard. Mater. 326, 187–196. [https://doi.org/10.1016/j.jhazmat.2016.12.032](https://doi.org/10.1016/j.jhazmat.2016.12.032)
 - Masi, M., Paz-Garcia, J.M., Gomez-Lahoz, C., Villen-Guzman, M., Ceccarini, A., Iannelli, R., 2019. Modeling of electrokinetic remediation combining local chemical equilibrium and chemical reaction kinetics. J. Hazard. Mater. 371, 728–733. [https://doi.org/10.1016/j.jhazmat.2019.03.014](https://doi.org/10.1016/j.jhazmat.2019.03.014)
+- Muniruzzaman, M., Haberer, C.M., Grathwohl, P., Rolle, M., 2014. Multicomponent ionic dispersion during transport of electrolytes in heterogeneous porous media: Experiments and model-based interpretation. Geochim. Cosmochim. Acta 141, 656–669. [https://doi.org/10.1016/j.gca.2014.06.020](https://doi.org/10.1016/j.gca.2014.06.020)
 - Parkhurst, D.L., Wissmeier, L., 2015. PhreeqcRM: A reaction module for transport simulators based on the geochemical model PHREEQC. Adv. Water Resour. 83, 176–189. [https://doi.org/10.1016/j.advwatres.2015.06.001](https://doi.org/10.1016/j.advwatres.2015.06.001)
+- Pérez-Illanes, R., Langevin, C.D., Muniruzzaman, M., Rolle, M., 2025. Incorporating electrostatic coupling effects into multispecies solute transport simulations with MODFLOW. Groundwater 64, 210–222. [https://doi.org/10.1111/gwat.70033](https://doi.org/10.1111/gwat.70033)
 - Reddy, K.R., Cameselle, C., 2009. Electrochemical Remediation Technologies for Polluted Soils, Sediments and Groundwater. John Wiley & Sons, Hoboken, NJ. [https://doi.org/10.1002/9780470523650](https://doi.org/10.1002/9780470523650)
 - Revil, A., Woodruff, W.F., Lu, N., 2011. Constitutive equations for coupled flows in clay materials. Water Resour. Res. 47, W05548. [https://doi.org/10.1029/2010WR010002](https://doi.org/10.1029/2010WR010002)
 - Rolle, M., Sprocati, R., Masi, M., Jin, B., Muniruzzaman, M., 2018. Nernst–Planck-based description of transport, Coulombic interactions, and geochemical reactions in porous media: Modeling approach and benchmark experiments. Water Resour. Res. 54, 3176–3195. [https://doi.org/10.1002/2017WR022344](https://doi.org/10.1002/2017WR022344)
