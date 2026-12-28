@@ -13,12 +13,21 @@ version 1.0.0, a minor version may contain breaking changes.
 - Added `set_logging` to configure the log level displayed in the terminal (`:debug`, `:info`, `:warn` or `:error`), 
   control if simulation progress is displayed, and optionally write messages to a log file. 
 - Model summary now includes the number of unknowns and, for models coupled with PhreeqcRM, the number of species.
+- In `Model2D`: added electroosmotic flow, including the associated pressure-driven flow. The function `electroosmotic_flow` 
+  and the component `electroosmosis` of `species_flux` are now available in two dimensions.
+- In `Geometry2D`: added internal boundaries, such as electrodes and wells, that can be defined with  `add_boundary!` with a `Rectangle` or the new shape `Circle2D`.
+- Triangular grids can be refined toward the internal boundaries, using the keywords `h_min` and `growth` of `mesh`.
+- `head(model, t)` now includes the pressure induced by electroosmosis.
+- `darcy_head` returns the hydraulic head due to Darcy flow.
+- Added a 2D example demonstrating the electrokinetic extraction of nickel from a clay lens(`2D_clay_lens_horizontal_electrodes.jl`).
 
 ### Changed
 
 - **Breaking change:** Removed the `progress` keyword from `run!` and `steady_state!`. It is replaced by 
   `set_logging`, which applies to all simulations. The equivalent of `progress=false` is 
   `set_logging(; level=:warn, progress=false)`.
+- **Breaking change:** `head(model)` now returns the hydraulic head at steady state, including the pressure induced by 
+  electroosmosis. The head due to Darcy flow, previously returned by `head(model)`, is returned by `darcy_head(model)`.
 - Simulation messages are now handled through Julia's logging system.
 - When SimEK is loaded, VoronoiFVM output is routed through Julia's logging system instead of being printed directly.
 
