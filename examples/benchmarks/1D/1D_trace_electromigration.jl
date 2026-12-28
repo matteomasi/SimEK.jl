@@ -87,7 +87,7 @@ Dstar = porosity * tortuosity * trace.D                     # effective diffusio
 dφdx = -ΔV / L                                              # potential gradient (V/m)
 kv = -trace.z * FARADAY / (GAS_CONSTANT * 298.15) * Dstar * dφdx - k_eo * dφdx   # k_v (m/s)
 q = electroosmotic_flow(model, times[end])
-@printf("Electroosmotic water flux q = %.3g m/s (pore-water velocity q/n = %.3g m/s)\n\n", q, q / porosity)
+@printf("Electroosmotic flow q = %.3g m/s (pore-water velocity q/n = %.3g m/s)\n\n", q, q / porosity)
 function exact(x, t)
     return c_in / 2 *
            (erfc((x - kv * t) / (2sqrt(Dstar * t))) + exp(kv * x / Dstar) * erfc((x + kv * t) / (2sqrt(Dstar * t))))
