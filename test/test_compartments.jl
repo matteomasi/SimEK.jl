@@ -27,7 +27,7 @@ const WATER_SPECIES = [
         model = column(
             Compartment(nacl; volume=1.0e-4, current_density=i), Compartment(nacl; volume=1.0e-4, potential=0.0)
         )
-        run!(model, [600.0, 1800.0]; progress=false)
+        run!(model, [600.0, 1800.0])
         for t in (600.0, 1800.0)
             Δ(name) = amount(model, name, t) - amount(model, name, 0.0)
             @test abs(Δ("Na+")) < 1.0e-12 * amount(model, "Na+", 0.0)
@@ -46,7 +46,7 @@ const WATER_SPECIES = [
         # Current applied at the cathode (negative current density at the right boundary):
         # OH- is produced at the right boundary
         cathode = column(Reservoir(nacl; potential=0.0), Compartment(nacl; volume=1.0e-4, current_density=-i))
-        run!(cathode, [600.0]; progress=false)
+        run!(cathode, [600.0])
         @test amount(cathode, "OH-", 600.0) - amount(cathode, "OH-", 0.0) > 0.5 * i * 600.0 / FARADAY
 
         # Flushing with deionised water removes Na+ from the system
@@ -54,7 +54,7 @@ const WATER_SPECIES = [
             Compartment(nacl; volume=1.0e-4, flow=1.0e-7, current_density=i),
             Compartment(nacl; volume=1.0e-4, flow=1.0e-7, potential=0.0),
         )
-        run!(flushed, [600.0]; progress=false)
+        run!(flushed, [600.0])
         @test amount(flushed, "Na+", 600.0) < amount(flushed, "Na+", 0.0)
 
         # Electroosmosis from the anode to the cathode: the cathode compartment overflows,
@@ -66,7 +66,7 @@ const WATER_SPECIES = [
             electroosmotic_permeability=k_eo,
         )
         t = collect(0.0:60.0:1800.0)
-        run!(solve_flow!(eo), t[2:end]; progress=false)
+        run!(solve_flow!(eo), t[2:end])
         q = [electroosmotic_flow(eo, tk) for tk in t]
         @test q ≈ [k_eo * voltage(eo, tk) / 0.02 for tk in t]
         @test all(q .> 0)
@@ -81,9 +81,12 @@ const WATER_SPECIES = [
         # computed current, so that the compartments remain electroneutral; H+ is produced at
         # the anode and OH- at the cathode, both at the rate i / F
         U = 2.0
-        model = column(Compartment(nacl; volume=1.0e-4, potential=U), Compartment(nacl; volume=1.0e-4, potential=0.0))
+        # No message is shown when the model is created
+        model = @test_logs column(
+            Compartment(nacl; volume=1.0e-4, potential=U), Compartment(nacl; volume=1.0e-4, potential=0.0)
+        )
         t = collect(0.0:60.0:1800.0)
-        run!(model, t[2:end]; progress=false)
+        run!(model, t[2:end])
         Δ(name) = amount(model, name, t[end]) - amount(model, name, 0.0)
         @test abs(Δ("Na+")) < 1.0e-12 * amount(model, "Na+", 0.0)
         @test abs(Δ("Cl-")) < 1.0e-12 * amount(model, "Cl-", 0.0)
@@ -105,7 +108,7 @@ const WATER_SPECIES = [
         reversed = column(
             Compartment(nacl; volume=1.0e-4, potential=0.0), Compartment(nacl; volume=1.0e-4, potential=U)
         )
-        run!(reversed, [600.0]; progress=false)
+        run!(reversed, [600.0])
         @test concentration(reversed, "OH-", 600.0)[1] > concentration(reversed, "OH-", 600.0)[end]
         @test concentration(reversed, "H+", 600.0)[end] > concentration(reversed, "H+", 600.0)[1]
     end
@@ -167,7 +170,7 @@ const WATER_SPECIES = [
                 potential=Electroneutrality(),
             )
             @test abs(selected_output(model, 0.0)["pH"][end] - 3) < 1.0e-6   # initial catholyte
-            run!(model, [300.0]; coupling_step=60.0, progress=false)
+            run!(model, [300.0]; coupling_step=60.0)
             pH = selected_output(model, 300.0)["pH"]
             @test pH[1] < 4                                     # acidified anolyte
             @test abs(pH[end] - 3) < 1.0e-6                     # catholyte at pH 3

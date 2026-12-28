@@ -128,13 +128,10 @@ v_element = [hypot(q_D[1, e], q_D[2, e]) / porosity for e in axes(q_D, 2)]
 #md nothing #hide
 
 # Steady state computation
-for (name, model) in pairs(models) #src
+for (name, model) in pairs(models)
     println("Case ($name)") #src
-    steady_state!(model) #src
-end #src
-#md for model in models
-#md     steady_state!(model; progress=false)
-#md end
+    steady_state!(model)
+end
 
 # The figure shows the normalized concentration of (a) Na⁺ in case (a) and (b) Mg²⁺ in case (b), 
 # and the transverse outlet profiles of (c) Na⁺ and Cl⁻ in case (a) and (d) Mg²⁺ and Cl⁻ in case (b). 

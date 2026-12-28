@@ -72,8 +72,8 @@ function fingerprint(script)
     return bytes2hex(SHA.digest!(context))
 end
 
-# Only the last line of the progress report of each run is shown in the pages
-SimEK.PROGRESS_INTERVAL[] = Inf
+# Only the warnings of the simulations are shown in the pages
+set_logging(; level=:warn, progress=false)
 
 # The code between the lines `#hide-begin` and `#hide-end` of an example is run, but it is not
 # shown in the page: its lines are marked with #hide, its comments become code comments, and

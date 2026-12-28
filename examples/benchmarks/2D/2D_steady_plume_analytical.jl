@@ -138,14 +138,10 @@ println() #src
 # The SSM uses the `Laplace` formulation. The steady states of both models are then computed:
 ssm = section(Laplace())
 cases = (("NP", np, :solid), ("SSM", ssm, :dot))
-for (name, model, _) in cases #src
+for (name, model, _) in cases
     println(name) #src
-    steady_state!(model) #src
-end #src
-#md foreach(solve_flow!, (np, ssm)) #hide
-#md for (_, model, _) in cases
-#md     steady_state!(model; progress=false)
-#md end
+    steady_state!(model)
+end
 
 # Analytical solution of the NP model
 D_Na, D_Cl = ions[1].D, ions[2].D

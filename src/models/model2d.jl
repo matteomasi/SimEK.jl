@@ -260,6 +260,12 @@ boundary. If the flow is solved before the first transport simulation, the initi
 potential is recomputed with the resulting water flux.
 """
 function solve_flow!(model::Model2D)
+    # The flow is solved by `_solve_flow!`; `with_messages` handles the simulation messages and log file
+    return with_messages(() -> _solve_flow!(model))
+end
+
+function _solve_flow!(model::Model2D)
+    start = time()
     flow = _water_flow(model.grid, model.media, model.boundaries)
     model.flow = flow
     # Water fluxes and transverse dispersion coefficients of the transport equations
@@ -275,6 +281,7 @@ function solve_flow!(model::Model2D)
         model.state = solve_potential(model.problem, model.state)
         model.results[1] = copy(model.state)
     end
+    _water_flows(model) && @info @sprintf("Water flow solved in %.2f s", time() - start)
     return model
 end
 
@@ -282,61 +289,68 @@ end
 _water_flows(model::Model2D) = any(!iszero, model.problem.data.darcy)
 
 # Solution of the flow before the transport (`run!`, `steady_state!`), if it has not been
-# solved; the message is shown only if water flows
+# solved
 function _solve_flow_first!(model::Model2D)
-    model.flow === nothing || return nothing
-    solve_flow!(model)
-    _water_flows(model) && @info "Solving Darcy's flow"
+    model.flow === nothing && _solve_flow!(model)
     return nothing
 end
 
 """
-    run!(model::Model2D, times; solver=:Rodas5P, reltol=1e-4, abstol=1e-6, progress=true)
-        -> model
+    run!(model::Model2D, times; solver=:Rodas5P, reltol=1e-4, abstol=1e-6) -> model
 
 Run a two-dimensional model from its current time to the largest of `times` (s), with the
 keywords of the one-dimensional method.
 """
-function run!(
-    model::Model2D, times; solver::Symbol=:Rodas5P, reltol::Real=1.0e-4, abstol::Real=1.0e-6, progress::Bool=true
-)
-    t = sort(unique(collect(Float64, times)))
-    t[1] > model.time || throw(ArgumentError("Output times must be later than the current time $(model.time) s"))
-    _solve_flow_first!(model)
-    states = solve_transport(model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress)
-    for (k, tk) in enumerate(t)
-        push!(model.times, tk)
-        push!(model.results, copy(states[k + 1]))
+function run!(model::Model2D, times; solver::Symbol=:Rodas5P, reltol::Real=1.0e-4, abstol::Real=1.0e-6)
+    return with_messages(model) do
+        t = sort(unique(collect(Float64, times)))
+        t[1] > model.time || throw(ArgumentError("Output times must be later than the current time $(model.time) s"))
+        _solve_flow_first!(model)
+        @info "Transport started: $(_unknowns(model)), solver: $solver"
+        start = time()
+        states = solve_transport(
+            model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress=LOG.progress
+        )
+        for (k, tk) in enumerate(t)
+            push!(model.times, tk)
+            push!(model.results, copy(states[k + 1]))
+        end
+        @info @sprintf("Transport completed: t = %.4g s, %.1f s elapsed", t[end], time() - start)
+        model.state = copy(model.results[end])
+        model.time = model.times[end]
+        return model
     end
-    model.state = copy(model.results[end])
-    model.time = model.times[end]
-    return model
 end
 
 """
-    steady_state!(model::Model2D; progress=true) -> model
+    steady_state!(model::Model2D) -> model
 
 Compute the steady state of a two-dimensional model, as described for the one-dimensional
 method. The steady state requires a [`Reservoir`](@ref) boundary or water flow through the
 model.
 """
-function steady_state!(model::Model2D; progress::Bool=true)
-    _solve_flow_first!(model)
-    _water_flows(model) ||
-        any(b -> b isa Reservoir, model.boundaries) ||
-        throw(
-            ArgumentError("The steady state of a closed model (no reservoir and no water flow) is not unique; use run!")
-        )
-    _water_flows(model) ||
-        all(>(0), model.problem.data.Deff) ||
-        throw(
-            ArgumentError(
-                "Without water flow, the steady state requires a positive effective diffusion coefficient of all " *
-                "species in all domains",
-            ),
-        )
-    model.steady = solve_steady(model.problem, model.state, _electroneutral_nodes(model); progress)
-    return model
+function steady_state!(model::Model2D)
+    return with_messages(model) do
+        _solve_flow_first!(model)
+        _water_flows(model) ||
+            any(b -> b isa Reservoir, model.boundaries) ||
+            throw(
+                ArgumentError(
+                    "The steady state of a closed model (no reservoir and no water flow) is not unique; use run!"
+                ),
+            )
+        _water_flows(model) ||
+            all(>(0), model.problem.data.Deff) ||
+            throw(
+                ArgumentError(
+                    "Without water flow, the steady state requires a positive effective diffusion coefficient of all " *
+                    "species in all domains",
+                ),
+            )
+        @info "Steady-state simulation started: $(_unknowns(model))"
+        model.steady = solve_steady(model.problem, model.state, _electroneutral_nodes(model); progress=LOG.progress)
+        return model
+    end
 end
 
 # Nodes at which local electroneutrality replaces the potential equation at steady state
@@ -762,6 +776,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model2D)
     print(io, "\n  Region: x = ", _rounded(xmin), " to ", _rounded(xmax), " m, y = ", _rounded(ymin), " to ")
     print(io, _rounded(ymax), " m, thickness ", m.grid.geometry.thickness, " m")
     print(io, "\n  Species: ", join((s.name for s in m.species), ", "))
+    print(io, "\n  Unknowns: ", length(m.state), " (", size(m.state, 1), " per node)")
     print(io, "\n  Temperature: ", m.temperature, " K")
     print(io, "\n  Domains:")
     width = maximum(length ∘ repr, m.grid.domains)

@@ -701,6 +701,12 @@ function debye_ratio(model::Model1D)
     return λ / minimum(diff(model.x))
 end
 
+# Number of unknowns of the transport equations, for the messages of the simulations
+function _unknowns(model::AbstractModel)
+    nunknowns, nnodes = size(model.state)
+    return "$(nunknowns * nnodes) unknowns ($nnodes nodes, $(nunknowns - 1) species, electric potential)"
+end
+
 function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
     x = m.x
     print(
@@ -716,6 +722,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
         " m",
     )
     print(io, "\n  Species: ", join((s.name for s in m.species), ", "))
+    print(io, "\n  Unknowns: ", length(m.state), " (", size(m.state, 1), " per node)")
     print(io, "\n  Temperature: ", m.temperature, " K")
     print(io, "\n  Domains:")
     width = maximum(length ∘ repr, m.grid.domains)
@@ -740,8 +747,11 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
             " s",
         )
     end
-    m.chemistry === nothing ||
-        print(io, "\n  Reactions: PhreeqcRM, ", length(m.chemistry.chemistry.components), " components")
+    if m.chemistry !== nothing
+        (; species, components) = m.chemistry.chemistry
+        print(io, "\n  Reactions: PhreeqcRM, ", count(!=("H2O"), species), " species")
+        print(io, " (", length(components), " components)")
+    end
     water = _water_dissociation(m.reactions)
     water === nothing || print(
         io,
@@ -780,8 +790,18 @@ column through an [`Outflow`](@ref) boundary, or out of the column through an
 Because the water flux contributes to species transport through advection and mechanical dispersion, 
 it also affects the electric potential. Therefore, if water flow is solved before the first transport 
 simulation, the initial electric potential is recomputed using the resulting water flux.
+
+When water flow is included in the model, a message reporting the 
+flow-solver runtime is displayed upon completion (see [`set_logging`](@ref)).
+
 """
 function solve_flow!(model::Model1D)
+    # The flow is solved by `_solve_flow!`; `with_messages` handles the simulation messages and log file
+    return with_messages(() -> _solve_flow!(model))
+end
+
+function _solve_flow!(model::Model1D)
+    start = time()
     d = model.problem.data
     q_D, weights, heads = _water_flow(model.media, d.cell_region, model.x, model.boundaries)
     d.q_darcy[] = q_D
@@ -791,18 +811,17 @@ function solve_flow!(model::Model1D)
         model.state = solve_potential(model.problem, model.state)
         model.results[1] = copy(model.state)
     end
+    _water_flows(model) && @info @sprintf("Water flow solved in %.2f s", time() - start)
     return model
 end
 
-# Whether water flows in a model whose flow has been solved
+# Check if the solved model has nonzero Darcy or electro-osmotic flow.
 _water_flows(model::Model1D) = model.problem.data.q_darcy[] != 0 || any(!iszero, model.problem.data.eo_weights)
 
-# Solution of the flow before the transport (`run!`, `steady_state!`), if it has not been
-# solved; the message is shown only if water flows
+# Solve the flow before transport in `run!` or `steady_state!`, if it has not already been
+# solved.
 function _solve_flow_first!(model::Model1D)
-    model.head === nothing || return nothing
-    solve_flow!(model)
-    _water_flows(model) && @info "Solving Darcy's flow"
+    model.head === nothing && _solve_flow!(model)
     return nothing
 end
 
@@ -814,8 +833,7 @@ function _check_flow(model::Model1D)
 end
 
 """
-    run!(model, times; coupling_step=nothing, solver=:Rodas5P, reltol=1e-4, abstol=1e-6,
-         progress=true) -> model
+    run!(model, times; coupling_step=nothing, solver=:Rodas5P, reltol=1e-4, abstol=1e-6) -> model
 
 Run the model from its current time to the largest of `times` (s), storing the
 solution at each point of `times` vector. Repeated calls continue from the last state. If
@@ -825,10 +843,9 @@ The time step is adapted automatically. `reltol` is the relative error tolerance
 time integration of the concentrations, and `abstol` the absolute tolerance relative to the
 largest concentration of each species.
 
-`progress=true` shows the simulated percentage and the elapsed time during the run. The
-display is updated every 0.5 s by default; the interval is changed with, e.g.,
-`SimEK.PROGRESS_INTERVAL[] = 5.0`. In a model coupled with PhreeqcRM, the run times of the
-transport and of the reactions are also printed at the end of the run.
+The main steps of the simulation, the simulated percentage and the elapsed time are shown on
+the terminal. The messages are selected, and optionally written to a log file, with
+[`set_logging`](@ref).
 
 `solver` selects the time integration method (both from OrdinaryDiffEq.jl, with error
 control):
@@ -869,47 +886,64 @@ function run!(
     solver::Symbol=:Rodas5P,
     reltol::Real=1.0e-4,
     abstol::Real=1.0e-6,
-    progress::Bool=true,
 )
-    t = sort(unique(collect(Float64, times)))
-    t[1] > model.time || throw(ArgumentError("Output times must be later than the current time $(model.time) s"))
-    if model.chemistry === nothing
-        coupling_step === nothing ||
-            throw(ArgumentError("`coupling_step` applies only to models coupled with PhreeqcRM"))
-    else
-        coupling_step === nothing && throw(ArgumentError("A model coupled with PhreeqcRM requires a `coupling_step`"))
-        coupling_step > 0 || throw(ArgumentError("The coupling step must be positive"))
-    end
-    _solve_flow_first!(model)
-    if model.chemistry === nothing
-        states = solve_transport(model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress)
-        for (k, tk) in enumerate(t)
-            push!(model.times, tk)
-            push!(model.results, copy(states[k + 1]))
+    return with_messages(model) do
+        t = sort(unique(collect(Float64, times)))
+        t[1] > model.time || throw(ArgumentError("Output times must be later than the current time $(model.time) s"))
+        if model.chemistry === nothing
+            coupling_step === nothing ||
+                throw(ArgumentError("`coupling_step` applies only to models coupled with PhreeqcRM"))
+        else
+            coupling_step === nothing &&
+                throw(ArgumentError("A model coupled with PhreeqcRM requires a `coupling_step`"))
+            coupling_step > 0 || throw(ArgumentError("The coupling step must be positive"))
         end
-    else
-        _run_coupled!(model, t, coupling_step; solver, reltol, abstol, progress)
+        _solve_flow_first!(model)
+        @info "Transport started: $(_unknowns(model)), solver: $solver"
+        if model.chemistry === nothing
+            start = time()
+            states = solve_transport(
+                model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress=LOG.progress
+            )
+            for (k, tk) in enumerate(t)
+                push!(model.times, tk)
+                push!(model.results, copy(states[k + 1]))
+            end
+            @info @sprintf("Transport completed: t = %.4g s, %.1f s elapsed", t[end], time() - start)
+        else
+            _run_coupled!(model, t, coupling_step; solver, reltol, abstol)
+        end
+        model.state = copy(model.results[end])
+        model.time = model.times[end]
+        return model
     end
-    model.state = copy(model.results[end])
-    model.time = model.times[end]
-    return model
 end
 
-function _run_coupled!(model::Model1D, times, coupling_step; solver, reltol, abstol, progress)
+function _run_coupled!(model::Model1D, times, coupling_step; solver, reltol, abstol)
     report = Progress(model.time, times[end])
     state = copy(model.state)
     t0 = model.time
     # Run times (s) of the transport and of the reactions
     runtime_transport = runtime_reactions = 0.0
+    coupling_steps = 0
     for tk in times
         nsteps = ceil(Int, (tk - t0) / coupling_step * (1 - 1.0e-12))
         steps = range(t0, tk; length=nsteps + 1)
+        coupling_steps += nsteps
         for i in 1:nsteps
-            runtime_transport += @elapsed begin
+            transport = @elapsed begin
                 state = solve_transport(model.problem, state, steps[i:(i + 1)]; solver, reltol, abstol)[end]
             end
-            runtime_reactions += @elapsed react_nodes!(model.chemistry, state, steps[i + 1] - steps[i])
-            progress && show_progress!(report, steps[i + 1])
+            reactions = @elapsed react_nodes!(model.chemistry, state, steps[i + 1] - steps[i])
+            runtime_transport += transport
+            runtime_reactions += reactions
+            @debug @sprintf(
+                "Coupling step completed: t = %.6g s, transport %.2f s, reactions %.2f s",
+                steps[i + 1],
+                transport,
+                reactions
+            )
+            LOG.progress && show_progress!(report, steps[i + 1])
         end
         # The potential is computed for the concentrations after the reactions
         push!(model.times, tk)
@@ -917,15 +951,19 @@ function _run_coupled!(model::Model1D, times, coupling_step; solver, reltol, abs
         push!(model.chemistry.selected, _selected_output(model.chemistry.chemistry))
         t0 = tk
     end
-    if progress
-        show_progress!(report, times[end]; final=true)
-        show_runtimes(report, runtime_transport, runtime_reactions)
-    end
+    @info @sprintf(
+        "Transport completed: t = %.4g s, %d coupling steps, %.1f s elapsed (transport %.1f s, reactions %.1f s)",
+        times[end],
+        coupling_steps,
+        time() - report.start,
+        runtime_transport,
+        runtime_reactions
+    )
     return nothing
 end
 
 @doc raw"""
-    steady_state!(model; progress=true) -> model
+    steady_state!(model) -> model
 
 Compute the steady state of the model by Newton's method and store it in the model. The
 result functions return the steady state when called without a time argument, for example
@@ -944,8 +982,8 @@ boundary prescribes the potential, the reference node keeps the reference potent
 Newton's method starts from the current state of the model, i.e., the initial state or the
 state at the last output time of [`run!`](@ref). It is combined with a continuation in which
 the diffusion coefficients of the species are changed in steps from their mean value to
-their own values (see [Steady state](@ref steady-state)). `progress=true` shows the progress
-of the continuation and the number of Newton iterations.
+their own values (see [Steady state](@ref steady-state)). The progress of the continuation and
+the number of Newton iterations are shown on the terminal (see [`set_logging`](@ref)).
 
 The steady state is computed only under the following conditions:
 - The model is not coupled with PhreeqcRM and contains no electrode compartment
@@ -965,40 +1003,43 @@ c = concentration(model, "Na+")         # mol m⁻³ at the nodes
 i = current_density(model)              # current density (A m⁻²)
 ```
 """
-function steady_state!(model::Model1D; progress::Bool=true)
-    model.chemistry === nothing ||
-        throw(ArgumentError("The steady state of a model coupled with PhreeqcRM is not computed; use run!"))
-    any(b -> b isa Compartment, model.boundaries) &&
-        throw(ArgumentError("The steady state of a model with electrode compartments is not computed; use run!"))
-    _solve_flow_first!(model)
-    d = model.problem.data
-    w = d.eo_weights
-    any(!iszero, w) &&
-        !(all(d.fixed_potential) && allequal(w)) &&
-        throw(
-            ArgumentError(
-                "The steady state with an electroosmotic flux that depends on the potential inside the column " *
-                "is not implemented",
-            ),
-        )
-    q = water_flux(d, model.state)
-    q != 0 ||
-        any(b -> b isa Reservoir, model.boundaries) ||
-        throw(
-            ArgumentError(
-                "The steady state of a closed column (no reservoir and no water flow) is not unique; use run!"
-            ),
-        )
-    q == 0 &&
-        any(iszero, d.Deff) &&
-        throw(
-            ArgumentError(
-                "Without water flow, the steady state requires a positive effective diffusion coefficient of all " *
-                "species in all domains",
-            ),
-        )
-    model.steady = solve_steady(model.problem, model.state, _electroneutral_nodes(model); progress)
-    return model
+function steady_state!(model::Model1D)
+    return with_messages(model) do
+        model.chemistry === nothing ||
+            throw(ArgumentError("The steady state of a model coupled with PhreeqcRM is not computed; use run!"))
+        any(b -> b isa Compartment, model.boundaries) &&
+            throw(ArgumentError("The steady state of a model with electrode compartments is not computed; use run!"))
+        _solve_flow_first!(model)
+        d = model.problem.data
+        w = d.eo_weights
+        any(!iszero, w) &&
+            !(all(d.fixed_potential) && allequal(w)) &&
+            throw(
+                ArgumentError(
+                    "The steady state with an electroosmotic flux that depends on the potential inside the column " *
+                    "is not implemented",
+                ),
+            )
+        q = water_flux(d, model.state)
+        q != 0 ||
+            any(b -> b isa Reservoir, model.boundaries) ||
+            throw(
+                ArgumentError(
+                    "The steady state of a closed column (no reservoir and no water flow) is not unique; use run!"
+                ),
+            )
+        q == 0 &&
+            any(iszero, d.Deff) &&
+            throw(
+                ArgumentError(
+                    "Without water flow, the steady state requires a positive effective diffusion coefficient of all " *
+                    "species in all domains",
+                ),
+            )
+        @info "Steady-state simulation started: $(_unknowns(model))"
+        model.steady = solve_steady(model.problem, model.state, _electroneutral_nodes(model); progress=LOG.progress)
+        return model
+    end
 end
 
 # Nodes at which local electroneutrality replaces the potential equation at steady state

@@ -62,6 +62,46 @@ The steady state is computed for models without PhreeqcRM reactions or with
 and it requires [`Reservoir`](@ref) or water flow through the model (see
 [`steady_state!`](@ref) and [Steady state](@ref steady-state)).
 
+## [Messages and log file](@id messages)
+
+The terminal reports the main simulation stages and displays the progress of the time 
+integration, for example:
+
+```
+[ Info: Water flow solved in 0.03 s
+[ Info: Transport started: 303 unknowns (101 nodes, 2 species, electric potential), solver: Rodas5P
+  Simulated  45 % (t = 1620 s of 3600 s), 2.1 s elapsed
+```
+
+The logging output is configured using [`set_logging`](@ref), which is called once at the 
+beginning of a script and applies to all subsequent simulations:
+
+```julia
+set_logging(; level=:info, progress=true, file="simulation.log")
+```
+
+The `level` keyword sets the minimum log level displayed in the terminal:
+
+| Level | Messages shown |
+|:------|:---------------|
+| `:debug` | Detailed information on the numerical solution |
+| `:info` | Main simulation stages, warnings and errors (default) |
+| `:warn` | Warnings and errors |
+| `:error` | Errors only |
+
+The progress line is displayed independently of the log level and can be disabled with 
+`progress=false`. For example, `set_logging(; level=:warn, progress=false)` displays only 
+warnings and errors.
+
+When `file` is specified, messages are also written to the log file. For each simulation, 
+the file records the model summary, simulation messages and any error that caused the simulation to terminate. 
+Existing files are not overwritten: new headers and messages are appended.
+
+!!! note "Logging system"
+    Simulation messages are emitted through Julia's standard 
+    [logging system](https://docs.julialang.org/en/v1/stdlib/Logging/). They can therefore also 
+    be filtered or redirected using the functions provided by this library.
+
 ## Results
 
 After a simulation, results can be retrieved using the functions listed in the following table:
