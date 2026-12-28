@@ -146,8 +146,7 @@ println() #src
 hour = 3600.0
 times = collect(2.0:2.0:80.0) .* hour
 t_end = times[end]
-run!(model, times; coupling_step=300.0) #src
-#md run!(model, times; coupling_step=300.0, progress=false)
+run!(model, times; coupling_step=300.0)
 #md nothing #hide
 
 # The reference solution of PHREEQC contains the profiles at 80 h and the current

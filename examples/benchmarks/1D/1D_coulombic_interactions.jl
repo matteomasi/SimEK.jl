@@ -117,13 +117,10 @@ println() #src
 ssm = column(Laplace())
 solve_flow!(ssm)
 cases = (("NP", np, :solid), ("SSM", ssm, :dot))
-for (name, model, _) in cases #src
+for (name, model, _) in cases
     println(name) #src
-    run!(model, times) #src
-end #src
-#md for (_, model, _) in cases
-#md     run!(model, times; progress=false)
-#md end
+    run!(model, times)
+end
 
 # The analytical solutions, with the second term of the Ogata–Banks solution written with
 # the scaled complementary error function to avoid overflow:

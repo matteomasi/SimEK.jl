@@ -72,8 +72,7 @@ println() #src
 # The model is run for 2 days, with results every hour
 hour = 3600.0
 times = collect(1.0:48.0) .* hour
-run!(model, times; coupling_step=300.0) #src
-#md run!(model, times; coupling_step=300.0, progress=false)
+run!(model, times; coupling_step=300.0)
 #md nothing #hide
 
 # Current density J and pH of the compartments (first and last node) as a function of time

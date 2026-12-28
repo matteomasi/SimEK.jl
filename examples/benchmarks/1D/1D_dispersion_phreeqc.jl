@@ -131,14 +131,10 @@ println() #src
 Δt = 5000.0                            # time step of PHREEQC (s)
 times = collect(2:2:200) .* Δt
 t_p = 60Δt                             # time of the profiles (s)
-for (α, model) in zip(dispersivities, models) #src
+for (α, model) in zip(dispersivities, models)
     @printf("Dispersivity α_L = %.0f mm\n", α * 1000) #src
-    run!(model, times; coupling_step=Δt) #src
-end #src
-#md foreach(solve_flow!, models) #hide
-#md for model in models
-#md     run!(model, times; coupling_step=Δt, progress=false)
-#md end
+    run!(model, times; coupling_step=Δt)
+end
 #md nothing #hide
 
 # Read the output from PHREEQC, which contains the profiles at ``t_p`` = 3 × 10⁵ s

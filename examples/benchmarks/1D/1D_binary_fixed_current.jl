@@ -98,8 +98,7 @@ println() #src
 # ``L^2 / (\tau D) \approx 1.5 \times 10^5`` s
 times = 10.0 .^ range(1, 6; length=26)
 println("\nSimulation") #src
-run!(model, times) #src
-#md run!(model, times; progress=false)
+run!(model, times)
 t_end = times[end]
 
 x = coordinates(model)

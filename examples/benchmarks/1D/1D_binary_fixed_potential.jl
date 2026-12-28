@@ -85,13 +85,10 @@ models = [
         boundaries=(left=Reservoir(electrolyte(cL); potential=φL), right=Reservoir(electrolyte(cR); potential=φR)),
     ) for nodes in grids
 ]
-for (nodes, model) in zip(grids, models) #src
+for (nodes, model) in zip(grids, models)
     println("Grid with $nodes nodes") #src
-    run!(model, [t_end]) #src
-end #src
-#md for model in models
-#md     run!(model, [t_end]; progress=false)
-#md end
+    run!(model, [t_end])
+end
 
 # Errors with respect to the analytical solution (maximum over the nodes)
 spacing = [L / (nodes - 1) for nodes in grids]

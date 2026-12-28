@@ -81,8 +81,7 @@ println() #src
 #md model
 
 # The model is run up to the last output time.
-run!(model, times) #src
-#md run!(model, times; progress=false)
+run!(model, times)
 
 Dstar = porosity * tortuosity * trace.D                     # effective diffusion coefficient D* (m²/s)
 dφdx = -ΔV / L                                              # potential gradient (V/m)
