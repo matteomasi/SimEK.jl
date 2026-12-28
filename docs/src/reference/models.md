@@ -7,6 +7,7 @@ Model2D
 solve_flow!
 run!
 steady_state!
+set_logging
 ```
 
 ## Results
