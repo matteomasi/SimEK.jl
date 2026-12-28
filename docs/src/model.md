@@ -63,9 +63,8 @@ where ``D_i^* = n \tau D_i`` (m² s⁻¹) is the effective diffusion coefficient
 porosity, ``\tau`` (–) the tortuosity factor (``0 < \tau \le 1``) and ``D_i`` (m² s⁻¹) the 
 aqueous diffusion coefficient.
 
-The water flux ``\mathbf{q}`` (m s⁻¹) is the sum of the Darcy flux
-``\mathbf{q}_D``, driven by the pressure gradient, and of the electroosmotic flux ``\mathbf{q}_{eo}``
-([Sprocati et al., 2019](@ref model-references)):
+The water flux ``\mathbf{q}`` (m s⁻¹) is the sum of the Darcy flux ``\mathbf{q}_D``, and of 
+the electroosmotic flow ``\mathbf{q}_{eo}`` ([Sprocati et al., 2019](@ref model-references)):
 
 ```math
 \mathbf{q} = \mathbf{q}_D + \mathbf{q}_{eo}
@@ -78,7 +77,7 @@ The Darcy flux is described by Darcy's law:
 ```
 
 where ``K_h`` (m s⁻¹) is the hydraulic conductivity and ``h`` (m) the piezometric head.
-The electroosmotic flux is described in the [Electroosmosis](@ref electroosmosis) section,
+The electroosmotic flow is described in the [Electroosmosis](@ref electroosmosis) section,
 and the water flux in the sections [Water flux in one dimension](@ref water-flux-1d) and
 [Water flow in two dimensions](@ref water-flow-2d). When a mechanical dispersion model is
 assigned to the porous medium (keyword `dispersion` of [`PorousMedium`](@ref)), the flux
@@ -194,7 +193,7 @@ the dispersive transport of the ions through Coulombic interactions.
 
 ### [Electroosmosis](@id electroosmosis)
 
-The electroosmotic water flux per unit bulk area (m s⁻¹) is
+The electroosmotic flow per unit bulk area (m s⁻¹) is
 
 ```math
 \mathbf{q}_{eo} = -k_{eo} \nabla \phi,
@@ -223,7 +222,7 @@ q = \frac{K_h}{L} \left[ h(0) - h(L) \right] + \frac{k_{eo}}{L} \left[ \phi(0) -
 where ``h(0)`` and ``h(L)`` are the heads specified at the boundaries. The first term is
 the Darcy flux due to the hydraulic head gradient imposed across the column, which is
 constant. The second term is
-the electroosmotic flux, the mean of ``-k_{eo} \partial\phi/\partial x`` over the column;
+the electroosmotic flow, the mean of ``-k_{eo} \partial\phi/\partial x`` over the column;
 without a hydraulic head gradient, the expression reduces to the one reported by
 [Masi et al. (2017)](@ref model-references).
 
@@ -253,24 +252,24 @@ throughout the column is then equal to the specified value.
 When using an ([`Inflow`](@ref)) boundary condition with specified water flux, 
 electroosmosis cannot be computed (not yet implemented).
 
-The electroosmotic flux is computed from the potentials at the start of each time step and
+The electroosmotic flow is computed from the potentials at the start of each time step and
 held fixed over the step. In a uniform medium under voltage control, it depends only on the
 potentials specified at the boundaries and is therefore constant. In an electroneutral
 solution, the water flux carries no net charge and does not contribute to the current.
 
 ### [Water flow in two dimensions](@id water-flow-2d)
 
-In two dimensions, electroosmosis is not implemented, so the water flux is given by the Darcy flux only. 
-For incompressible pore water and a rigid solid matrix, water-volume conservation requires 
-``\nabla \cdot \mathbf{q}_D = 0``. Combined with Darcy's law, this condition yields the steady-state 
-flow equation:
+In two dimensions, the water flux is the sum of the Darcy flux and the electroosmotic flow,
+``\mathbf{q} = -K_h \nabla h - k_{eo} \nabla \phi``. For incompressible pore water and a rigid solid
+matrix, water-volume conservation requires ``\nabla \cdot \mathbf{q} = 0``. This condition yields the
+steady-state flow equation:
 
 ```math
-\nabla \cdot \left( K_h \nabla h \right) = 0,
+\nabla \cdot \left( K_h \nabla h + k_{eo} \nabla \phi \right) = 0,
 ```
 
-where ``K_h`` is uniform within each domain. To solve this equation, a flow condition must be
-specified at each boundary of the model. The following options are available:
+where ``K_h`` and ``k_{eo}`` are uniform within each domain. To solve this equation, a flow condition
+must be specified at each boundary of the model. The following options are available:
 
 - **Specified head**: the piezometric head at the boundary is specified with the keyword
   `head` of [`Reservoir`](@ref), [`Outflow`](@ref) or [`Inflow`](@ref). The water flux through
@@ -283,10 +282,32 @@ specified at each boundary of the model. The following options are available:
 If a water flux is specified at an [`Inflow`](@ref) boundary, at least one [`Reservoir`](@ref)
 or [`Outflow`](@ref) boundary must also be specified, so that water can leave the domain.
 
-The pore-water density and viscosity are assumed constant, so the flow is independent of 
-species concentrations and electric potential. The flow equation is therefore solved once, 
-before transport calculations begin, using [`solve_flow!`](@ref). The resulting Darcy flux 
-remains constant in time.
+Assuming constant pore-water density and viscosity, the flow equation is linear in the hydraulic 
+head and electric potential. The resulting water flow can therefore be decomposed into a Darcy-flow 
+component and an electroosmotic component.
+
+The Darcy flow is computed from ``\nabla \cdot (K_h \nabla h_D) = 0``, where ``h_D`` (m) is the head
+due to Darcy flow, with the heads and water fluxes specified at the boundaries. It does not depend on
+the electric potential or on the species concentrations. It is therefore computed only once, with
+[`solve_flow!`](@ref), before the transport calculations, and remains constant in time.
+
+The electroosmotic flow is driven by the electric field. It is computed by solving the flow equation 
+with zero head at boundaries where the Darcy-flow head is specified, and zero water flux at the 
+remaining boundaries. The electroosmotic water flux is given by:
+
+```math
+\mathbf{q}_{eo} = -k_{eo} \nabla \phi - K_h \nabla h_{eo},
+```
+
+where ``h_{eo}`` (m) is the head induced by electroosmosis. Where the electroosmotic permeability or
+the electric field varies in space, for example at the interface between clay and sand, electroosmosis
+alone would supply more or less water than it removes. Because water cannot accumulate, the pressure
+changes and drives an additional flow, ``-K_h \nabla h_{eo}``, which restores the water balance. The
+computation of the induced head requires a positive hydraulic conductivity in all domains.
+
+Unlike the Darcy flow, the electroosmotic flow varies with time, because the electric potential changes
+with the species concentrations. The electroosmotic flow is therefore updated at the start of each time
+step and is assumed to be constant during the step, as assumed in one dimension.
 
 ### [Water dissociation](@id water-dissociation)
 
@@ -411,8 +432,9 @@ The solution of the governing equations requires boundary conditions for the spe
 concentrations, the electric potential and the water flow. The conditions are assigned to
 the named boundaries of the geometry (keyword `boundaries` of [`Model1D`](@ref) and
 [`Model2D`](@ref)): `left` and `right` in one dimension, and in two dimensions the sides
-`left`, `right`, `bottom` and `top` of the outer boundary or named parts of these sides. A
-boundary to which no condition is assigned is [`NoFlux`](@ref).
+`left`, `right`, `bottom` and `top` of the outer boundary, named parts of these sides, and
+internal boundaries, such as the surfaces of electrodes. A boundary to which no condition is
+assigned is [`NoFlux`](@ref).
 
 ### Reservoirs ([`Reservoir`](@ref))
 
@@ -422,6 +444,18 @@ case, the concentrations at the boundary are specified as Dirichlet conditions,
 ``c_i = c_i^\mathrm{res}``, where ``c_i^\mathrm{res}`` (mol m⁻³) is the concentration of
 species ``i`` in the reservoir. The composition of the reservoir is required to be
 electroneutral.
+
+In two dimensions, a `Reservoir` can also be used represent a well inside the modelled region, in which an
+electrode is installed. The well solution is assumed to be continuously recirculated, thus maintaining a
+constant composition. Consequently, H⁺ and OH⁻ produced by water electrolysis do not enter the modelled
+region, and contaminants reaching the well are removed. The head and the electric potential are uniform
+along the boundary of the well.
+
+In two dimensions, a `Reservoir` boundary can also represent an electrode well located within the modelled 
+region. The well electrolyte is assumed to be continuously recirculated, maintaining a constant composition. 
+Consequently, H⁺ and OH⁻ produced by water electrolysis are assumed not enter the modelled region, while 
+species reaching the well are removed. The hydraulic head and electric potential are uniform along the well boundary.
+
 
 ### Electrode compartments ([`Compartment`](@ref))
 
@@ -523,7 +557,8 @@ The applied current density is positive at the anode, where the current enters t
 and negative at the cathode. In one dimension, the current density is consequently uniform
 along the column, and the potential at the boundary where the current is applied is part of
 the solution. In two dimensions, the applied current density is uniform along the boundary,
-and the potential at the boundary is part of the solution and varies along it.
+and the potential at the boundary is part of the solution and varies along it. 
+The possibility to specifiy the total current of an electrode with a uniform potential is not implemented.
 
 A system without an externally applied current can be represented either as a particular case of 
 current control, with ``i_\mathrm{app} = 0``, or by electrically insulating boundaries (inflow,
@@ -583,16 +618,20 @@ In two dimensions, the cells of the grid are triangular elements, and the contro
 bounded by the perpendicular bisectors of the edges that meet at the node (Voronoi cell).
 The flux between nodes ``k`` and ``l`` crosses the face shared by their control volumes, of
 length ``\sigma_{kl}`` (m). Each element that contains the edge contributes the part of the
-face that lies within it, computed with the properties of its domain and with its Darcy
+face that lies within it, computed with the properties of its domain and with its water
 flux. On a boundary-conforming Delaunay grid, the coefficients ``\sigma_{kl} / h_{kl}`` are
 non-negative, which is required for the concentrations to remain non-negative
 ([`Grid`](@ref)).
 
-The flow equation is discretised on the same grid. The head is interpolated linearly within
-each element, so that the Darcy flux of an element, ``-K_h \nabla h``, is uniform, and its
-component along an edge, ``q_{kl}``, equals the discrete water flux of the flow equation
-between the two nodes. The water fluxes in the transport equations therefore satisfy the
-water balance of each control volume exactly.
+The interior of the internal boundaries is excluded from the grid, and the edges along their
+perimeter are boundary edges. A circular boundary is approximated by an inscribed polygon with at
+least 24 sides.
+
+The flow equation is discretised on the same grid. The head and the electric potential are
+interpolated linearly within each element, so that the water flux of an element,
+``-K_h \nabla h - k_{eo} \nabla \phi``, is uniform, and its component along an edge, ``q_{kl}``,
+equals the discrete water flux of the flow equation between the two nodes. The water fluxes in the
+transport equations therefore satisfy the water balance of each control volume exactly.
 
 The mechanical dispersion coefficient along an edge is the projection of the tensor
 ``\mathbf{D}_{D,i}`` of the element onto the edge ([`SimEK.edge_dispersion`](@ref)), as in
@@ -686,7 +725,9 @@ The steady-state equations can also admit non-physical solutions with negative c
 The iteration terminates when the update of each unknown is smaller than ``10^{-10}`` times its characteristic scale,
 i.e., the largest concentration of the species or ``R T / F`` for the potential.
 
-The steady state is not computed for models coupled with PhreeqcRM, where reactions are evaluated sequentially over time steps, or for models with electrode compartments, whose composition evolves over time. It is also not computed when the electroosmotic flux depends on the electric potential within the column. This is because the water flux is held constant during the steady-state calculation.
+The steady state is not computed for models coupled with PhreeqcRM, where reactions are evaluated sequentially over time steps, or for models with electrode compartments, whose composition evolves over time. 
+
+The electroosmotic flow and the electric potential at steady state depend on each other, and they are computed by Picard iteration. In each iteration, the transport equations are solved by Newton's method with a constant electroosmotic flow, which is then updated from the resulting electric potential. The iteration terminates when the change of each unknown between two successive iterations is not larger than ``10^{-8}`` times its characteristic scale. In a uniform column with fixed potentials at both boundaries, the electroosmotic flow is constant, and no iteration is required.
 
 For a unique steady state to exist, species must be exchanged across the boundaries, either through a reservoir boundary or through water flow. In a closed system, the steady-state concentrations instead depend on the initial total amounts of each species.
 
