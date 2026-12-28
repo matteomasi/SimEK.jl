@@ -763,8 +763,10 @@ end
     t_end = 1.0e7
 
     # Steady state and transient solution with the three formulations, under voltage control
-    # (with a constant electroosmotic flow), under current control and without current. The
-    # grid of the junction is finer, for the comparison with the diffusion potential.
+    # (with a constant electroosmotic flow), under current control and without current. In the last
+    # two models, with an applied current and with two layers, the electroosmotic flow depends on the
+    # potential inside the column. The grid of the junction is finer, for the comparison with the
+    # diffusion potential.
     eo = PorousMedium(; porosity=0.4, tortuosity=0.5, electroosmotic_permeability=1.0e-9)
     junction = column(
         Reservoir(nacl(10.0); potential=0.0),
@@ -778,6 +780,17 @@ end
         column(Reservoir(nacl(10.0); potential=0.1), Reservoir(nacl(1.0); potential=0.0); medium=eo),
         column(Reservoir(nacl(10.0); potential=0.1), Reservoir(nacl(1.0); potential=0.0); potential=Poisson()),
         column(Reservoir(nacl(10.0); potential=0.1), Reservoir(nacl(1.0); potential=0.0); potential=Laplace()),
+        column(Reservoir(nacl(10.0); current_density=1.0), Reservoir(nacl(1.0); potential=0.0); medium=eo),
+        Model1D(
+            layered_grid(x, :sand => (0.0, 0.01), :clay => (0.004, 0.006));
+            species=SPECIES[1:2],
+            initial=nacl(1.0),
+            medium=(
+                sand=PorousMedium(; hydraulic_conductivity=1.0e-5, electroosmotic_permeability=1.0e-9),
+                clay=PorousMedium(; hydraulic_conductivity=1.0e-8, electroosmotic_permeability=5.0e-9),
+            ),
+            boundaries=(left=Reservoir(nacl(10.0); potential=0.1), right=Reservoir(nacl(1.0); potential=0.0)),
+        ),
     ]
     for model in models
         @test_throws ArgumentError concentration(model, "Na+")      # not computed yet
@@ -791,6 +804,10 @@ end
         @test output_times(model) == [0.0, t_end]                     # transient results unchanged
     end
     @test water_flow(models[3]) ≈ 1.0e-9 * 0.1 / 0.01                 # k_eo (φ_left − φ_right) / L
+    for model in models[6:7]
+        @test water_flow(model) ≈ water_flow(model, t_end) rtol = 1.0e-6
+        @test !isapprox(water_flow(model), water_flow(model, 0.0); rtol=1.0e-2)
+    end
     @test occursin("Steady state", sprint(show, MIME("text/plain"), junction))
     # Diffusion potential of NaCl between the reservoirs (Planck): uniform fluxes, no current,
     # local electroneutrality, and φ_left − φ_right = (R T / F) (D₊ − D₋) / (D₊ + D₋) ln(c_right / c_left)
@@ -859,14 +876,10 @@ end
         @test concentration(front, s.name) ≈ concentration(front, s.name, t_end) rtol = 1.0e-6
     end
 
-    # The steady state is not computed for electrode compartments, for a closed column, and for
-    # an electroosmotic flow that depends on the potential inside the column
+    # The steady state is not computed for electrode compartments and for a closed column
     compartment = Compartment(nacl(10.0); volume=1.0e-5, current_density=0.0)
     @test_throws ArgumentError steady_state!(column(compartment, Reservoir(nacl(1.0); potential=0.0)))
     @test_throws ArgumentError steady_state!(column(NoFlux(), NoFlux()))
-    @test_throws ArgumentError steady_state!(
-        column(Reservoir(nacl(10.0); current_density=1.0), Reservoir(nacl(1.0); potential=0.0); medium=eo)
-    )
 end
 
 @testset "Messages and log file" begin
