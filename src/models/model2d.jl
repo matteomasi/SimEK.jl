@@ -1,15 +1,5 @@
 # Two-dimensional model
 
-# 2D steady water flow
-struct WaterFlow2D
-    head::Vector{Float64}               # piezometric head at the nodes (m)
-    darcy::Matrix{Float64}              # Darcy flux in each triangle, 2 × cells (m s⁻¹)
-    # Water flux through the boundary, positive out of the model (m s⁻¹), and length of the
-    # boundary that belongs to each node (m), per boundary region and node
-    boundary_flux::Matrix{Float64}
-    boundary_length::Matrix{Float64}
-end
-
 @doc raw"""
     Model2D(grid; species, initial, medium=PorousMedium(), boundaries=(;),
             potential=Electroneutrality(), temperature=298.15, reference=nothing,
@@ -22,18 +12,27 @@ whose nearest grid node is assigned zero potential if no boundary condition fixe
 By default, the reference node is the first node of the first `Outflow` boundary or, 
 if no outflow boundary is defined, the first node of the first boundary.
 
-Electroosmotic flow, the coupling with PhreeqcRM and [`Compartment`](@ref) boundaries are
-not implemented in two dimensions.
+The coupling with PhreeqcRM and [`Compartment`](@ref) boundaries are not implemented in two
+dimensions.
+
+# Electrodes
+Electrodes are represented by [`Reservoir`](@ref) boundaries, which can be parts of the outer
+boundary or internal boundaries (see [`add_boundary!`](@ref)). The composition of the electrolyte,
+the piezometric head and either the potential or the current density are uniform along the
+boundary.
 
 # Water flow
-The steady Darcy flow is computed by [`solve_flow!`](@ref) from
-``\nabla \cdot (K_h \nabla h) = 0``, where ``K_h`` (m s⁻¹) is the hydraulic conductivity
-of each domain and ``h`` (m) the piezometric head. The head can be specified when using the
+The steady water flow is computed from
+``\nabla \cdot (K_h \nabla h + k_{eo} \nabla \phi) = 0``, where ``K_h`` (m s⁻¹) is the hydraulic
+conductivity and ``k_{eo}`` (m² V⁻¹ s⁻¹) the electroosmotic permeability of each domain, and
+``h`` (m) is the piezometric head. The Darcy flow, driven by the heads and water fluxes specified
+at the boundaries, is computed by [`solve_flow!`](@ref). The electroosmotic flow depends on the
+potential and is updated during the transport simulation. The head can be specified when using the
 [`Reservoir`](@ref) and [`Outflow`](@ref) boundary conditions, and at [`Inflow`](@ref) boundaries
-using `head` keywork; the water flux can be specified when using [`Inflow`](@ref) boundary condition
-using the keywork `water_flux`, and is zero at [`NoFlux`](@ref) boundaries. 
+using `head` keyword; the water flux can be specified when using [`Inflow`](@ref) boundary condition
+using the keyword `water_flux`, and is zero at [`NoFlux`](@ref) boundaries. 
 When `water_flux` is specified, there must be at least one boundary with a specified `head`, 
-and ``K_h > 0`` in all domains.
+and ``K_h > 0`` in all domains. Electroosmotic flow also requires ``K_h > 0`` in all domains.
 
 # Mechanical dispersion
 For each element (triangle), the mechanical dispersion tensor, defined by the longitudinal and transverse 
@@ -47,7 +46,8 @@ grid with uniform flow along ``x`` or ``y``.
 The transport is computed by [`run!`](@ref) or [`steady_state!`](@ref). The concentrations
 and the potential are returned at the nodes, or at given points, by [`concentration`](@ref)
 and [`electric_potential`](@ref), and the fluxes in each element by
-[`species_flux`](@ref), [`current_density`](@ref) and [`water_flow`](@ref). The results are
+[`species_flux`](@ref), [`current_density`](@ref), [`water_flow`](@ref) and
+[`electroosmotic_flow`](@ref). The results are
 written to VTK files by [`write_vtk`](@ref). When Plots.jl is loaded, `plot(model, values)`
 draws a field as a colour map on a regular raster of `resolution=(400, 400)` points along
 ``x`` and ``y``. Values at the nodes are interpolated linearly, and values per element, such
@@ -70,7 +70,7 @@ model = Model2D(grid; species, initial=nacl(1.0),
     boundaries=(source=Inflow(nacl(10.0); water_flux=q), left=Inflow(nacl(1.0); water_flux=q),
                 right=Outflow()))
 solve_flow!(model)
-h = head(model)                                  # m at the nodes
+h_D = darcy_head(model)                          # m at the nodes
 q_D = darcy_flow(model)                          # m s⁻¹ in each triangle
 run!(model, [86400.0])                           # output after 1 d
 c = concentration(model, "Na+", 86400.0)         # mol m⁻³ at the nodes
@@ -114,8 +114,6 @@ function Model2D(
     media = _domain_values(medium, grid, "medium")
     all(m -> m isa PorousMedium, media) ||
         throw(ArgumentError("`medium` must be a PorousMedium or a named tuple of PorousMedium, one per domain"))
-    any(m -> !iszero(m.electroosmotic_permeability), media) &&
-        throw(ArgumentError("Electroosmotic flow is not implemented in Model2D"))
     conditions = _boundary_conditions(boundaries, grid)
     any(b -> b isa Compartment, conditions) &&
         throw(ArgumentError("Compartment boundaries are not implemented in Model2D"))
@@ -199,8 +197,8 @@ function _check_electroneutral(species, composition, label)
 end
 
 # Check that the boundary conditions and the media determine the water flow: a specified
-# water flux requires a boundary with a specified head, and flow requires a positive
-# hydraulic conductivity in all domains. The direction of the flow at inflow and outflow
+# water flux requires a boundary with a specified head, and Darcy or electroosmotic flow requires
+# a positive hydraulic conductivity in all domains. The direction of the flow at inflow and outflow
 # boundaries is checked when the flow is solved.
 function _check_water_flow(media, conditions::AbstractVector{BoundaryCondition})
     water = water_condition.(conditions)
@@ -214,7 +212,7 @@ function _check_water_flow(media, conditions::AbstractVector{BoundaryCondition})
                 "or Inflow with `head`).",
             ),
         )
-    flows = any(!iszero, fluxes) || !allequal(heads)
+    flows = any(!iszero, fluxes) || !allequal(heads) || any(m -> !iszero(m.electroosmotic_permeability), media)
     flows &&
         any(m -> m.hydraulic_conductivity <= 0, media) &&
         throw(ArgumentError("Water flow requires `hydraulic_conductivity` > 0 in all domains"))
@@ -252,12 +250,13 @@ end
 Solve the steady Darcy flow of a two-dimensional model (see the section Water flow of
 [`Model2D`](@ref)) by the finite-volume method on the grid of the model. The head at the
 nodes and the Darcy flux in each triangle, ``\mathbf{q}_D = -K_h \nabla h``, are returned
-by [`head`](@ref) and [`darcy_flow`](@ref). The water flux through the boundaries with a
+by [`darcy_head`](@ref) and [`darcy_flow`](@ref). The water flux through the boundaries with a
 specified head is computed from the water balance of the control volumes of their nodes,
 so that the outflow equals the inflow to round-off. An error is raised if water enters the
 model through an [`Outflow`](@ref) boundary, or leaves it through an [`Inflow`](@ref)
-boundary. If the flow is solved before the first transport simulation, the initial
-potential is recomputed with the resulting water flux.
+boundary; this check does not include the electroosmotic flow. If the flow is solved before the
+first transport simulation, the initial potential is recomputed with the resulting water flux, and
+the electroosmotic flow is computed from this potential.
 """
 function solve_flow!(model::Model2D)
     # The flow is solved by `_solve_flow!`; `with_messages` handles the simulation messages and log file
@@ -268,15 +267,8 @@ function _solve_flow!(model::Model2D)
     start = time()
     flow = _water_flow(model.grid, model.media, model.boundaries)
     model.flow = flow
-    # Water fluxes and transverse dispersion coefficients of the transport equations
-    d = model.problem.data
-    d.darcy .= flow.darcy
-    d.boundary_flux .= flow.boundary_flux
-    regions = model.grid.grid[CellRegions]
-    for c in axes(d.darcy, 2), (i, s) in enumerate(model.species)
-        m = model.media[regions[c]]
-        d.transverse[i, c] = transverse_dispersion(m.dispersion, hypot(d.darcy[1, c], d.darcy[2, c]), s.D, m.porosity)
-    end
+    model.problem.data.flow[] = flow
+    set_water_flux!(model.problem.data, flow, model.state)
     if model.time == 0 && _water_flows(model)
         model.state = solve_potential(model.problem, model.state)
         model.results[1] = copy(model.state)
@@ -285,8 +277,9 @@ function _solve_flow!(model::Model2D)
     return model
 end
 
-# Whether water flows in a model whose flow has been solved
-_water_flows(model::Model2D) = any(!iszero, model.problem.data.darcy)
+# Whether water flows in a model whose flow has been solved, by Darcy flow or by electroosmosis
+_water_flows(model::Model2D) = _darcy_flows(model) || model.flow.electroosmosis !== nothing
+_darcy_flows(model::Model2D) = any(!iszero, model.flow.darcy)
 
 # Solution of the flow before the transport (`run!`, `steady_state!`), if it has not been
 # solved
@@ -332,7 +325,7 @@ model.
 function steady_state!(model::Model2D)
     return with_messages(model) do
         _solve_flow_first!(model)
-        _water_flows(model) ||
+        _darcy_flows(model) ||
             any(b -> b isa Reservoir, model.boundaries) ||
             throw(
                 ArgumentError(
@@ -384,7 +377,7 @@ end
 # Values interpolated linearly at the points `at` (x, y)
 function _at(model::Model2D, values, at::AbstractVector)
     outside(p) = throw(ArgumentError("The point ($(p[1]), $(p[2])) lies outside the model"))
-    return _interpolate(outside, model.grid.grid, values, at)
+    return _interpolate(outside, model.grid, values, at)
 end
 
 # Linear interpolation of the values at the nodes of a two-dimensional grid at the points
@@ -392,16 +385,24 @@ end
 # `outside(p)` gives the value at a point outside the grid. The element that contains each
 # point is found by the cell finder of ExtendableGrids, which starts from the element of the
 # previous point. The tolerance on the barycentric coordinates is larger than the default of
-# the cell finder (1e-14), which round-off exceeds for some points on the boundary.
-function _interpolate(outside, g::ExtendableGrid, values, points; perelement::Bool=false)
+# the cell finder (1e-14), which round-off exceeds for some points on the boundary. The cell
+# finder checks all elements before a point is considered outside the grid; the points inside
+# internal boundaries are therefore identified first.
+function _interpolate(outside, grid::Grid{Geometry2D}, values, points; perelement::Bool=false)
+    g = grid.grid
     cells = g[CellNodes]
     finder = ExtendableGrids.CellFinder(g)
     xref, point = zeros(3), zeros(2)
     result = zeros(length(points))
+    internal = last.(grid.geometry.internal)
     start = 1
     for (j, p) in enumerate(points)
         length(p) == 2 || throw(ArgumentError("Each point must have two coordinates (x, y), got $p"))
         point .= (p[1], p[2])
+        if any(s -> _in_interior(s, p[1], p[2]), internal)
+            result[j] = outside(p)
+            continue
+        end
         e = ExtendableGrids.gFindLocal!(xref, finder, point; icellstart=start, eps=1.0e-10)
         if e == 0
             result[j] = outside(p)
@@ -418,6 +419,12 @@ function _interpolate(outside, g::ExtendableGrid, values, points; perelement::Bo
     return result
 end
 
+# Whether a point lies in the interior of an internal boundary. A circle is represented by a
+# polygon of at least 24 sides: the points between its sides and the circle, which belong to the
+# grid, are farther from the centre than 0.99 times the radius.
+_in_interior(s::Rectangle, x, y) = s.x1 < x < s.x2 && s.y1 < y < s.y2
+_in_interior(c::Circle2D, x, y) = hypot(x - c.x, y - c.y) < 0.99 * c.radius
+
 # Fluxes of species s in each element (2 × elements), with the components defined on
 # the edges as in one dimension. The vector of an element T is reconstructed from the fluxes
 # along its edges e, multiplied by the edge length (fₑ), as
@@ -427,10 +434,12 @@ end
 # factor (the diagonals of tensor-product grids) do not contribute.
 function _element_fluxes(model::Model2D, u, s)
     d = model.problem.data
+    update_water_flux!(d, u)
     (; coord, cells, regions, edgefactors, nodefactors) = model.problem.geometry
     en = ExtendableGrids.local_celledgenodes(ExtendableGrids.Triangle2D)
     iφ = d.nspecies + 1
-    total, darcy, electromigration, dispersion = (zeros(2, size(cells, 2)) for _ in 1:4)
+    q_D = model.flow.darcy
+    total, darcy, electroosmosis, electromigration, dispersion = (zeros(2, size(cells, 2)) for _ in 1:5)
     for c in axes(cells, 2)
         r = regions[c]
         area = nodefactors[1, c] + nodefactors[2, c] + nodefactors[3, c]
@@ -438,22 +447,30 @@ function _element_fluxes(model::Model2D, u, s)
             k, l = cells[en[1, e], c], cells[en[2, e], c]
             dx, dy = coord[1, l] - coord[1, k], coord[2, l] - coord[2, k]
             h = hypot(dx, dy)
-            qh = d.darcy[1, c] * dx + d.darcy[2, c] * dy
+            qh = d.q_elements[1, c] * dx + d.q_elements[2, c] * dy
+            qh_D = q_D[1, c] * dx + q_D[2, c] * dy
             Δφ = u[iφ, l] - u[iφ, k]
             D_D = edge_dispersion(d, s, r, c, qh, h)
             cm = (u[s, k] + u[s, l]) / 2
             w = edgefactors[e, c] / area
             f_total = species_edge_flux(d, s, r, u[s, k], u[s, l], d.f_RT * Δφ, qh, D_D)
-            f_darcy = qh * cm
+            f_darcy = qh_D * cm
+            f_eo = (qh - qh_D) * cm
             f_em = -d.Deff[s, r] * d.z[s] * d.f_RT * cm * Δφ
             f_dispersion = -D_D * (u[s, l] - u[s, k])
-            for (J, f) in ((total, f_total), (darcy, f_darcy), (electromigration, f_em), (dispersion, f_dispersion))
+            for (J, f) in (
+                (total, f_total),
+                (darcy, f_darcy),
+                (electroosmosis, f_eo),
+                (electromigration, f_em),
+                (dispersion, f_dispersion),
+            )
                 J[1, c] += w * f * dx
                 J[2, c] += w * f * dy
             end
         end
     end
-    return (; total, darcy, electromigration, dispersion)
+    return (; total, darcy, electroosmosis, electromigration, dispersion)
 end
 
 @doc raw"""
@@ -462,8 +479,8 @@ end
 
 Flux of species `name` (mol m⁻² s⁻¹) in each element of a two-dimensional model, at
 output time `t` (s) or, without `t`, at steady state. The named tuple contains the
-components `total`, `darcy`, `electromigration`, `dispersion` and `diffusion`, each as a
-matrix with two rows, the components along ``x`` and ``y``, and one column per element.
+components `total`, `darcy`, `electroosmosis`, `electromigration`, `dispersion` and `diffusion`,
+each as a matrix with two rows, the components along ``x`` and ``y``, and one column per element.
 
 The components are defined along the edges as in one dimension (see the method for
 [`Model1D`](@ref)), with the mechanical dispersion coefficient projected onto each edge.
@@ -477,9 +494,9 @@ function species_flux(model::Model2D, name::AbstractString, t::Union{Real,Nothin
     s = findfirst(sp -> sp.name == name, model.species)
     s === nothing && throw(ArgumentError("Unknown species \"$name\""))
     _check_flow(model)
-    (; total, darcy, electromigration, dispersion) = _element_fluxes(model, _state(model, t), s)
-    diffusion = total .- darcy .- electromigration .- dispersion
-    return (; total, darcy, electromigration, dispersion, diffusion)
+    (; total, darcy, electroosmosis, electromigration, dispersion) = _element_fluxes(model, _state(model, t), s)
+    diffusion = total .- darcy .- electroosmosis .- electromigration .- dispersion
+    return (; total, darcy, electroosmosis, electromigration, dispersion, diffusion)
 end
 
 @doc raw"""
@@ -502,14 +519,29 @@ end
     water_flow(model::Model2D, t) -> Matrix{Float64}
     water_flow(model::Model2D) -> Matrix{Float64}
 
-Water flux (m s⁻¹) in each element of a two-dimensional model, as a matrix with two rows
-(``x`` and ``y``) and one column per element. Without electroosmosis, it is the Darcy flux
-([`darcy_flow`](@ref)) and does not depend on time.
+Water flux (m s⁻¹) in each element of a two-dimensional model at output time `t` (s) or, without
+`t`, at steady state, as a matrix with two rows (``x`` and ``y``) and one column per element. It is
+the sum of the Darcy flux ([`darcy_flow`](@ref)) and of the electroosmotic flux
+([`electroosmotic_flow`](@ref)).
 """
 function water_flow(model::Model2D, t::Union{Real,Nothing}=nothing)
     _check_flow(model)
-    _state(model, t)        # error for a time without results
-    return copy(model.flow.darcy)
+    d = model.problem.data
+    update_water_flux!(d, _state(model, t))
+    return copy(d.q_elements)
+end
+
+@doc raw"""
+    electroosmotic_flow(model::Model2D, t) -> Matrix{Float64}
+    electroosmotic_flow(model::Model2D) -> Matrix{Float64}
+
+Electroosmotic flux (m s⁻¹) in each element of a two-dimensional model at output time `t` (s) or,
+without `t`, at steady state, as a matrix with two rows (``x`` and ``y``) and one column per
+element. The flux is ``-k_{eo} \nabla\phi - K_h \nabla h_{eo}``, where ``h_{eo}`` (m) is the head
+induced by electroosmosis (see [Water flow in two dimensions](@ref water-flow-2d)).
+"""
+function electroosmotic_flow(model::Model2D, t::Union{Real,Nothing}=nothing)
+    return water_flow(model, t) .- model.flow.darcy
 end
 
 """
@@ -557,8 +589,8 @@ function _vtk_file(add!, model::Model2D, path, t)
         vtk["potential", VTKPointData()] = u[end, :]
         vtk["domain", VTKCellData()] = g[CellRegions]
         if model.flow !== nothing
-            vtk["head", VTKPointData()] = model.flow.head
-            vtk["water flux", VTKCellData()] = vector3(model.flow.darcy)
+            vtk["head", VTKPointData()] = head(model, t)
+            vtk["water flux", VTKCellData()] = vector3(water_flow(model, t))
             vtk["current density", VTKCellData()] = vector3(current_density(model, t))
             for (i, s) in enumerate(model.species)
                 vtk["$(s.name) flux", VTKCellData()] = vector3(_element_fluxes(model, u, i).total)
@@ -566,114 +598,6 @@ function _vtk_file(add!, model::Model2D, path, t)
         end
         return add!(vtk)
     end
-end
-
-# Steady Darcy flow on a two-dimensional grid. The discrete balance of the control volume of
-# node k is
-#     Σₗ (σₖₗ/hₖₗ) K (hₖ − hₗ) = sₖ − Qₖ,
-# where the sum runs over the edges of the triangles around k, with the conductivity of each
-# triangle, sₖ is the water that enters through the parts of the boundary with a specified
-# water flux, and Qₖ the water that leaves through the parts with a specified head (all per
-# unit thickness, m² s⁻¹). The heads of the other nodes are the unknowns of a linear system;
-# Qₖ then follows from the balance.
-function _water_flow(grid::Grid{Geometry2D}, media, conditions)
-    g = grid.grid
-    coord, cells, regions = g[Coordinates], g[CellNodes], g[CellRegions]
-    nnodes, ncells, nb = size(coord, 2), size(cells, 2), length(conditions)
-    K = [m.hydraulic_conductivity for m in media]
-    water = water_condition.(conditions)
-
-    # Length of the boundary of each node in each region, specified heads and inflows
-    boundary_length = _boundary_lengths(g, nb)
-    fixed, h = falses(nnodes), zeros(nnodes)
-    inflow = zeros(nnodes)
-    for r in 1:nb, k in 1:nnodes
-        boundary_length[r, k] > 0 || continue
-        kind, value = water[r]
-        if kind === :head
-            fixed[k], h[k] = true, value
-        else
-            inflow[k] += value * boundary_length[r, k]
-        end
-    end
-
-    heads = [value for (kind, value) in water if kind === :head]
-    if all(iszero, inflow) && allequal(heads)
-        # No flow: uniform head, zero if no boundary prescribes it
-        fill!(h, isempty(heads) ? 0.0 : first(heads))
-        Q = zeros(nnodes)
-    else
-        h, Q = _solve_balance(g, [K[r] for r in regions], fixed, h, inflow)
-    end
-
-    # Darcy flux in each triangle, from the gradient of the linear interpolant of the head
-    darcy = zeros(2, ncells)
-    for c in 1:ncells
-        p1, p2, p3 = cells[1, c], cells[2, c], cells[3, c]
-        x21, y21 = coord[1, p2] - coord[1, p1], coord[2, p2] - coord[2, p1]
-        x31, y31 = coord[1, p3] - coord[1, p1], coord[2, p3] - coord[2, p1]
-        h21, h31 = h[p2] - h[p1], h[p3] - h[p1]
-        det = x21 * y31 - x31 * y21
-        darcy[1, c] = -K[regions[c]] * (h21 * y31 - h31 * y21) / det
-        darcy[2, c] = -K[regions[c]] * (x21 * h31 - x31 * h21) / det
-    end
-
-    # Water flux through the boundary, positive out of the model: the specified flux, or the
-    # outflow Qₖ of the node divided by the length of its boundary with a specified head
-    boundary_flux = zeros(nb, nnodes)
-    head_length = vec(sum(boundary_length[[kind === :head for (kind, _) in water], :]; dims=1))
-    for r in 1:nb, k in 1:nnodes
-        boundary_length[r, k] > 0 || continue
-        kind, value = water[r]
-        boundary_flux[r, k] = kind === :head ? Q[k] / head_length[k] : -value
-    end
-    _check_flow_direction(boundary_flux, conditions, grid.boundaries)
-    return WaterFlow2D(h, darcy, boundary_flux, boundary_length)
-end
-
-# Length of the boundary of each region that belongs to each node, half the length of each
-# adjacent boundary edge (region × node)
-function _boundary_lengths(g::ExtendableGrid, nb)
-    coord, bnodes, bregions = g[Coordinates], g[BFaceNodes], g[BFaceRegions]
-    lengths = zeros(nb, size(coord, 2))
-    for f in eachindex(bregions), k in view(bnodes, :, f)
-        lengths[bregions[f], k] += _distance(coord, bnodes[1, f], bnodes[2, f]) / 2
-    end
-    return lengths
-end
-
-# Solution of the balance of the control volumes
-#     Σₗ (σₖₗ/hₖₗ) Kₑ (uₖ − uₗ) = sₖ − Qₖ,
-# the discrete form of ∇·(K ∇u) = 0, with the coefficient Kₑ of each triangle
-# (`coefficient`), u prescribed at the nodes where `fixed` is true (values in `u`) and the
-# inflows sₖ at the other nodes (per unit thickness). Return u and the outflows Qₖ of the
-# nodes with prescribed values (zero at the other nodes).
-function _solve_balance(g::ExtendableGrid, coefficient, fixed, u, inflow)
-    cells = g[CellNodes]
-    nnodes = length(u)
-    en = ExtendableGrids.local_celledgenodes(ExtendableGrids.Triangle2D)
-    edgefactors, _ = _voronoi_factors(g)
-    rows, cols, values = Int[], Int[], Float64[]
-    for c in axes(cells, 2), e in 1:3
-        w = edgefactors[e, c] * coefficient[c]
-        a, b = cells[en[1, e], c], cells[en[2, e], c]
-        append!(rows, (a, a, b, b))
-        append!(cols, (a, b, b, a))
-        append!(values, (w, -w, w, -w))
-    end
-    A = sparse(rows, cols, values, nnodes, nnodes)
-    free = findall(!, fixed)
-    # LU factorisation (UMFPACK), with one step of iterative refinement: on strongly
-    # anisotropic grids, the residual of the first solution is not negligible compared with
-    # the inflow, and the balance would not close to round-off
-    F = lu(A[free, free])
-    b = inflow[free] - A[free, fixed] * u[fixed]
-    u = copy(u)
-    u[free] = F \ b
-    u[free] += F \ (b - A[free, free] * u[free])
-    Q = inflow - A * u
-    Q[free] .= 0.0
-    return u, Q
 end
 
 # Initial estimate of the potential, which is then corrected by the solution of the potential
@@ -706,21 +630,7 @@ function _initial_potential(grid::Grid{Geometry2D}, conditions, d::NPPData, c, t
             throw(ArgumentError("An applied current density requires a conducting initial solution"))
         fill!(σ, 1.0)
     end
-    return first(_solve_balance(g, σ, fixed, φ, inflow))
-end
-
-# Error if water enters through an outflow boundary or leaves through an inflow boundary,
-# beyond round-off relative to the largest boundary flux
-function _check_flow_direction(boundary_flux, conditions, names)
-    tol = 1.0e-9 * maximum(abs, boundary_flux; init=0.0)
-    for (r, b) in enumerate(conditions)
-        if b isa Outflow && any(<(-tol), view(boundary_flux, r, :))
-            throw(ArgumentError("Water enters the model through the outflow boundary $(repr(names[r]))"))
-        elseif b isa Inflow && any(>(tol), view(boundary_flux, r, :))
-            throw(ArgumentError("Water leaves the model through the inflow boundary $(repr(names[r]))"))
-        end
-    end
-    return nothing
+    return first(_solve(NodeBalance(g, σ, fixed), φ, inflow))
 end
 
 # Error if the flow of the model has not been solved
@@ -744,15 +654,32 @@ function coordinates(model::Model2D; elements::Bool=false)
     return [sum(xy[i, k] for k in view(cells, :, e)) / 3 for i in 1:2, e in axes(cells, 2)]
 end
 
-@doc raw"""
-    head(model::Model2D) -> Vector{Float64}
-
-Return the piezometric head ``h`` (m) at the nodes of a two-dimensional model, computed by
-[`solve_flow!`](@ref). If the head is not specified at any boundary, it is set to zero.
 """
-function head(model::Model2D)
+    darcy_head(model::Model2D) -> Vector{Float64}
+
+Return the hydraulic head due to Darcy flow (m) at the nodes of a two-dimensional model, computed by
+[`solve_flow!`](@ref). It is constant in time and does not include the pressure induced by
+electroosmosis (see [`head`](@ref)). If no head is specified at any boundary, the head is set to zero.
+"""
+function darcy_head(model::Model2D)
     _check_flow(model)
     return copy(model.flow.head)
+end
+
+"""
+    head(model::Model2D, t) -> Vector{Float64}
+    head(model::Model2D) -> Vector{Float64}
+
+Return the hydraulic head (m) at the nodes of a two-dimensional model, at output time `t` (s) or,
+without `t`, at steady state ([`steady_state!`](@ref)). The head is the sum of the head due to Darcy
+flow ([`darcy_head`](@ref)) and of the head induced by electroosmosis. If no head is specified at any
+boundary, the head is relative to its value at the first node.
+"""
+function head(model::Model2D, t::Union{Real,Nothing}=nothing)
+    _check_flow(model)
+    u, flow = _state(model, t), model.flow
+    flow.electroosmosis === nothing && return copy(flow.head)
+    return flow.head .+ _electroosmotic_flow(flow, u[end, :]).head
 end
 
 @doc raw"""
@@ -761,7 +688,8 @@ end
 Return the Darcy flux ``\mathbf{q}_D = -K_h \nabla h`` (m s⁻¹) in each element of a
 two-dimensional model, computed by [`solve_flow!`](@ref), as a matrix with two rows, the
 components along ``x`` and ``y``, and one column per element. The flux is uniform within
-each element, since the head varies linearly between its nodes.
+each element, since the head varies linearly between its nodes. The flow driven by the pressure
+gradient that electroosmosis induces is included in [`electroosmotic_flow`](@ref).
 """
 function darcy_flow(model::Model2D)
     _check_flow(model)
@@ -785,10 +713,11 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model2D)
     end
     print(io, "\n  Boundaries:")
     width = maximum(length ∘ repr, m.grid.boundaries)
+    m.flow === nothing || update_water_flux!(m.problem.data, m.state)
     for (r, (name, b)) in enumerate(zip(m.grid.boundaries, m.boundaries))
         print(io, "\n    ", rpad(repr(name), width), "  ", _summary(b))
         if m.flow !== nothing && !(b isa NoFlux)
-            Q = m.grid.geometry.thickness * sum(m.flow.boundary_flux[r, :] .* m.flow.boundary_length[r, :])
+            Q = m.grid.geometry.thickness * sum(m.problem.data.boundary_flux[r, :] .* m.flow.boundary_length[r, :])
             print(io, "; water flow ", _format(abs(Q)), " m³/s ", Q > 0 ? "out" : "in")
         end
     end
