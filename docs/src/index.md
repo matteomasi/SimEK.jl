@@ -152,6 +152,7 @@ The following table summarises the main features of SimEK and their implementati
 |:--------|:-------|
 | `Model1D`: Nernst–Planck transport in a column of one or more domains (layers) | implemented |
 | `Model2D`: Nernst–Planck transport in a rectangular region with rectangular domains, on tensor-product or triangular grids | implemented |
+| Internal boundaries in `Model2D` (circular or rectangular electrodes and wells) | implemented |
 | Potential: electroneutrality (default), Poisson, Laplace equation (uniform conductivity) | implemented |
 | Voltage control, current control, and no applied current (Coulombic interactions) | implemented |
 | Electroosmosis | implemented |
@@ -164,8 +165,8 @@ The following table summarises the main features of SimEK and their implementati
 | Inflow boundaries in models with geochemical reactions | implemented |
 | Steady-state simulations | implemented |
 | Results extraction at specified points, VTK output and plotting | implemented |
-| Electroosmosis, electrode compartments and PhreeqcRM coupling in `Model2D` | not implemented |
-| Water-flux boundary condition combined with electroosmosis | not implemented |
+| Electrode compartments and PhreeqcRM coupling in `Model2D` | not implemented |
+| Water-flux boundary condition combined with electroosmosis in `Model1D` | not implemented |
 | `Model3D` | not implemented |
 
 The package is at an alpha stage. The implemented features are tested, but the interface may change between minor versions.
