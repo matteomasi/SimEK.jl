@@ -57,16 +57,7 @@
 # formulation, the charge conservation of the nodes whose concentrations are computed is then
 # replaced by local electroneutrality, Σᵢ zᵢ cᵢ = 0.
 
-"""
-    PROGRESS_INTERVAL
-
-This setting defines the minimum wall-clock time (s) between two successive updates of the
-progress line, which is shown during a run when `progress=true`. Its default value is 0.5 s,
-and it can be changed by assignment, for example `SimEK.PROGRESS_INTERVAL[] = 5.0`.
-"""
-const PROGRESS_INTERVAL = Ref(0.5)
-
-# Codes of the formulations of the potential equation in NPPData
+# Integer codes identifying the electric-potential formulations in NPPData.
 const POISSON = 1
 const ELECTRONEUTRALITY = 2
 const LAPLACE = 3
@@ -75,11 +66,11 @@ formulation_code(::Poisson) = POISSON
 formulation_code(::Electroneutrality) = ELECTRONEUTRALITY
 formulation_code(::Laplace) = LAPLACE
 
-# Types of boundary conditions in NPPData
-const FIXED_BOUNDARY = 1          # Reservoir: prescribed concentrations
+# Integer codes identifying the boundary-condition types in NPPData
+const FIXED_BOUNDARY = 1          # Reservoir: fixed species concentrations
 const COMPARTMENT_BOUNDARY = 2    # Compartment: well-mixed electrode compartment
-const ADVECTIVE_BOUNDARY = 3      # Inflow or Outflow: solutes cross the boundary with the water
-const CLOSED_BOUNDARY = 4         # NoFlux: impermeable boundary
+const ADVECTIVE_BOUNDARY = 3      # Inflow or Outflow: advective solute transport
+const CLOSED_BOUNDARY = 4         # NoFlux: impermeable to solute transport
 
 boundary_type(::Reservoir) = FIXED_BOUNDARY
 boundary_type(::Compartment) = COMPARTMENT_BOUNDARY
@@ -440,9 +431,8 @@ end
                      reference=0, water_dissociation=nothing)
 
 Assemble the Nernst–Planck system of the `species` on the one- or two-dimensional `grid`,
-with the formulation `potential` of the potential equation. The vector `media` contains the porous
-medium of each domain, in the order of the domain numbers by which the cells of the grid are
-labelled. The vector `scales` contains the characteristic scale of each unknown.
+using the formulation `potential` for the electric potential. The vector `media` contains the porous
+medium properties of each domain. The vector `scales` contains the characteristic scale of each unknown.
 
 The vector `conditions` contains the boundary condition of each boundary region, and
 `bvalues` the corresponding boundary values, as a matrix with one row per unknown (the
@@ -472,9 +462,10 @@ the problem is assembled, and they are set when the flow of the model is solved 
 [`solve_flow!`](@ref)). If `reference` is positive, the potential is set to zero at the node
 with this index. Electrode compartments are implemented on one-dimensional grids only.
 
-If `water_dissociation` is a [`WaterDissociation`](@ref), its rate is subtracted from the
-mass balances of H⁺ and OH⁻ at every node and in the electrode compartments; the species
-`H+` and `OH-` must then be among the `species`.
+If `water_dissociation` is specified using [`WaterDissociation`](@ref), the reaction rate is 
+included as a source term in the mass balances of H⁺ and OH⁻ at every node and in the electrode 
+compartments. Both H+ and OH- must therefore be included in `species`.
+
 """
 function TransportProblem(
     grid::ExtendableGrid,
@@ -553,56 +544,6 @@ function npp_system(grid::ExtendableGrid, data::NPPData)
     )
 end
 
-# Progress report
-mutable struct Progress
-    t0::Float64
-    t1::Float64
-    start::Float64
-    last::Float64
-    interval::Float64
-    io::IO
-end
-
-Progress(t0, t1; io::IO=stdout, interval::Real=PROGRESS_INTERVAL[]) = Progress(t0, t1, time(), 0.0, interval, io)
-
-function show_progress!(p::Progress, t; final=false)
-    elapsed = time() - p.start
-    final || elapsed - p.last >= p.interval || return nothing
-    percent = 100 * (t - p.t0) / (p.t1 - p.t0)
-    message = @sprintf("  Simulated %3.0f %% (t = %.4g s of %.4g s), %.1f s elapsed", percent, t, p.t1, elapsed)
-    print(p.io, "\r", rpad(message, 72))
-    final && println(p.io)
-    flush(p.io)
-    p.last = elapsed
-    return nothing
-end
-
-# Run times (s) of transport and reactions (PhreeqcRM coupling)
-function show_runtimes(p::Progress, transport::Real, reactions::Real)
-    println(p.io, @sprintf("  Transport: %.1f s, reactions: %.1f s", transport, reactions))
-    flush(p.io)
-    return nothing
-end
-
-# Steady state simulation progress (see `solve_steady`): shows the parameter λ (0 to
-# 1) as a percentage, the numbers of continuation steps, and Newton iterations
-function show_continuation!(p::Progress, λ, steps, iterations; final=false)
-    elapsed = time() - p.start
-    final || elapsed - p.last >= p.interval || return nothing
-    message = @sprintf(
-        "  Steady-state simulation %3.0f %% (%d steps, %d Newton iterations), %.1f s elapsed",
-        100λ,
-        steps,
-        iterations,
-        elapsed
-    )
-    print(p.io, "\r", rpad(message, 72))
-    final && println(p.io)
-    flush(p.io)
-    p.last = elapsed
-    return nothing
-end
-
 # Callback after each accepted time step: progress report and update of the water flux.
 # The water flux is held fixed over each step; under current control, it changes with the
 # potential of the boundary. The update is not declared as a discontinuity of the derivative:
@@ -638,16 +579,20 @@ the sparsity pattern of the Jacobian is determined from the state `u0` at time `
 """
 function ode_function(problem::TransportProblem, u0::AbstractMatrix, t0)
     nunknowns = size(u0, 1)
-    state = VoronoiFVM.SystemState(problem.system)
-    # The sparsity pattern of the Jacobian is detected at a state with positive
-    # concentrations: where all concentrations vanish, the derivatives of the fluxes with
-    # respect to the potential vanish too, and the pattern would be incomplete.
+    # Only the warnings of VoronoiFVM are shown: with voltage-controlled compartments, it
+    # also reports the time required to prepare the generic operator
+    state = with_logger(MinLevelLogger(current_logger(), Logging.Warn)) do
+        return VoronoiFVM.SystemState(problem.system)
+    end
+    # Detect the Jacobian sparsity pattern at a state with positive concentrations. Where all
+    # concentrations vanish, the flux derivatives with respect to the potential also vanish,
+    # and the corresponding nonzero entries would be missed.
     jacval = Matrix{Float64}(u0)
     jacval[1:(nunknowns - 1), :] .= problem.scales[1:(nunknowns - 1)]
     vfvm = SciMLBase.ODEFunction(state; jacval=vec(jacval), tjac=t0)
-    # VoronoiFVM evaluates the Jacobian with every right-hand side; the Rosenbrock and BDF
-    # methods need the right-hand side more often than the Jacobian, so the residual is
-    # evaluated separately (see `residual!`).
+    # VoronoiFVM computes the Jacobian whenever it evaluates the right-hand side. Since
+    # Rosenbrock and BDF methods require more frequent right-hand-side evaluations than
+    # Jacobian evaluations, the residual is computed separately (see `residual!`).
     workspace = ResidualWorkspace(nunknowns)
     rhs!(du, u, p, t) = (residual!(du, u, problem, workspace); du .*= -1; nothing)
     f = SciMLBase.ODEFunction(rhs!; jac=vfvm.jac, jac_prototype=vfvm.jac_prototype, mass_matrix=vfvm.mass_matrix)
@@ -665,13 +610,14 @@ ResidualWorkspace(n) = ResidualWorkspace(zeros(n, 2), zeros(n))
     residual!(r, u, problem, workspace)
 
 Compute the residual `r` of the semi-discrete equations, excluding the storage terms, for
-the state vector `u` on the grid of the problem. The state vector contains the unknowns of
-each node in turn. The residual is assembled cell by cell, as in VoronoiFVM: the edge fluxes
-are multiplied by the edge factors ``\sigma/h`` (``1/h`` in one dimension), the reaction
-terms by the parts of the control volumes of the nodes that lie in the cell, and the
-boundary terms by the parts of the boundary that belong to the nodes. Each cell takes the
-properties of the medium from its domain. Unlike VoronoiFVM, the function does not compute
-derivatives.
+the state vector `u` on the grid of the problem. The entries of `u` are arranged node by node, 
+with the unknowns at each node stored consecutively.
+
+The residual is assembled cell by cell, following the VoronoiFVM approach: edge fluxes
+are weighted by the edge factors ``\sigma/h`` (``1/h`` in one dimension), reaction terms 
+by the portions of the nodal control volumes within each cell, and boundary terms by the 
+portions of the boundary associated with each node. Each cell uses the medium properties 
+assigned to its domain. Unlike VoronoiFVM, this function does not compute derivatives.
 """
 function residual!(r, u, problem::TransportProblem{Vector{Float64}}, w::ResidualWorkspace)
     d, x = problem.data, problem.geometry
@@ -867,11 +813,16 @@ function solve_transport(
         # the residuals of the Dirichlet rows (penalty method) with the tolerances.
         initializealg=SciMLBase.NoInit(),
     )
-    if !SciMLBase.successful_retcode(sol)
-        progress && report.last > 0 && println(report.io)
+    @debug @sprintf(
+        "Time integration from t = %.6g s to %.6g s: %d time steps, %d rejected steps, %d Jacobian evaluations",
+        t[1],
+        sol.t[end],
+        sol.stats.naccept,
+        sol.stats.nreject,
+        sol.stats.njacs
+    )
+    SciMLBase.successful_retcode(sol) ||
         error("The time integration stopped at t = $(sol.t[end]) s (return code $(sol.retcode))")
-    end
-    progress && show_progress!(report, sol.t[end]; final=true)
     return [reshape(solve_potential!(u, problem, f, state, tk), nunknowns, nnodes) for (u, tk) in zip(sol.u, sol.t)]
 end
 
@@ -937,8 +888,10 @@ function solve_steady(
         if n > 0
             u, λ, steps, iterations = trial, λ_next, steps + 1, iterations + n
             Δλ *= 2
+            @debug @sprintf("Continuation step completed: λ = %.4g, %d Newton iterations", λ, n)
         else
             Δλ /= 2
+            @debug @sprintf("No convergence at λ = %.4g: continuation step reduced to %.4g", λ_next, Δλ)
             Δλ >= 1.0e-4 || error(
                 "The steady state could not be computed: no convergence of the continuation in the diffusion " *
                 "coefficients beyond λ = $λ (0 to 1)",
@@ -946,13 +899,19 @@ function solve_steady(
         end
         progress && show_continuation!(report, λ, steps, iterations)
     end
-    progress && show_continuation!(report, λ, steps, iterations; final=true)
+    @info @sprintf(
+        "Steady-state simulation completed: %d continuation steps, %d Newton iterations, %.1f s elapsed",
+        steps,
+        iterations,
+        time() - report.start
+    )
     return reshape(u, nunknowns, nnodes)
 end
 
-# Data of Newton's method for the steady state: the VoronoiFVM system with the callback data
-# of the steady state, the linear solver (UMFPACK), the characteristic scale of each unknown
-# and the positions of the concentrations in the state vector
+# Data required by Newton's method for the steady-state solution: the VoronoiFVM system
+# with the steady-state callback data, the linear solver (UMFPACK), a characteristic
+# scale for each unknown, and a mask identifying the concentrations in the
+# state vector.
 struct SteadyNewton{S,C}
     system::S
     linear::C
@@ -1012,9 +971,9 @@ function steady_newton!(u, newton::SteadyNewton; damping=1.0, maxiters=30, toler
     return 0
 end
 
-# Callback data of the steady state: a copy of `d` with its own effective diffusion and
-# transverse dispersion coefficients, which are changed by the continuation, and the nodes of
-# local electroneutrality. The water flux is shared with `d`.
+# Contains a copy of `d` with independent effective diffusion and transverse dispersion
+# coefficients, updated during continuation, and the nodes at which local electroneutrality
+# is enforced. The water flux is shared with `d`.
 function steady_data(d::NPPData, electroneutral::AbstractVector{Bool})
     replaced = Dict(
         :Deff => copy(d.Deff), :transverse => copy(d.transverse), :electroneutral => Vector{Bool}(electroneutral)
