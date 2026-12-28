@@ -19,6 +19,8 @@ version 1.0.0, a minor version may contain breaking changes.
 - Triangular grids can be refined toward the internal boundaries, using the keywords `h_min` and `growth` of `mesh`.
 - `head(model, t)` now includes the pressure induced by electroosmosis.
 - `darcy_head` returns the hydraulic head due to Darcy flow.
+- In `Model1D`: `steady_state!` can now be used with electroosmotic flow under an applied current density, and in columns 
+  with layers having different properties.
 - Added a 2D example demonstrating the electrokinetic extraction of nickel from a clay lens(`2D_clay_lens_horizontal_electrodes.jl`).
 
 ### Changed
