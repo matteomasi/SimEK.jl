@@ -160,6 +160,13 @@ update_water_flux!(d::NPPData, u::AbstractVector) = update_water_flux!(d, reshap
 # Whether the water flux of a two-dimensional model includes electroosmosis
 has_electroosmosis(d::NPPData) = d.flow[] !== nothing && d.flow[].electroosmosis !== nothing
 
+# Whether the electroosmotic flow depends on the potential computed inside the model. In a uniform
+# column (equal weights), it depends only on the potentials of the boundaries, which may be fixed.
+function electroosmosis_varies(d::NPPData)
+    w = d.eo_weights
+    return has_electroosmosis(d) || (any(!iszero, w) && !(all(d.fixed_potential) && allequal(w)))
+end
+
 # Set the water flux of each triangle and at the boundaries of a two-dimensional model for the
 # state `u`, and the transverse dispersion coefficients
 function set_water_flux!(d::NPPData, flow::WaterFlow2D, u::AbstractMatrix)
@@ -833,11 +840,7 @@ function solve_transport(
     state, f = ode_function(problem, u0, t[1])
     u_start = solve_potential!(vec(Matrix{Float64}(u0)), problem, f, state, t[1])
     update_water_flux!(problem.data, u_start)
-    # The electroosmotic flow changes with time unless it depends only on the fixed
-    # potentials of the boundaries (one dimension, uniform weights)
-    w = problem.data.eo_weights
-    water_update =
-        any(!iszero, w) && !(all(problem.data.fixed_potential) && allequal(w)) || has_electroosmosis(problem.data)
+    water_update = electroosmosis_varies(problem.data)
     prob = SciMLBase.ODEProblem(f, u_start, (t[1], t[end]), state)
     atol = repeat(problem.scales .* abstol, nnodes)
     atol[nunknowns:nunknowns:end] .= Inf   # potential excluded from the error control
@@ -895,11 +898,10 @@ updates are damped; each further step starts from the previous solution. The ste
 An error is raised if Newton's method does not converge for ``\lambda = 0`` or if the step
 falls below ``10^{-4}``.
 
-The water flux is held at its value for `u0` during the continuation. This is exact in one
-dimension where the electroosmotic flow depends only on the potentials prescribed at the
-boundaries. In a two-dimensional model with electroosmosis, the water flux is then updated from the
-computed potential and the transport equations are solved again, until the solution no longer
-changes.
+The water flux is held at its value for `u0` during the continuation. If the electroosmotic flow
+depends on the potential inside the model, the flow and the potential are then computed by Picard
+iteration: the water flux is updated from the computed potential, and the transport equations are
+solved again, until the solution no longer changes.
 """
 function solve_steady(
     problem::TransportProblem, u0::AbstractMatrix, electroneutral::AbstractVector{Bool}; progress::Bool=false
@@ -947,8 +949,8 @@ function solve_steady(
         end
         progress && show_continuation!(report, λ, steps, iterations)
     end
-    # The electroosmotic flow and the transport depend on each other through the potential
-    updates, converged = 0, !has_electroosmosis(d)
+    # Picard iteration for the electroosmotic flow, which depends on the computed potential
+    updates, converged = 0, !electroosmosis_varies(d)
     while !converged
         updates < 50 || error("The steady state could not be computed: the electroosmotic flow does not converge")
         previous = copy(u)
