@@ -25,9 +25,10 @@
 # mechanical dispersion acts on the concentration gradient only.
 # Each cell is assigned the properties of the medium (n, Dᵢ*, α_L, ε_eff) from those set to 
 # the corresponding domain. 
-# In two dimensions, the water flux is the Darcy flux of each triangle, constant in time; the
-# water flux along an edge is its projection onto the edge, which equals the discrete flux of
-# the flow equation, so that the water balance of each control volume is exact.
+# In two dimensions, the water flux of each triangle is the sum of the Darcy flux, constant in
+# time, and of the electroosmotic flux (src/physics/waterflow2d.jl); the water flux along an edge
+# is its projection onto the edge, which equals the discrete flux of the flow equation, so that the
+# water balance of each control volume is exact.
 # In one dimension, the water flux is uniform, and is the sum of a constant Darcy flux q_D and
 # of the electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where the sum runs over the cells and
 # φₑ, φₑ₊₁ are the potentials at the ends of cell e. In a uniform medium, wₑ = k_eo / L, and
@@ -104,9 +105,12 @@ struct NPPData
     eo_weights::Vector{Float64}     # per cell: q_eo = Σₑ wₑ (φₑ − φₑ₊₁) (m V⁻¹ s⁻¹)
     q_water::Base.RefValue{Float64} # water flux q (m s⁻¹), see `update_water_flux!`
     # Two dimensions (empty in one dimension):
-    darcy::Matrix{Float64}          # Darcy flux of each triangle (m s⁻¹), 2 × cells
+    flow::Base.RefValue{Union{WaterFlow2D,Nothing}}     # solution of the flow (nothing until then)
+    q_elements::Matrix{Float64}     # water flux of each triangle (m s⁻¹), 2 × cells
     boundary_flux::Matrix{Float64}  # water flux out of the model (m s⁻¹), boundary region × node
     transverse::Matrix{Float64}     # transverse dispersion coefficient D_D^T (m² s⁻¹), species × cells
+    D::Vector{Float64}              # aqueous diffusion coefficient of each species (m² s⁻¹)
+    dispersion::Vector{Union{DispersionModel,Nothing}}  # dispersion model of each domain
     iH::Int                         # indices of H+ and OH- (0 if absent)
     iOH::Int
     # Water dissociation (see `WaterDissociation`)
@@ -135,18 +139,54 @@ water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy[] + electroosmotic_flux(d,
 
 Update the water flux stored in the callback data for the state `u`, given as a matrix with
 one row per unknown and one column per node, or as the corresponding vector. The water flux
-is the sum of the Darcy flux, which is constant, and of the electroosmotic flux, which is
-computed from the potential differences across the cells. In a uniform medium, the
-electroosmotic flux depends only on the potentials of the two boundary nodes. The water flux
-is held constant over each time step and updated at the end of the step (see
-[`solve_transport`](@ref)).
+is the sum of the Darcy flux, which is constant, and of the electroosmotic flux. In one dimension,
+the electroosmotic flux is computed from the potential differences across the cells; in a uniform
+medium, it depends only on the potentials of the two boundary nodes. In two dimensions, it is
+computed from the balance of the control volumes, and the transverse dispersion coefficients are
+updated with the water flux. The water flux is held constant over each time step and updated at the
+end of the step (see [`solve_transport`](@ref)).
 """
-function update_water_flux!(d::NPPData, u::AbstractVector)
-    d.q_water[] = water_flux(d, reshape(u, d.nspecies + 1, :))
+function update_water_flux!(d::NPPData, u::AbstractMatrix)
+    if isempty(d.q_elements)
+        d.q_water[] = water_flux(d, u)
+    elseif has_electroosmosis(d)
+        set_water_flux!(d, d.flow[], u)
+    end
     return d
 end
 
-update_water_flux!(d::NPPData, u::AbstractMatrix) = update_water_flux!(d, vec(u))
+update_water_flux!(d::NPPData, u::AbstractVector) = update_water_flux!(d, reshape(u, d.nspecies + 1, :))
+
+# Whether the water flux of a two-dimensional model includes electroosmosis
+has_electroosmosis(d::NPPData) = d.flow[] !== nothing && d.flow[].electroosmosis !== nothing
+
+# Set the water flux of each triangle and at the boundaries of a two-dimensional model for the
+# state `u`, and the transverse dispersion coefficients
+function set_water_flux!(d::NPPData, flow::WaterFlow2D, u::AbstractMatrix)
+    d.q_elements .= flow.darcy
+    d.boundary_flux .= flow.boundary_flux
+    if flow.electroosmosis !== nothing
+        eo = _electroosmotic_flow(flow, u[end, :])
+        d.q_elements .+= eo.flux
+        d.boundary_flux .+= eo.boundary_flux
+    end
+    for (r, dispersion) in enumerate(d.dispersion)
+        dispersion === nothing || set_transverse_dispersion!(d, r, dispersion)
+    end
+    return d
+end
+
+# Transverse dispersion coefficients of the triangles of domain r
+function set_transverse_dispersion!(d::NPPData, r, dispersion::DispersionModel)
+    for c in eachindex(d.cell_region)
+        d.cell_region[c] == r || continue
+        q = hypot(d.q_elements[1, c], d.q_elements[2, c])
+        for i in eachindex(d.D)
+            d.transverse[i, c] = transverse_dispersion(dispersion, q, d.D[i], d.porosity[r])
+        end
+    end
+    return nothing
+end
 
 @doc raw"""
     species_edge_flux(data, i, r, c_k, c_l, Δψ, qh, D_D)
@@ -184,7 +224,7 @@ end
 
 Return the mechanical dispersion coefficient (m² s⁻¹) of species `i` along an edge of
 length `h` (m) of triangle `c`, which belongs to domain `r`. `qh` is the scalar product
-``\mathbf{q} \cdot \mathbf{h}`` (m² s⁻¹) of the Darcy flux of the triangle and the edge
+``\mathbf{q} \cdot \mathbf{h}`` (m² s⁻¹) of the water flux of the triangle and the edge
 vector. The coefficient is the projection of the mechanical dispersion tensor onto the edge,
 
 ```math
@@ -198,7 +238,7 @@ tensor are neglected; the projection is exact on grids whose edges are parallel 
 perpendicular to the flux.
 """
 @inline function edge_dispersion(d::NPPData, i, r, c, qh, h)
-    q² = d.darcy[1, c]^2 + d.darcy[2, c]^2
+    q² = d.q_elements[1, c]^2 + d.q_elements[2, c]^2
     iszero(q²) && return 0.0
     DL = d.dispersivity[r] * sqrt(q²)
     DT = d.transverse[i, c]
@@ -206,15 +246,15 @@ perpendicular to the flux.
 end
 
 # Fluxes along an edge. In one dimension, the water flux is uniform; in two dimensions, it is
-# the Darcy flux of the triangle of the edge.
+# that of the triangle of the edge.
 function npp_flux!(f, u, edge, d::NPPData)
     r = edge.region
-    if isempty(d.darcy)
+    if isempty(d.q_elements)
         q = d.q_water[]
         return edge_flux!(f, u, r, VoronoiFVM.project(edge, (q,)), Returns(d.dispersivity[r] * abs(q)), d)
     end
     c = edge.icell
-    qh = VoronoiFVM.project(edge, (d.darcy[1, c], d.darcy[2, c]))
+    qh = VoronoiFVM.project(edge, (d.q_elements[1, c], d.q_elements[2, c]))
     h = VoronoiFVM.meas(edge)
     return edge_flux!(f, u, r, qh, i -> edge_dispersion(d, i, r, c, qh, h), d)
 end
@@ -455,8 +495,8 @@ The water flux is uniform on the one-dimensional grid. It is the sum of the Darc
 electroosmotic flux ``\sum_e w_e (\phi_e - \phi_{e+1})``, where the weights ``w_e``
 (m V⁻¹ s⁻¹) of the cells are stored in `data.eo_weights`, and ``\phi_e`` and
 ``\phi_{e+1}`` are the potentials at the two ends of cell ``e``. On a two-dimensional grid,
-the water flux is the Darcy flux of each triangle, `data.darcy`, and the water flux out of
-the model at the boundary nodes is stored in `data.boundary_flux`, with the transverse
+the water flux of each triangle is stored in `data.q_elements`, and the water flux out of
+the model at the boundary nodes in `data.boundary_flux`, with the transverse
 dispersion coefficients of the triangles in `data.transverse`. These values are zero when
 the problem is assembled, and they are set when the flow of the model is solved (see
 [`solve_flow!`](@ref)). If `reference` is positive, the potential is set to zero at the node
@@ -512,9 +552,12 @@ function TransportProblem(
         Ref(0.0),
         one_dimensional ? zeros(ncells) : Float64[],
         Ref(0.0),
+        Base.RefValue{Union{WaterFlow2D,Nothing}}(nothing),
         one_dimensional ? zeros(0, 0) : zeros(2, ncells),
         one_dimensional ? zeros(0, 0) : zeros(length(conditions), nnodes),
         one_dimensional ? zeros(0, 0) : zeros(nspecies, ncells),
+        [s.D for s in species],
+        [m.dispersion for m in media],
         index("H+"),
         index("OH-"),
         water_dissociation === nothing ? 0.0 : water_dissociation.rate,
@@ -664,7 +707,7 @@ function residual!(r, u, problem::TransportProblem{<:NamedTuple}, w::ResidualWor
         for e in 1:3
             k, l = cells[en[1, e], c], cells[en[2, e], c]
             dx, dy = coord[1, l] - coord[1, k], coord[2, l] - coord[2, k]
-            qh = d.darcy[1, c] * dx + d.darcy[2, c] * dy
+            qh = d.q_elements[1, c] * dx + d.q_elements[2, c] * dy
             h = hypot(dx, dy)
             @views w.u[:, 1] .= U[:, k]
             @views w.u[:, 2] .= U[:, l]
@@ -764,9 +807,10 @@ produce larger negative concentrations are rejected and repeated with a smaller 
 
 The water flux is held constant over each time step, and the electroosmotic flux is
 computed from the potentials at the start of the step (see [`update_water_flux!`](@ref)).
-In a uniform medium under voltage control, the electroosmotic flux depends only on the
-fixed potentials of the boundaries, and this procedure is exact. Under current control, or
-in a column whose layers differ in hydraulic conductivity or electroosmotic permeability,
+In a uniform column under voltage control, the electroosmotic flux depends only on the
+fixed potentials of the boundaries, and this procedure is exact. Under current control, in a
+column whose layers differ in hydraulic conductivity or electroosmotic permeability, or in two
+dimensions,
 the error of the electroosmotic flux is of first order in the time step, and it is small
 where the potential changes slowly over a time step.
 
@@ -790,9 +834,10 @@ function solve_transport(
     u_start = solve_potential!(vec(Matrix{Float64}(u0)), problem, f, state, t[1])
     update_water_flux!(problem.data, u_start)
     # The electroosmotic flux changes with time unless it depends only on the fixed
-    # potentials of the boundaries (uniform weights)
+    # potentials of the boundaries (one dimension, uniform weights)
     w = problem.data.eo_weights
-    water_update = any(!iszero, w) && !(all(problem.data.fixed_potential) && allequal(w))
+    water_update =
+        any(!iszero, w) && !(all(problem.data.fixed_potential) && allequal(w)) || has_electroosmosis(problem.data)
     prob = SciMLBase.ODEProblem(f, u_start, (t[1], t[end]), state)
     atol = repeat(problem.scales .* abstol, nnodes)
     atol[nunknowns:nunknowns:end] .= Inf   # potential excluded from the error control
@@ -850,15 +895,18 @@ updates are damped; each further step starts from the previous solution. The ste
 An error is raised if Newton's method does not converge for ``\lambda = 0`` or if the step
 falls below ``10^{-4}``.
 
-The water flux is held at its value for `u0`; this is exact where the electroosmotic flux
-depends only on the potentials prescribed at the boundaries.
+The water flux is held at its value for `u0` during the continuation. This is exact in one
+dimension where the electroosmotic flux depends only on the potentials prescribed at the
+boundaries. In a two-dimensional model with electroosmosis, the water flux is then updated from the
+computed potential and the transport equations are solved again, until the solution no longer
+changes.
 """
 function solve_steady(
     problem::TransportProblem, u0::AbstractMatrix, electroneutral::AbstractVector{Bool}; progress::Bool=false
 )
     d = problem.data
+    update_water_flux!(d, u0)
     data = steady_data(d, electroneutral)
-    update_water_flux!(data, u0)
     nunknowns, nnodes = size(u0)
     # Mean effective diffusion coefficient of each domain and mean transverse dispersion
     # coefficient of each triangle
@@ -898,6 +946,21 @@ function solve_steady(
             )
         end
         progress && show_continuation!(report, λ, steps, iterations)
+    end
+    # The electroosmotic flow and the transport depend on each other through the potential
+    updates, converged = 0, !has_electroosmosis(d)
+    while !converged
+        updates < 50 || error("The steady state could not be computed: the electroosmotic flow does not converge")
+        previous = copy(u)
+        update_water_flux!(data, u)
+        n = steady_newton!(u, newton)
+        n > 0 || error("The steady state could not be computed: no convergence with the updated electroosmotic flow")
+        updates, iterations = updates + 1, iterations + n
+        change = maximum(k -> abs(u[k] - previous[k]) / newton.scale[k], eachindex(u))
+        @debug @sprintf(
+            "Electroosmotic flow updated (%d): largest relative change of the solution %.3g", updates, change
+        )
+        converged = change <= 1.0e-8
     end
     @info @sprintf(
         "Steady-state simulation completed: %d continuation steps, %d Newton iterations, %.1f s elapsed",
