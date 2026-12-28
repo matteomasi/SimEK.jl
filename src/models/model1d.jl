@@ -76,7 +76,7 @@ reference node:
 # Water flow
 The water flux ``q`` (m s⁻¹, volume of water per unit cross-sectional area of the medium
 and per unit time) is the sum of the Darcy flux (pressure-driven flow),
-``q_D = -K_h \partial h/\partial x``, and of the electroosmotic flux,
+``q_D = -K_h \partial h/\partial x``, and of the electroosmotic flow,
 ``q_{eo} = -k_{eo} \partial\phi/\partial x``, where ``h`` (m) is the piezometric head. The
 conservation of the water volume requires the water flux to be uniform along the column.
 In a uniform medium, the integration of this expression over the column, of length
@@ -89,7 +89,7 @@ q = \frac{K_h}{L} \left( h_\mathrm{left} - h_\mathrm{right} \right)
 
 where ``h_\mathrm{left}`` and ``h_\mathrm{right}`` are the heads at the boundaries, and
 ``\phi_\mathrm{left}`` and ``\phi_\mathrm{right}`` the potentials. The first term, the Darcy
-flux, is constant; the second, the electroosmotic flux, is the mean of
+flux, is constant; the second, the electroosmotic flow, is the mean of
 ``-k_{eo} \partial\phi/\partial x`` over the column (Masi et al., 2017). In a column
 that consists of layers ``j`` of length ``\ell_j`` (m) with different properties, the
 integration over each layer gives
@@ -517,7 +517,7 @@ function _check_water_flow(media, regions, conditions)
 end
 
 # Water flow in the column, for conditions checked by `_check_water_flow`: the constant Darcy
-# flux q_D (m s⁻¹) in the +x direction, the weights wₑ of the cells in the electroosmotic flux,
+# flux q_D (m s⁻¹) in the +x direction, the weights wₑ of the cells in the electroosmotic flow,
 # q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where φₑ and φₑ₊₁ are the potentials at the ends of cell e, and
 # the head at the nodes. In each cell, q = −K_h ∂h/∂x − k_eo ∂φ/∂x with a uniform q; the
 # integration over the column gives
@@ -783,7 +783,7 @@ in [`PorousMedium`](@ref)), the water flux is zero, and the flow need not be sol
 
 In one dimension, the conservation of the water volume requires a uniform water flux, which
 is computed as described in the section Water flow of [`Model1D`](@ref). The Darcy flux is
-constant in time, whereas the electroosmotic flux changes with the potential and is
+constant in time, whereas the electroosmotic flow changes with the potential and is
 updated during the transport. An error is raised if the Darcy flux is directed into the
 column through an [`Outflow`](@ref) boundary, or out of the column through an
 [`Inflow`](@ref) boundary.
@@ -993,7 +993,7 @@ The steady state is computed only under the following conditions:
   Otherwise, the steady concentrations depend on the amounts of the species and are not
   unique.
 - Without water flow, the effective diffusion coefficients of all species are positive.
-- The electroosmotic flux does not depend on the potential inside the column, as it does
+- The electroosmotic flow does not depend on the potential inside the column, as it does
   under current control or in layers with different ratios of electroosmotic permeability
   to hydraulic conductivity.
 
@@ -1017,7 +1017,7 @@ function steady_state!(model::Model1D)
             !(all(d.fixed_potential) && allequal(w)) &&
             throw(
                 ArgumentError(
-                    "The steady state with an electroosmotic flux that depends on the potential inside the column " *
+                    "The steady state with an electroosmotic flow that depends on the potential inside the column " *
                     "is not implemented",
                 ),
             )
@@ -1208,7 +1208,7 @@ contains the following vectors:
 
 - `total`: the total flux ``J`` of the transport equations;
 - `darcy`: the advective flux by Darcy flow, ``q_D \bar{c}``;
-- `electroosmosis`: the advective flux by electroosmosis, ``q_{eo} \bar{c}``;
+- `electroosmosis`: the electroosmotic flux, ``q_{eo} \bar{c}``;
 - `electromigration`: the electromigration flux,
   ``J_\mathrm{em} = -D^* z (F / R T) \, \bar{c} \, \Delta\phi / h``;
 - `dispersion`: the flux by mechanical dispersion,
@@ -1267,7 +1267,7 @@ end
 Water flux ``q`` (m s⁻¹, volume of water per unit cross-sectional area of the medium
 and time) in the ``+x`` direction at output time `t` (s) or, without `t`, at steady state
 ([`steady_state!`](@ref)): the sum of the Darcy flux ([`darcy_flow`](@ref)) and of the
-electroosmotic flux ([`electroosmotic_flow`](@ref)); see the section Water flow of
+electroosmotic flow ([`electroosmotic_flow`](@ref)); see the section Water flow of
 [`Model1D`](@ref). The mean pore-water velocity in a domain with porosity ``n`` is ``q / n``.
 """
 function water_flow(model::Model1D, t::Union{Real,Nothing}=nothing)
@@ -1339,7 +1339,7 @@ end
     electroosmotic_flow(model, t) -> Float64
     electroosmotic_flow(model) -> Float64
 
-Electroosmotic flux ``q_{eo}`` (m s⁻¹) in the ``+x`` direction at output time `t` (s) or,
+Electroosmotic flow ``q_{eo}`` (m s⁻¹) in the ``+x`` direction at output time `t` (s) or,
 without `t`, at steady state ([`steady_state!`](@ref)). In a uniform medium, it is
 ``k_{eo} (\phi_\mathrm{left} - \phi_\mathrm{right}) / L``; see the section Water flow of
 [`Model1D`](@ref) for a column of several layers.

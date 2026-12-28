@@ -14,14 +14,14 @@ properties are specified by the following keyword arguments:
   permittivity of the medium in the Poisson equation is
   ``\varepsilon_\mathrm{eff} = n \varepsilon_0 \varepsilon_r``;
 - `electroosmotic_permeability` ``k_{eo}`` (m² V⁻¹ s⁻¹), per unit cross-sectional area of
-  the medium, so that the electroosmotic water flux is
+  the medium, so that the electroosmotic flow is
   ``q = -k_{eo} \nabla\phi``. It is positive when the flow is directed from the anode to the
   cathode, as for solids with a negative zeta potential ``\zeta``. By the
   Helmholtz–Smoluchowski equation with the correction of Casagrande,
   ``k_{eo} = -\varepsilon \zeta n \tau / \mu`` (Masi et al., 2017);
 - `hydraulic_conductivity` ``K_h`` (m s⁻¹), so that the Darcy flux (pressure-driven flow)
   is ``q = -K_h \nabla h``, with ``h`` (m) the piezometric head. The water flux is the
-  sum of the Darcy flux and of the electroosmotic flux;
+  sum of the Darcy flux and of the electroosmotic flow;
 - `dispersion`: specifies the mechanical dispersion model, either [`Dispersivity`](@ref), 
   [`CompoundSpecific`](@ref), or `nothing` (default).
 

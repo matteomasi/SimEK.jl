@@ -521,7 +521,7 @@ end
 
 Water flux (m s⁻¹) in each element of a two-dimensional model at output time `t` (s) or, without
 `t`, at steady state, as a matrix with two rows (``x`` and ``y``) and one column per element. It is
-the sum of the Darcy flux ([`darcy_flow`](@ref)) and of the electroosmotic flux
+the sum of the Darcy flux ([`darcy_flow`](@ref)) and of the electroosmotic flow
 ([`electroosmotic_flow`](@ref)).
 """
 function water_flow(model::Model2D, t::Union{Real,Nothing}=nothing)
@@ -535,9 +535,9 @@ end
     electroosmotic_flow(model::Model2D, t) -> Matrix{Float64}
     electroosmotic_flow(model::Model2D) -> Matrix{Float64}
 
-Electroosmotic flux (m s⁻¹) in each element of a two-dimensional model at output time `t` (s) or,
+Electroosmotic flow (m s⁻¹) in each element of a two-dimensional model at output time `t` (s) or,
 without `t`, at steady state, as a matrix with two rows (``x`` and ``y``) and one column per
-element. The flux is ``-k_{eo} \nabla\phi - K_h \nabla h_{eo}``, where ``h_{eo}`` (m) is the head
+element. The flow is ``-k_{eo} \nabla\phi - K_h \nabla h_{eo}``, where ``h_{eo}`` (m) is the head
 induced by electroosmosis (see [Water flow in two dimensions](@ref water-flow-2d)).
 """
 function electroosmotic_flow(model::Model2D, t::Union{Real,Nothing}=nothing)

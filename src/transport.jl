@@ -19,18 +19,18 @@
 # other species. The reactions computed by PhreeqcRM are not part of these equations (see
 # src/coupling.jl).
 # where q is the water flux, i.e., the sum of the Darcy flux −K_h ∇h (pressure-driven flow) and of
-# the electroosmotic flux −k_eo ∇φ, and D_D^L the longitudinal mechanical dispersion coefficient.
+# the electroosmotic flow −k_eo ∇φ, and D_D^L the longitudinal mechanical dispersion coefficient.
 # Both dispersion models give a coefficient proportional to |q|: α_L is the longitudinal
 # dispersivity of `Dispersivity` and half the grain diameter of `CompoundSpecific`. The
 # mechanical dispersion acts on the concentration gradient only.
 # Each cell is assigned the properties of the medium (n, Dᵢ*, α_L, ε_eff) from those set to 
 # the corresponding domain. 
 # In two dimensions, the water flux of each triangle is the sum of the Darcy flux, constant in
-# time, and of the electroosmotic flux (src/physics/waterflow2d.jl); the water flux along an edge
+# time, and of the electroosmotic flow (src/physics/waterflow2d.jl); the water flux along an edge
 # is its projection onto the edge, which equals the discrete flux of the flow equation, so that the
 # water balance of each control volume is exact.
 # In one dimension, the water flux is uniform, and is the sum of a constant Darcy flux q_D and
-# of the electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where the sum runs over the cells and
+# of the electroosmotic flow q_eo = Σₑ wₑ (φₑ − φₑ₊₁), where the sum runs over the cells and
 # φₑ, φₑ₊₁ are the potentials at the ends of cell e. In a uniform medium, wₑ = k_eo / L, and
 # q_eo is the mean of −k_eo ∂φ/∂x over the column (Masi et al., 2017); the weights of
 # layered media are derived in `_water_flow` (src/models/model1d.jl).
@@ -121,7 +121,7 @@ struct NPPData
     electroneutral::Vector{Bool}
 end
 
-# Electroosmotic flux q_eo = Σₑ wₑ (φₑ − φₑ₊₁) from the potentials of the state `u`
+# Electroosmotic flow q_eo = Σₑ wₑ (φₑ − φₑ₊₁) from the potentials of the state `u`
 # (unknowns × nodes)
 function electroosmotic_flux(d::NPPData, u::AbstractMatrix)
     q = 0.0
@@ -131,7 +131,7 @@ function electroosmotic_flux(d::NPPData, u::AbstractMatrix)
     return q
 end
 
-# Water flux q: sum of the Darcy flux and of the electroosmotic flux
+# Water flux q: sum of the Darcy flux and of the electroosmotic flow
 water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy[] + electroosmotic_flux(d, u)
 
 """
@@ -139,8 +139,8 @@ water_flux(d::NPPData, u::AbstractMatrix) = d.q_darcy[] + electroosmotic_flux(d,
 
 Update the water flux stored in the callback data for the state `u`, given as a matrix with
 one row per unknown and one column per node, or as the corresponding vector. The water flux
-is the sum of the Darcy flux, which is constant, and of the electroosmotic flux. In one dimension,
-the electroosmotic flux is computed from the potential differences across the cells; in a uniform
+is the sum of the Darcy flux, which is constant, and of the electroosmotic flow. In one dimension,
+the electroosmotic flow is computed from the potential differences across the cells; in a uniform
 medium, it depends only on the potentials of the two boundary nodes. In two dimensions, it is
 computed from the balance of the control volumes, and the transverse dispersion coefficients are
 updated with the water flux. The water flux is held constant over each time step and updated at the
@@ -492,7 +492,7 @@ under voltage control, the production is instead computed from the current (see
 
 The water flux is uniform on the one-dimensional grid. It is the sum of the Darcy flux
 `data.q_darcy[]` (m s⁻¹), positive in the ``+x`` direction and constant in time, and of the
-electroosmotic flux ``\sum_e w_e (\phi_e - \phi_{e+1})``, where the weights ``w_e``
+electroosmotic flow ``\sum_e w_e (\phi_e - \phi_{e+1})``, where the weights ``w_e``
 (m V⁻¹ s⁻¹) of the cells are stored in `data.eo_weights`, and ``\phi_e`` and
 ``\phi_{e+1}`` are the potentials at the two ends of cell ``e``. On a two-dimensional grid,
 the water flux of each triangle is stored in `data.q_elements`, and the water flux out of
@@ -805,13 +805,13 @@ The time integration does not guarantee non-negative concentrations. Negative va
 magnitude is smaller than the absolute tolerance are accepted, whereas time steps that
 produce larger negative concentrations are rejected and repeated with a smaller step.
 
-The water flux is held constant over each time step, and the electroosmotic flux is
+The water flux is held constant over each time step, and the electroosmotic flow is
 computed from the potentials at the start of the step (see [`update_water_flux!`](@ref)).
-In a uniform column under voltage control, the electroosmotic flux depends only on the
+In a uniform column under voltage control, the electroosmotic flow depends only on the
 fixed potentials of the boundaries, and this procedure is exact. Under current control, in a
 column whose layers differ in hydraulic conductivity or electroosmotic permeability, or in two
 dimensions,
-the error of the electroosmotic flux is of first order in the time step, and it is small
+the error of the electroosmotic flow is of first order in the time step, and it is small
 where the potential changes slowly over a time step.
 
 With `progress=true`, the simulated fraction of the period and the elapsed time are
@@ -833,7 +833,7 @@ function solve_transport(
     state, f = ode_function(problem, u0, t[1])
     u_start = solve_potential!(vec(Matrix{Float64}(u0)), problem, f, state, t[1])
     update_water_flux!(problem.data, u_start)
-    # The electroosmotic flux changes with time unless it depends only on the fixed
+    # The electroosmotic flow changes with time unless it depends only on the fixed
     # potentials of the boundaries (one dimension, uniform weights)
     w = problem.data.eo_weights
     water_update =
@@ -896,7 +896,7 @@ An error is raised if Newton's method does not converge for ``\lambda = 0`` or i
 falls below ``10^{-4}``.
 
 The water flux is held at its value for `u0` during the continuation. This is exact in one
-dimension where the electroosmotic flux depends only on the potentials prescribed at the
+dimension where the electroosmotic flow depends only on the potentials prescribed at the
 boundaries. In a two-dimensional model with electroosmosis, the water flux is then updated from the
 computed potential and the transport equations are solved again, until the solution no longer
 changes.
