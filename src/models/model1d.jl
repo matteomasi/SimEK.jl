@@ -993,9 +993,6 @@ The steady state is computed only under the following conditions:
   Otherwise, the steady concentrations depend on the amounts of the species and are not
   unique.
 - Without water flow, the effective diffusion coefficients of all species are positive.
-- The electroosmotic flow does not depend on the potential inside the column, as it does
-  under current control or in layers with different ratios of electroosmotic permeability
-  to hydraulic conductivity.
 
 # Example
 ```julia
@@ -1012,15 +1009,6 @@ function steady_state!(model::Model1D)
             throw(ArgumentError("The steady state of a model with electrode compartments is not computed; use run!"))
         _solve_flow_first!(model)
         d = model.problem.data
-        w = d.eo_weights
-        any(!iszero, w) &&
-            !(all(d.fixed_potential) && allequal(w)) &&
-            throw(
-                ArgumentError(
-                    "The steady state with an electroosmotic flow that depends on the potential inside the column " *
-                    "is not implemented",
-                ),
-            )
         q = water_flux(d, model.state)
         q != 0 ||
             any(b -> b isa Reservoir, model.boundaries) ||
