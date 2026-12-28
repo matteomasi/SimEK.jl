@@ -61,6 +61,7 @@ The capabilities include:
 - multicomponent electrokinetic transport by diffusion, electromigration and advection, described by the Nernst–Planck equations;
 - domain-specific porous-medium properties and initial chemical compositions, allowing different layers in a one-dimensional domain (e.g. sand and clay) or geological features in a two-dimensional domain (e.g. lenses) to be represented;
 - two-dimensional tensor-product or triangular grids;
+- circular or rectangular electrodes and wells inside a two-dimensional domain;
 - computation of the electric potential from charge conservation under the local electroneutrality assumption (`Electroneutrality()`), from Poisson's equation (`Poisson()`), or under the assumption of a spatially uniform electrical conductivity (`Laplace()`);
 - boundary conditions representing reservoirs with a fixed solution composition (`Reservoir`) or well-mixed electrode compartments in which water electrolysis occurs (`Compartment`);
 - inflow (`Inflow`), outflow (`Outflow`) and no-flux (`NoFlux`) boundary conditions;
@@ -72,7 +73,7 @@ The capabilities include:
 - direct computation of the steady state (`steady_state!`), using Newton's method, for models without PhreeqcRM or electrode compartments;
 - export of two-dimensional results to VTK files (`write_vtk`) and generation of contour plots using Plots.jl.
 
-Electroosmosis, electrode compartments and coupling with PhreeqcRM are not yet implemented in `Model2D`. `Model3D` is not implemented yet.
+Electrode compartments and coupling with PhreeqcRM are not yet implemented in `Model2D`. `Model3D` is not implemented yet.
 
 The documentation is available at [https://matteomasi.github.io/SimEK.jl/stable/](https://matteomasi.github.io/SimEK.jl/stable/).
 
