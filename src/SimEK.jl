@@ -29,6 +29,16 @@ using ExtendableGrids:
     NumBFaceRegions
 using LinearAlgebra: lu
 using LinearSolve: LinearSolve, UMFPACKFactorization
+using LoggingExtras:
+    Logging,
+    EarlyFilteredLogger,
+    FormatLogger,
+    LevelOverrideLogger,
+    MinLevelLogger,
+    TeeLogger,
+    TransformerLogger,
+    current_logger,
+    with_logger
 using OrdinaryDiffEqBDF: FBDF
 using OrdinaryDiffEqRosenbrock: Rodas5P
 using PrecompileTools: @compile_workload, @setup_workload
@@ -51,6 +61,7 @@ include("physics/fluxes.jl")
 include("physics/potential.jl")
 include("physics/boundaries.jl")
 include("reactions.jl")
+include("logging.jl")
 include("transport.jl")
 include("phreeqcrm/capi.jl")
 include("chemistry.jl")
@@ -72,6 +83,7 @@ export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
 export WaterDissociation, PhreeqcRM, transported_species
 export Model1D,
     Model2D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
+export set_logging
 export solve_flow!, steady_state!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
 export write_vtk
 export debye_ratio
@@ -79,9 +91,14 @@ export set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
 export Chemistry, aqueous_species, species_concentrations, set_species_concentrations!, component_concentrations
 export react!, selected_output
 
+# The output of VoronoiFVM is sent to the logging system of Julia instead of being printed, so
+# that it can be filtered and written to the log file
+__init__() = VoronoiFVM.log_output!()
+
 # Precompilation workload: a quick simulation is run when the package is precompiled,
 # to speed up the first simulation of a session.
 @setup_workload begin
+    __init__()      # not called automatically during precompilation
     function workload_model(grid, n; potential=Electroneutrality(), current=false)
         species = [Species("S$i", isodd(i) ? 1 : -1, 1.0e-9) for i in 1:n]
         # Equal concentrations of cations and anions (the last species is absent for odd n)
@@ -92,28 +109,31 @@ export react!, selected_output
         )
     end
     @compile_workload begin
+        set_logging(; level=:warn, progress=false)
         geometry = Geometry1D(; area=1.0e-4)
         add_domain!(geometry, Interval1D(0.0, 1.0e-3))
         grid = mesh(geometry; h_min=1.0e-4, h_max=2.0e-4)
         for n in 2:5
-            run!(workload_model(grid, n), [1.0]; progress=false)
+            run!(workload_model(grid, n), [1.0])
         end
         model = workload_model(grid, 2)
-        redirect_stdout(devnull) do
-            run!(model, [1.0]; progress=true)   # the progress callback changes the compiled code
+        redirect_stderr(devnull) do
+            set_logging()                       # the progress line changes the compiled code
+            run!(model, [1.0])
         end
-        run!(model, [2.0]; solver=:FBDF, progress=false)
+        set_logging(; level=:warn, progress=false)
+        run!(model, [2.0]; solver=:FBDF)
         concentration(model, "S1", 2.0)
         electric_potential(model, 2.0)
         voltage(model, 2.0)
         current_density(model, 2.0)
         amount(model, "S1", 2.0)
-        steady_state!(model; progress=false)
+        steady_state!(model)
         concentration(model, "S1")
         sprint(show, MIME("text/plain"), model)
-        run!(workload_model(grid, 2; current=true), [1.0]; progress=false)
-        run!(workload_model(grid, 2; potential=Poisson()), [1.0]; progress=false)
-        run!(workload_model(grid, 2; potential=Laplace()), [1.0]; progress=false)
+        run!(workload_model(grid, 2; current=true), [1.0])
+        run!(workload_model(grid, 2; potential=Poisson()), [1.0])
+        run!(workload_model(grid, 2; potential=Laplace()), [1.0])
         # Electrode compartment (water electrolysis)
         water = [Species("H+", 1, 1.0e-9), Species("OH-", -1, 1.0e-9)]
         c = Dict("H+" => 1.0, "OH-" => 1.0)
@@ -123,7 +143,7 @@ export react!, selected_output
             initial=c,
             boundaries=(left=Compartment(c; volume=1.0e-6, current_density=1.0), right=Reservoir(c; potential=0.0)),
         )
-        run!(compartment, [1.0]; progress=false)
+        run!(compartment, [1.0])
         # Compartments under voltage control
         compartments = Model1D(
             grid;
@@ -133,7 +153,7 @@ export react!, selected_output
                 left=Compartment(c; volume=1.0e-6, potential=0.1), right=Compartment(c; volume=1.0e-6, potential=0.0)
             ),
         )
-        run!(compartments, [1.0]; progress=false)
+        run!(compartments, [1.0])
         # Two-dimensional flow-through model with a lens, on a tensor-product and a triangular grid
         solution(value) = Dict("S1" => value, "S2" => value)
         geometry2d = Geometry2D()
@@ -156,8 +176,8 @@ export react!, selected_output
                 ),
             )
             solve_flow!(model2d)
-            run!(model2d, [1.0]; progress=false)
-            steady_state!(model2d; progress=false)
+            run!(model2d, [1.0])
+            steady_state!(model2d)
             concentration(model2d, "S1"; at=[(0.01, 0.0025)])
             electric_potential(model2d)
             species_flux(model2d, "S1")
@@ -165,6 +185,7 @@ export react!, selected_output
             amount(model2d, "S1")
             sprint(show, MIME("text/plain"), model2d)
         end
+        set_logging()                           # default settings
     end
 end
 
