@@ -115,16 +115,17 @@ After a simulation, results can be retrieved using the functions listed in the f
 | [`voltage`](@ref) | (1D only) potential difference between anode and cathode (V) |
 | [`current_density`](@ref) | electric current density (A m⁻²) |
 | [`species_flux`](@ref) | species fluxes (advection by Darcy flow, electroosmosis, electromigration, mechanical dispersion and diffusion) (mol m⁻² s⁻¹) |
-| [`water_flow`](@ref) | water flux, sum of the Darcy and electroosmotic fluxes (m s⁻¹) |
-| [`head`](@ref) | hydraulic head (m) |
+| [`water_flow`](@ref) | water flux, sum of the Darcy flux and the electroosmotic flow (m s⁻¹) |
+| [`head`](@ref) | hydraulic head, including the pressure induced by electroosmosis (m) |
 | [`darcy_flow`](@ref) | Darcy flux, pressure-driven (m s⁻¹) |
-| [`electroosmotic_flow`](@ref) | (1D only) electroosmotic flow (m s⁻¹) |
+| [`darcy_head`](@ref) | hydraulic head due to Darcy flow (m) |
+| [`electroosmotic_flow`](@ref) | electroosmotic flow, including the flow driven by the induced pressure (m s⁻¹) |
 | [`amount`](@ref) | moles of a species in the column and the compartments (mol m⁻²), or per unit thickness in two dimensions (mol m⁻¹) |
 | [`selected_output`](@ref) | (1D only) PHREEQC selected output at the nodes |
 | [`write_vtk`](@ref) | (2D only) export the results of `Model2D` to VTK files |
 
-Except for `coordinates`, `output_times`, `head` and `darcy_flow`, whose results do not depend on time,
-the functions accept the model and an output time as arguments. The steady state computed by
+Except for `coordinates`, `output_times`, `darcy_flow` and `darcy_head`, whose results do not depend on
+time, the functions accept the model and an output time as arguments. The steady state computed by
 [`steady_state!`](@ref) is returned when the time argument is omitted; this does not apply to
 `selected_output`, which is available only for models coupled with PhreeqcRM. The keyword
 `at` of `concentration` and `electric_potential` returns the values at specified coordinates
@@ -141,8 +142,8 @@ c_out = concentration(model, "Na+", 86400.0; at=[(1.0, 0.055), (1.0, 0.06)])   #
 ### Results of two-dimensional models
 
 In two dimensions, `coordinates` returns a matrix with two rows, ``x`` and ``y``, and one
-column per node. The fluxes (`species_flux`, `current_density`, `water_flow` and
-`darcy_flow`) are returned for each element of the grid as matrices
+column per node. The fluxes (`species_flux`, `current_density`, `water_flow`, `darcy_flow` and
+`electroosmotic_flow`) are returned for each element of the grid as matrices
 with two rows, the components along ``x`` and ``y``, and one column per element;
 `coordinates(model; elements=true)` returns the centroids of the elements.
 
