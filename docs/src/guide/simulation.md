@@ -99,7 +99,7 @@ Existing files are not overwritten: new headers and messages are appended.
 
 !!! note "Logging system"
     Simulation messages are emitted through Julia's standard 
-    [logging system of Julia](https://docs.julialang.org/en/v1/stdlib/Logging/). They can therefore also 
+    [logging system](https://docs.julialang.org/en/v1/stdlib/Logging/). They can therefore also 
     be filtered or redirected using the functions provided by this library.
 
 ## Results

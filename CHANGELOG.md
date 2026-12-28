@@ -19,7 +19,7 @@ version 1.0.0, a minor version may contain breaking changes.
 - **Breaking change:** Removed the `progress` keyword from `run!` and `steady_state!`. It is replaced by 
   `set_logging`, which applies to all simulations. The equivalent of `progress=false` is 
   `set_logging(; level=:warn, progress=false)`.
-- Simulation messages are now handled through Julia's logging system
+- Simulation messages are now handled through Julia's logging system.
 - When SimEK is loaded, VoronoiFVM output is routed through Julia's logging system instead of being printed directly.
 
 

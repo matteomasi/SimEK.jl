@@ -25,7 +25,7 @@ const LOG = LogSettings(Logging.Info, true, nothing)
 Specifies which messages are displayed by [`solve_flow!`](@ref), [`run!`](@ref) and 
 [`steady_state!`](@ref), and whether they are also written to a log file. The settings apply to all
 simulations and remain in effect until `set_logging()` is called again or Julia is
-restarted. Each call sets the complete configuration: unspecified keywords take their default\
+restarted. Each call sets the complete configuration: unspecified keywords take their default
 values. Thus, calling `set_logging()` without arguments restores the default settings.
 
 - `level`: lowest level of the messages shown on the terminal. The levels are, in increasing
