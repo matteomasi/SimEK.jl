@@ -10,8 +10,7 @@
 # Qₖ then follows from the balance.
 #
 # The balance is linear, and the solution is the sum of two parts:
-# - the Darcy flow, driven by the specified heads and water fluxes with a uniform potential, which
-#   is constant in time;
+# - the Darcy flow, driven by the specified heads and water fluxes, which is constant in time;
 # - the electroosmotic flow, driven by the potential, with zero head where the head is specified
 #   and zero water flux on the rest of the boundary. It includes the flow driven by the pressure
 #   gradient that electroosmosis induces, and it changes with the potential.
