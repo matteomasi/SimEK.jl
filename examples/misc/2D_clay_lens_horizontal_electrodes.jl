@@ -7,7 +7,7 @@ from left to right. Because its hydraulic conductivity is much lower than that o
 sand, groundwater flows around the clay lens, and nickel is transported out of it mainly by diffusion.
 
 When an electric field is applied between horizontal electrodes placed below and above the lens,
-the Ni²⁺ transport occurs by electromigration and electro-osmotic advection, towards the cathode.
+the Ni²⁺ transport occurs by electromigration and electroosmotic advection, towards the cathode.
 
 The section is 1 m long and 40 cm high. The lens is 50 cm long and 5 cm thick and is located at the
 centre of the section. The two electrodes are 50 cm long and 1 cm thick. The anode is placed 10 cm
@@ -74,7 +74,7 @@ media = (
         porosity=0.4,
         tortuosity=0.5,
         hydraulic_conductivity=1.0e-4,
-        electroosmotic_permeability=5.0e-9,
+        electroosmotic_permeability=2.5e-9,
         dispersion=Dispersivity(; longitudinal=1.0e-3, transverse=1.0e-4),
     ),
     clay=PorousMedium(;
@@ -128,7 +128,7 @@ k = findfirst(==(t_map), t)
 # of time (i).
 #
 # When no voltage is applied (0 V), nickel diffuses from the lens into the sand, where it is 
-# transported by groundwater. Instead, when 5 V as applied between the electrodes,  
+# transported by groundwater. Instead, when 5 V is applied between the electrodes,  
 # electromigration and electroosmotic flow drive nickel upwards through the lens towards
 # the cathode, where it is removed.
 #
