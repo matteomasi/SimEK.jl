@@ -19,6 +19,7 @@ Interval1D
 Geometry2D
 Rectangle
 Segment
+Circle2D
 add_domain!
 add_boundary!
 domain_names

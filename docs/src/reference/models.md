@@ -24,6 +24,7 @@ species_flux
 water_flow
 head
 darcy_flow
+darcy_head
 electroosmotic_flow
 amount
 write_vtk
