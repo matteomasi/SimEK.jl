@@ -65,8 +65,8 @@ end
     @test_throws ArgumentError concentration(model, "Na+", 5.0)
 
     # Output times are sorted; repeated calls continue from the last state
-    run!(model, [100.0, 10.0]; progress=false)
-    run!(model, [1000.0]; progress=false)
+    run!(model, [100.0, 10.0])
+    run!(model, [1000.0])
     @test output_times(model) == [0.0, 10.0, 100.0, 1000.0]
     @test_throws ArgumentError run!(model, [500.0])
     @test_throws ArgumentError run!(model, [2000.0]; solver=:RK4)   # unknown solver
@@ -79,21 +79,21 @@ end
     @test minimum(cl) >= -1.0e-6 * 100
     # The solution does not depend on the permittivity (εr = 1 versus water)
     vacuum = small_model(; medium=PorousMedium(; relative_permittivity=1.0))
-    run!(vacuum, [1000.0]; progress=false)
+    run!(vacuum, [1000.0])
     @test concentration(vacuum, "Na+", 1000.0) ≈ na rtol = 1.0e-3
     # Both time integration methods give the same solution within their tolerance
     fbdf = small_model()
-    run!(fbdf, [1000.0]; solver=:FBDF, progress=false)
+    run!(fbdf, [1000.0]; solver=:FBDF)
     @test concentration(fbdf, "Na+", 1000.0) ≈ na rtol = 1.0e-3
 end
 
 @testset "Formulations of the potential equation" begin
     poisson = small_model()
-    run!(poisson, [1000.0]; progress=false)
+    run!(poisson, [1000.0])
 
     # Electroneutrality: limit of the Poisson formulation for vanishing Debye length
     cc = small_model(; potential=Electroneutrality())
-    run!(cc, [1000.0]; progress=false)
+    run!(cc, [1000.0])
     na, cl, oh = (concentration(cc, name, 1000.0) for name in ("Na+", "Cl-", "OH-"))
     @test maximum(abs.(na .- cl .- oh) ./ na) < 1.0e-12
     @test na ≈ concentration(poisson, "Na+", 1000.0) rtol = 1.0e-6
@@ -109,7 +109,7 @@ end
     # Laplace equation (uniform conductivity): the potential stays linear, whatever the
     # concentrations
     pf = small_model(; potential=Laplace())
-    run!(pf, [1000.0]; progress=false)
+    run!(pf, [1000.0])
     @test electric_potential(pf, 1000.0) ≈ range(1.0, 0.0; length=21) atol = 1.0e-12
     @test voltage(pf, 1000.0) ≈ 1.0
 end
@@ -130,13 +130,13 @@ end
     )
     for potential in (Poisson(), Electroneutrality())
         model = uniform(potential, Reservoir(electrolyte; potential=U))
-        run!(model, [100.0]; progress=false)
+        run!(model, [100.0])
         @test all(current_density(model, 100.0) .≈ σ * U / L)
     end
     # Current control: the voltage follows from the applied current density
     model = uniform(Electroneutrality(), Reservoir(electrolyte; current_density=σ * U / L))
     @test voltage(model, 0.0) ≈ U
-    run!(model, [100.0]; progress=false)
+    run!(model, [100.0])
     @test voltage(model, 100.0) ≈ U
 end
 
@@ -163,7 +163,7 @@ end
             boundaries=(left=Reservoir(electrolyte; potential=U), right=Reservoir(electrolyte; potential=0.0)),
             potential,
         )
-        run!(model, [100.0]; progress=false)
+        run!(model, [100.0])
         @test current_density(model, 100.0) ≈ fill(i, 20) rtol = 1.0e-6
         φ = electric_potential(model, 100.0)
         @test φ[k1] ≈ U - i * 0.004 / σ(sand) rtol = 1.0e-6
@@ -179,7 +179,7 @@ end
         potential=Electroneutrality(), left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); current_density=i0)
     )
     @test voltage(model, 0.0) ≈ 1.0
-    run!(model, [1000.0]; progress=false)
+    run!(model, [1000.0])
     @test all(current_density(model, 1000.0) .≈ i0)
     @test electric_potential(model, 1000.0)[end] ≈ 0.0 atol = 1.0e-12
     @test voltage(model, 1000.0) > 0
@@ -207,10 +207,10 @@ end
     β = sum(z .* ν .* D) / sum(z .^ 2 .* ν .* D)
     exact = -β * GAS_CONSTANT * T / FARADAY * log(cL / cR)
     model = column(Electroneutrality())
-    run!(model, [1.0e5]; progress=false)
+    run!(model, [1.0e5])
     @test voltage(model, 1.0e5) ≈ exact rtol = 2.0e-3
     coarse = column(Electroneutrality(); nodes=21)
-    run!(coarse, [1.0e5]; progress=false)
+    run!(coarse, [1.0e5])
     @test 3.5 < (voltage(coarse, 1.0e5) - exact) / (voltage(model, 1.0e5) - exact) < 4.5
     # Zero current along the column, relative to the current carried by Cl⁻ alone
     J = 0.4 * 0.5 * D[2] * 2 * (cL - cR) / 1.0e-3
@@ -230,7 +230,7 @@ end
     # Laplace formulation: uniform potential, the ions diffuse independently, and the pore
     # water does not remain electroneutral during the transient
     fick = column(Laplace())
-    run!(fick, [100.0]; progress=false)
+    run!(fick, [100.0])
     @test maximum(abs, electric_potential(fick, 100.0)) < 1.0e-12
     charge = 2 .* concentration(fick, "Mg+2", 100.0) .- concentration(fick, "Cl-", 100.0)
     @test maximum(abs, charge) > 1.0e-2 * cL
@@ -259,7 +259,7 @@ end
     @test c0[interface] == 0.1 && c0[interface - 1] == 1.0
     # No boundary fixes the potential: φ = 0 at the node of the left boundary
     @test occursin("reference potential", sprint(show, MIME("text/plain"), model))
-    run!(model, [10.0, 1.0e5]; progress=false)
+    run!(model, [10.0, 1.0e5])
     J = 0.35 * 0.6 * 2.03e-9 * 2 * 0.9 / 1.0e-3     # flux scale of Cl⁻ (mol m⁻² s⁻¹)
     for t in (10.0, 1.0e5)
         @test amount(model, "Mg+2", t) ≈ amount(model, "Mg+2", 0.0) rtol = 1.0e-10
@@ -280,7 +280,7 @@ end
     φ, φ_left = electric_potential(shifted, 0.0), electric_potential(model, 0.0)
     @test abs(φ[11]) < 1.0e-12
     @test φ ≈ φ_left .- φ_left[11] atol = 1.0e-9
-    run!(shifted, [10.0, 1.0e5]; progress=false)
+    run!(shifted, [10.0, 1.0e5])
     @test concentration(shifted, "Mg+2", 10.0) ≈ concentration(model, "Mg+2", 10.0) rtol = 1.0e-3
     @test_throws ArgumentError closed(; reference=2.0e-3)   # outside the column
 end
@@ -300,7 +300,7 @@ end
         boundaries=(left=Reservoir(electrolyte; potential=U, head=0.01), right=Reservoir(electrolyte; potential=0.0)),
         temperature=T,
     )
-    run!(solve_flow!(model), [100.0]; progress=false)
+    run!(solve_flow!(model), [100.0])
     q_D, q_eo = darcy_flow(model), electroosmotic_flow(model, 100.0)
     @test q_D > 0 && q_eo > 0
     for s in SPECIES[1:2]
@@ -343,7 +343,7 @@ end
     )
     q = k_eo * U / L
     @test electroosmotic_flow(solve_flow!(model), 0.0) ≈ q
-    run!(model, [1.0e6]; progress=false)
+    run!(model, [1.0e6])
     @test electroosmotic_flow(model, 1.0e6) ≈ q
     for s in trace
         v = q / n + τ * s.D * s.z * FARADAY / (GAS_CONSTANT * 298.15) * U / L
@@ -386,7 +386,7 @@ end
         @test water_flow(model, 0.0) ≈ q_D + q_eo
         @test darcy_flow(model) ≈ q_D
         @test electroosmotic_flow(model, 0.0) ≈ q_eo atol = 1.0e-20
-        run!(model, [1.0e6]; progress=false)
+        run!(model, [1.0e6])
         @test water_flow(model, 1.0e6) ≈ q_D + q_eo
         for s in trace
             v = (q_D + q_eo) / n + τ * s.D * s.z * FARADAY / (GAS_CONSTANT * 298.15) * U / L
@@ -437,7 +437,7 @@ end
     @test h[1] == Δh && abs(h[end]) < 1.0e-15
     K_cell = [x[k] >= 0.003 && x[k + 1] <= 0.005 ? K[2] : K[1] for k in 1:(length(x) - 1)]
     @test -K_cell .* diff(h) ./ diff(x) ≈ fill(q_D, length(x) - 1)
-    run!(model, [100.0]; progress=false)
+    run!(model, [100.0])
     @test water_flow(model, 100.0) ≈ q_D + q_eo
     # Two layers with equal properties give the flux of a uniform column
     @test water_flow(solve_flow!(column(; medium=(sand=sand, silt=sand))), 0.0) ≈ (K[1] * Δh + k[1] * U) / L
@@ -478,14 +478,20 @@ end
     i = current_density(model, 0.0)
     @test maximum(i) - minimum(i) < 1.0e-6 * maximum(abs, i)
 
-    # Information message only if the flow has not been solved and water flows
-    @test_logs run!(model, [1.0]; progress=false)
-    @test_logs (:info, r"Solving Darcy's flow") run!(column(), [1.0]; progress=false)
+    # The message on the water flow is shown when the flow is solved, directly or by `run!`, and
+    # only if water flows
+    @test_logs solve_flow!(model)                       # only warnings are shown
+    set_logging(; progress=false)
+    @test_logs (:info, r"Water flow solved") solve_flow!(model)
+    transport = ((:info, r"Transport started"), (:info, r"Transport completed"))
+    @test_logs transport... run!(model, [1.0])
+    @test_logs (:info, r"Water flow solved") transport... run!(column(), [1.0])
     # Without hydraulic conductivity and electroosmotic permeability, the flow step is not
     # required
-    impermeable = column(; head=0.0, medium=PorousMedium(; porosity=0.4))
+    impermeable = @test_logs column(; head=0.0, medium=PorousMedium(; porosity=0.4))
     @test darcy_flow(impermeable) == 0 && head(impermeable) == zeros(length(x))
-    @test_logs run!(impermeable, [1.0]; progress=false)
+    @test_logs transport... run!(impermeable, [1.0])
+    set_logging(; level=:warn, progress=false)
 
     # Specified water flux: the head decreases from the inlet to the outflow boundary, at
     # which it is specified. In a closed column, the head is not specified at any boundary
@@ -522,7 +528,7 @@ end
         potential=Laplace(),
     )
     @test occursin("dispersion: α_L = 0.002 m", sprint(show, MIME("text/plain"), model))
-    run!(solve_flow!(model), [1.0e6]; progress=false)
+    run!(solve_flow!(model), [1.0e6])
     q = water_flow(model, 1.0e6)
     for s in trace
         v = q / n + τ * s.D * s.z * FARADAY / (GAS_CONSTANT * 298.15) * U / L
@@ -548,7 +554,7 @@ end
         medium=dispersive(0.1),
         boundaries=(left=Reservoir(electrolyte; potential=U, head=0.02), right=Reservoir(electrolyte; potential=0.0)),
     )
-    run!(solve_flow!(uniform), [100.0]; progress=false)
+    run!(solve_flow!(uniform), [100.0])
     @test all(current_density(uniform, 100.0) .≈ σ * U / L)
 
     # Without applied current, the diffusion potential of a binary electrolyte does not depend
@@ -570,7 +576,7 @@ end
     z, D, ν = [2, -1], [0.705e-9, 2.03e-9], [1, 2]
     β = sum(z .* ν .* D) / sum(z .^ 2 .* ν .* D)
     exact = -β * GAS_CONSTANT * 298.15 / FARADAY * log(10.0)
-    run!(solve_flow!(dispersed), [1.0e5]; progress=false)
+    run!(solve_flow!(dispersed), [1.0e5])
     @test voltage(dispersed, 1.0e5) ≈ exact rtol = 2.0e-3
 
     # Input checks
@@ -599,7 +605,7 @@ end
         )
     model = solve_flow!(column())
     @test occursin("outflow", sprint(show, MIME("text/plain"), model))
-    run!(model, [1.0e3, 1.0e6]; progress=false)
+    run!(model, [1.0e3, 1.0e6])
     for s in species
         @test concentration(model, s.name, 1.0e6) ≈ fill(inflow[s.name], length(x)) rtol = 1.0e-6
     end
@@ -609,7 +615,7 @@ end
     @test maximum(abs, electric_potential(model, 1.0e6)) < 1.0e-8
     # Without electrostatic interactions (Laplace formulation), the potential is uniform
     fick = solve_flow!(column(; potential=Laplace()))
-    run!(fick, [1.0e3]; progress=false)
+    run!(fick, [1.0e3])
     @test all(iszero, electric_potential(fick, 1.0e3))
 
     # Without a fixed potential, the potential is zero at the outflow boundary (reference
@@ -620,12 +626,12 @@ end
     @test abs(φ[end]) < 1.0e-12
     @test maximum(abs, φ_fixed) > 1.0e-4
     @test φ ≈ φ_fixed .- φ_fixed[end] atol = 1.0e-9
-    run!(floating, [1.0e3, 1.0e6]; progress=false)
+    run!(floating, [1.0e3, 1.0e6])
     @test concentration(floating, "N", 1.0e3) ≈ concentration(model, "N", 1.0e3) rtol = 1.0e-3
 
     # The outflow boundary may be on the left, with the flow in the −x direction
     mirrored = solve_flow!(column(; left=Outflow(), right=Reservoir(inflow; potential=0.0, head=0.01)))
-    run!(mirrored, [1.0e3]; progress=false)
+    run!(mirrored, [1.0e3])
     @test concentration(mirrored, "N", 1.0e3) ≈ reverse(concentration(model, "N", 1.0e3)) rtol = 1.0e-3
 
     # Input checks: Darcy flux into the column through the outflow boundary
@@ -657,7 +663,7 @@ end
     model = solve_flow!(column())
     @test darcy_flow(model) == q
     @test occursin("inflow", sprint(show, MIME("text/plain"), model))
-    run!(model, [200.0, 2.0e4]; progress=false)
+    run!(model, [200.0, 2.0e4])
     @test amount(model, "N", 200.0) ≈ q * water["N"] * 200.0 rtol = 1.0e-8
     for s in species
         @test concentration(model, s.name, 2.0e4) ≈ fill(water[s.name], length(x)) rtol = 1.0e-6
@@ -704,7 +710,7 @@ end
     )
     model = closed()
     @test occursin("water dissociation", sprint(show, MIME("text/plain"), model))
-    run!(model, [2.0e-3, 1.0]; progress=false)
+    run!(model, [2.0e-3, 1.0])
     cH, cOH = concentration(model, "H+", 2.0e-3), concentration(model, "OH-", 2.0e-3)
     @test all(cH .* cOH .> 100 * Kw)                      # relaxation in progress
     @test cOH ≈ fill(cOH[end], length(cOH)) rtol = 1.0e-6   # compartment (node 1) and pore water
@@ -712,7 +718,7 @@ end
     @test cH .* cOH ≈ fill(Kw, length(cH)) rtol = 1.0e-3
     excess(t) = amount(model, "H+", t) - amount(model, "OH-", t)
     @test excess(1.0) ≈ excess(0.0) rtol = 1.0e-9
-    @test_throws ArgumentError run!(model, [2.0]; coupling_step=0.1, progress=false)   # no coupling step
+    @test_throws ArgumentError run!(model, [2.0]; coupling_step=0.1)   # no coupling step
 
     # Input checks
     @test_throws ArgumentError WaterDissociation(; rate=0.0)
@@ -755,8 +761,8 @@ end
     ]
     for model in models
         @test_throws ArgumentError concentration(model, "Na+")      # not computed yet
-        steady_state!(model; progress=false)
-        run!(model, [t_end]; progress=false)
+        steady_state!(model)
+        run!(model, [t_end])
         for s in model.species
             @test concentration(model, s.name) ≈ concentration(model, s.name, t_end) rtol = 1.0e-6
             @test species_flux(model, s.name).total ≈ species_flux(model, s.name, t_end).total rtol = 1.0e-5
@@ -786,7 +792,7 @@ end
         boundaries=(left=Reservoir(nacl(10.0); potential=0.0), right=Reservoir(nacl(1.0); potential=0.0)),
         potential=Laplace(),
     )
-    steady_state!(layered; progress=false)
+    steady_state!(layered)
     for s in layered.species
         exact = 9.0 / (0.008 / (0.4 * 0.5 * s.D) + 0.002 / (0.5 * 0.1 * s.D))
         @test species_flux(layered, s.name).total ≈ fill(exact, length(x) - 1) rtol = 1.0e-10
@@ -800,7 +806,7 @@ end
     advection = column(
         Inflow(nacl(5.0); water_flux=q), Reservoir(nacl(1.0); potential=0.0); medium=permeable, potential=Laplace()
     )
-    steady_state!(solve_flow!(advection); progress=false)
+    steady_state!(solve_flow!(advection))
     for s in advection.species
         exact = 5.0 .+ (1.0 - 5.0) .* exp.(q .* (x .- x[end]) ./ (0.4 * 0.5 * s.D))
         @test concentration(advection, s.name) ≈ exact rtol = 1.0e-10
@@ -808,7 +814,7 @@ end
     # Inflow and outflow, without a fixed potential: the composition of the inflowing water,
     # and the potential of the reference node (outflow) throughout the column
     flushed = column(Inflow(nacl(5.0); water_flux=q), Outflow(); medium=permeable)
-    steady_state!(solve_flow!(flushed); progress=false)
+    steady_state!(solve_flow!(flushed))
     @test concentration(flushed, "Cl-") ≈ fill(5.0, length(x)) rtol = 1.0e-10
     @test maximum(abs, electric_potential(flushed)) < 1.0e-12
     @test amount(flushed, "Na+") ≈ 0.4 * 0.01 * 5.0 rtol = 1.0e-10
@@ -826,8 +832,8 @@ end
         initial=Dict("Na+" => 1.0, "Cl-" => 1.0, "H+" => 1.0e-4, "OH-" => 1.0e-4),
         reactions=[WaterDissociation()],
     )
-    steady_state!(front; progress=false)
-    run!(front, [t_end]; progress=false)
+    steady_state!(front)
+    run!(front, [t_end])
     for s in water
         @test all(>=(0), concentration(front, s.name))
         @test concentration(front, s.name) ≈ concentration(front, s.name, t_end) rtol = 1.0e-6
@@ -843,7 +849,62 @@ end
     )
 end
 
-@testset "Progress report" begin
+@testset "Messages and log file" begin
+    model = small_model(; potential=Laplace())
+    @test occursin("Unknowns: 84 (4 per node)", sprint(show, MIME("text/plain"), model))
+    started = r"Transport started: 84 unknowns \(21 nodes, 3 species, electric potential\), solver: Rodas5P"
+    completed = r"Transport completed: t = \d s"
+    integration = r"Time integration from t = .* time steps, \d+ rejected steps, \d+ Jacobian evaluations"
+    try
+        mktempdir() do dir
+            file = joinpath(dir, "simulation.log")
+            set_logging(; progress=false, file)
+            @test_logs (:info, started) (:info, completed) run!(model, [1.0])
+            # The level of the terminal does not affect the messages written to the log file
+            set_logging(; level=:warn, progress=false, file)
+            @test_logs steady_state!(model)
+            # The error that stops a simulation is written to the log file
+            @test_throws ArgumentError run!(model, [2.0]; solver=:Unknown)
+            log = read(file, String)
+            # Each call of `set_logging` adds a header, and each simulation the summary of the model
+            header = "SimEK v$(pkgversion(SimEK)) (released $(SimEK.RELEASE_DATE))"
+            @test startswith(log, header)
+            @test count("\n\n" * header, log) == 1       # separated from the previous messages
+            @test count("Model1D: 21 nodes", log) == 3
+            @test occursin(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  Info   Model1D"m, log)
+            @test occursin(started, log)
+            @test occursin("Steady-state simulation completed", log)
+            @test occursin(r"Error  ArgumentError: Unknown solver :Unknown", log)
+            @test !occursin("Debug", log)
+
+            # Debug messages are shown and written only with this level
+            set_logging(; level=:debug, progress=false, file)
+            @test_logs (:info, started) (:debug, integration) (:info, completed) run!(model, [2.0])
+            @test_logs (:debug, r"Continuation step completed") match_mode = :any steady_state!(model)
+            @test occursin(integration, read(file, String))
+        end
+        # Debug messages of other packages are not shown
+        set_logging(; level=:debug, progress=false)
+        @test_logs SimEK.with_messages(() -> @debug("text"))
+
+        # Levels of the terminal
+        set_logging(; level=:warn)
+        @test_logs (:warn, "text") SimEK.with_messages(() -> (@info("text"); @warn("text")))
+        set_logging(; level=:error)
+        @test_logs (:error, "text") SimEK.with_messages(() -> (@warn("text"); @error("text")))
+
+        # `set_logging()` restores the default settings
+        set_logging()
+        @test (SimEK.LOG.level, SimEK.LOG.progress, SimEK.LOG.file) == (SimEK.Logging.Info, true, nothing)
+        @test_throws "Unknown level :all" set_logging(; level=:all)
+        @test_throws SystemError set_logging(; file=joinpath(tempname(), "simulation.log"))
+        @test SimEK.LOG.file === nothing
+    finally
+        set_logging(; level=:warn, progress=false)
+    end
+end
+
+@testset "Progress line" begin
     io = IOBuffer()
     p = SimEK.Progress(0.0, 1000.0; io, interval=2.0)
     SimEK.show_progress!(p, 100.0)
@@ -851,12 +912,25 @@ end
     p.start -= 3.0                           # as if the run had started 3 s ago
     SimEK.show_progress!(p, 500.0)
     @test occursin("50 % (t = 500 s of 1000 s)", String(take!(io)))
-    SimEK.show_progress!(p, 1000.0; final=true)
-    @test occursin("100 %", String(take!(io)))   # the final line is always printed
-    SimEK.show_runtimes(p, 12.34, 5.6)           # run times of a model coupled with PhreeqcRM
-    @test occursin("Transport: 12.3 s, reactions: 5.6 s", String(take!(io)))
-    SimEK.show_continuation!(p, 0.5, 3, 12; final=true)   # continuation of the steady state
-    @test occursin("Steady-state simulation  50 % (3 steps, 12 Newton iterations)", String(take!(io)))
+    p.start -= 3.0
+    SimEK.show_continuation!(p, 0.5, 3, 12)  # continuation of the steady state
+    line = String(take!(io))
+    @test occursin("Steady state  50 % (3 steps, 12 Newton iterations)", line)
+    # The line is removed once, before the next message or at the end of the simulation
+    empty_line = "\r" * " "^length(strip(line, '\r')) * "\r"
+    SimEK.clear_progress()
+    @test String(take!(io)) == empty_line
+    SimEK.clear_progress()
+    @test isempty(take!(io))
+    function step_with_warning()
+        SimEK.show_line(io, "progress")
+        take!(io)
+        @warn "text"
+        @test String(take!(io)) == empty_line
+        return SimEK.show_line(io, "progress")
+    end
+    @test_logs (:warn, "text") SimEK.with_messages(step_with_warning)
+    @test endswith(String(take!(io)), empty_line)
 
     # The default interval is taken from the global setting
     default = SimEK.PROGRESS_INTERVAL[]

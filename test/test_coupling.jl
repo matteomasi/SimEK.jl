@@ -77,7 +77,7 @@ END
             coupled = column(NACL_SYSTEM, (solution=1,), 2, 1)
             @test "H2O" ∉ [s.name for s in coupled.species]
             @test isempty(selected_output(coupled, 0.0))                       # no SELECTED_OUTPUT block
-            run!(coupled, [1000.0]; coupling_step=100.0, progress=false)
+            run!(coupled, [1000.0]; coupling_step=100.0)
             species = filter(s -> s.name in ("Na+", "Cl-"), coupled.species)
             nacl(k) = (c=concentration(coupled, "Na+", 0.0)[k]; Dict("Na+" => c, "Cl-" => c))
             transport = Model1D(
@@ -88,7 +88,7 @@ END
                 boundaries=(left=Reservoir(nacl(1); potential=0.5), right=Reservoir(nacl(21); potential=0.0)),
                 potential=Electroneutrality(),
             )
-            run!(transport, [1000.0]; progress=false)
+            run!(transport, [1000.0])
             for name in ("Na+", "Cl-")
                 @test concentration(coupled, name, 1000.0) ≈ concentration(transport, name, 1000.0) rtol = 1.0e-4
             end
@@ -135,7 +135,7 @@ END
 
         @testset "Dissolution of calcite by acid" begin
             model = column(ACID_CALCITE_SYSTEM, (solution=1, equilibrium_phases=1), 2, 3)
-            run!(model, [1000.0, 2000.0]; coupling_step=100.0, solver=:FBDF, progress=false)
+            run!(model, [1000.0, 2000.0]; coupling_step=100.0, solver=:FBDF)
             so = selected_output(model, 2000.0)
             calcite, si, pH = so["Calcite"], so["si_Calcite"], so["pH"]
             interior = 2:20
@@ -178,27 +178,33 @@ END
             sodium = [s.name for s in fed.species if startswith(s.name, "Na")]
             total(t, k) = sum(concentration(fed, name, t)[k] for name in sodium)
             na(t) = sum(amount(fed, name, t) for name in sodium)
-            run!(solve_flow!(fed), [1000.0]; coupling_step=100.0, progress=false)
+            run!(solve_flow!(fed), [1000.0]; coupling_step=100.0)
             @test total(1000.0, 21) ≈ total(0.0, 21) rtol = 1.0e-4          # front far from the outlet
             @test na(1000.0) - na(0.0) ≈ q * (sum(c_in[name] for name in sodium) - total(0.0, 21)) * 1000.0 rtol =
                 1.0e-4
         end
 
         @testset "Run times" begin
-            # The run times of the transport and of the reactions follow the final progress line
+            # The final message shows the run times of the transport and of the reactions
             model = column(NACL_SYSTEM, (solution=1,), 2, 1)
-            output = mktemp() do path, io
-                redirect_stdout(() -> run!(model, [200.0]; coupling_step=100.0), io)
-                close(io)
-                return read(path, String)
-            end
-            @test occursin(r"100 %.*\n\s*Transport: \d+\.\d s, reactions: \d+\.\d s\n", output)
+            completed = r"2 coupling steps, .*\(transport \d+\.\d s, reactions \d+\.\d s\)"
+            set_logging(; progress=false)
+            @test_logs (:info, r"Transport started") (:info, completed) run!(model, [200.0]; coupling_step=100.0)
+            # The run times of each coupling step are debug messages
+            set_logging(; level=:debug, progress=false)
+            step = (:debug, r"Coupling step completed: t = \d+ s, transport")
+            @test_logs step step match_mode = :any run!(model, [400.0]; coupling_step=100.0)
+            set_logging(; level=:warn, progress=false)
+            # The species of the summary do not include H2O
+            (; species, components) = model.chemistry.chemistry
+            summary = "PhreeqcRM, $(length(species) - 1) species ($(length(components)) components)"
+            @test occursin(summary, sprint(show, MIME("text/plain"), model))
         end
 
         @testset "Input checks" begin
             model = column(NACL_SYSTEM, (solution=1,), 2, 1)
-            @test_throws ArgumentError run!(model, [100.0]; progress=false)                 # no coupling step
-            @test_throws ArgumentError steady_state!(model; progress=false)                  # not computed
+            @test_throws ArgumentError run!(model, [100.0])                 # no coupling step
+            @test_throws ArgumentError steady_state!(model)                  # not computed
             @test_throws ArgumentError column(NACL_SYSTEM, (solution=1,), 2, 1; species=["Br-"])
             @test_throws ArgumentError column(NACL_SYSTEM, (solution=1,), 2, 1; species=[Species("Na+", 2, 1.0e-9)])
             @test_throws ArgumentError column(NACL_SYSTEM, Dict("Na+" => 1.0), 2, 1)        # numbers of definitions
@@ -242,7 +248,7 @@ END
             @test_throws ArgumentError PhreeqcRM(; database, input="missing.pqi")
             @test occursin("text of", sprint(show, PhreeqcRM(; database, input=NACL_SYSTEM)))
             transport = Model1D(uniform; species, initial=electrolyte, boundaries=fixed)
-            @test_throws ArgumentError run!(transport, [100.0]; coupling_step=10.0, progress=false)
+            @test_throws ArgumentError run!(transport, [100.0]; coupling_step=10.0)
             @test_throws ArgumentError selected_output(transport, 0.0)
         end
     end

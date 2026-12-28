@@ -1,6 +1,9 @@
-# Grids of the one-dimensional models used in the tests.
+# Settings and grids of the one-dimensional models used in the tests.
 
 using SimEK
+
+# Only warnings are shown during the tests
+set_logging(; level=:warn, progress=false)
 
 # Grid of a column with the nodes `x` and a single domain
 function column_grid(x; area=nothing)

@@ -1,6 +1,7 @@
 using Test
 using SimEK
 using SimEK: RecipesBase
+@isdefined(column_grid) || include("helpers.jl")
 
 const NACL_2D = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
 nacl_2d(c) = Dict("Na+" => c, "Cl-" => c)
@@ -259,7 +260,7 @@ end
         # uniform potential
         boundaries = (inlet=inflow(1.0), left=inflow(1.0), right=Outflow())
         model = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), medium=SECTION_MEDIA, boundaries)
-        run!(model, [1000.0]; progress=false)
+        run!(model, [1000.0])
         @test maximum(abs, concentration(model, "Na+", 1000.0) .- 1) < 1.0e-10
         @test maximum(abs, electric_potential(model, 1000.0)) < 1.0e-10
         # The reconstruction of the element fluxes is exact for a uniform flux: the total flux
@@ -275,7 +276,7 @@ end
         # equals its outflow, which is advective at the outflow boundary
         boundaries = (inlet=inflow(10.0), left=inflow(1.0), right=Outflow())
         model = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), medium=SECTION_MEDIA, boundaries)
-        steady_state!(model; progress=false)
+        steady_state!(model)
         bf, len = model.flow.boundary_flux, model.flow.boundary_length
         c = concentration(model, "Cl-")
         @test sum(bf[5, :] .* len[5, :]) * 10 + sum(bf[1, :] .* len[1, :]) ≈ -sum(bf[2, :] .* len[2, :] .* c) rtol =
@@ -295,8 +296,8 @@ end
     strip = Geometry2D(; thickness=0.05)
     add_domain!(strip, Rectangle(; width=0.1, height=0.02))
     model2d = Model2D(mesh(strip; h=(0.0025, 0.005)); species=NACL_2D, initial=nacl_2d(1.0), medium, boundaries)
-    steady_state!(model1d; progress=false)
-    steady_state!(model2d; progress=false)
+    steady_state!(model1d)
+    steady_state!(model2d)
     xy = coordinates(model2d)
     nodes = [findfirst(k -> xy[1, k] ≈ x && xy[2, k] ≈ 0.01, axes(xy, 2)) for x in coordinates(model1d)]
     @test concentration(model2d, "Na+")[nodes] ≈ concentration(model1d, "Na+") rtol = 1.0e-10
@@ -341,10 +342,10 @@ end
         initial=(sand=nacl_2d(1.0), lens=nacl_2d(5.0)),
         medium=(sand=conductive(0.0), lens=PorousMedium(; porosity=0.3, tortuosity=0.3)),
     )
-    run!(model, [1.0e3, 1.0e4]; progress=false)
+    run!(model, [1.0e3, 1.0e4])
     @test output_times(model) == [0.0, 1.0e3, 1.0e4]
     @test amount(model, "Cl-", 1.0e4) ≈ amount(model, "Cl-", 0.0) rtol = 1.0e-12
-    @test_throws "steady state of a closed model" steady_state!(model; progress=false)
+    @test_throws "steady state of a closed model" steady_state!(model)
     @test_throws "No results" concentration(model, "Na+", 5.0e3)
     @test_throws "has not been computed" concentration(model, "Na+")
 
@@ -387,8 +388,8 @@ end
         Model2D(grid; species=NACL_2D, initial=nacl_2d(cb), medium, boundaries, potential) for
         potential in (Electroneutrality(), Laplace())
     )
-    steady_state!(np; progress=false)
-    steady_state!(ssm; progress=false)
+    steady_state!(np)
+    steady_state!(ssm)
 
     # Error function, integrated by the midpoint rule (erf(±6) = ±1 to round-off)
     function erf(x)
@@ -426,7 +427,7 @@ end
     model = Model2D(
         mesh(small_section(); h_max=0.004); species=NACL_2D, initial=nacl_2d(1.0), medium=SECTION_MEDIA, boundaries
     )
-    run!(model, [500.0, 1000.0]; progress=false)
+    run!(model, [500.0, 1000.0])
     mktempdir() do dir
         # One file per output time, and a collection that gives the time of each file
         files = write_vtk(model, joinpath(dir, "section"), output_times(model))
