@@ -45,7 +45,7 @@ using PrecompileTools: @compile_workload, @setup_workload
 using Printf: @sprintf
 using RecipesBase: RecipesBase, @recipe, @series
 using SciMLBase: SciMLBase
-using SparseArrays: sparse
+using SparseArrays: SparseMatrixCSC, sparse
 using Triangulate: Triangulate
 using VoronoiFVM: VoronoiFVM, fbernoulli
 using WriteVTK: MeshCell, VTKCellData, VTKCellTypes, VTKPointData, paraview_collection, vtk_grid
@@ -62,6 +62,7 @@ include("physics/potential.jl")
 include("physics/boundaries.jl")
 include("reactions.jl")
 include("logging.jl")
+include("physics/waterflow2d.jl")
 include("transport.jl")
 include("phreeqcrm/capi.jl")
 include("chemistry.jl")
@@ -76,7 +77,7 @@ export FARADAY, GAS_CONSTANT, VACUUM_PERMITTIVITY, WATER_RELATIVE_PERMITTIVITY
 export debye_length, conductivity, charge_relaxation_time
 export Species, PorousMedium, Dispersivity, CompoundSpecific
 export Geometry1D, Interval1D, add_domain!, domain_names, boundary_names, Grid, mesh
-export Geometry2D, Rectangle, Segment, add_boundary!
+export Geometry2D, Rectangle, Segment, Circle2D, add_boundary!
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
 export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
@@ -84,7 +85,7 @@ export WaterDissociation, PhreeqcRM, transported_species
 export Model1D,
     Model2D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount
 export set_logging
-export solve_flow!, steady_state!, head, water_flow, darcy_flow, electroosmotic_flow, species_flux
+export solve_flow!, steady_state!, head, darcy_head, water_flow, darcy_flow, electroosmotic_flow, species_flux
 export write_vtk
 export debye_ratio
 export set_phreeqcrm_library, phreeqcrm_library, PhreeqcRMError
@@ -154,14 +155,18 @@ __init__() = VoronoiFVM.log_output!()
             ),
         )
         run!(compartments, [1.0])
-        # Two-dimensional flow-through model with a lens, on a tensor-product and a triangular grid
+        # Two-dimensional flow-through model with a lens, an electrode and electroosmosis, on a
+        # tensor-product and a triangular grid
         solution(value) = Dict("S1" => value, "S2" => value)
         geometry2d = Geometry2D()
         add_domain!(geometry2d, :sand, Rectangle(; width=0.01, height=0.005))
         add_domain!(geometry2d, :lens, Rectangle(; width=0.004, height=0.001, position=(0.005, 0.002), base=:center))
         add_boundary!(geometry2d, :source, Segment((0.0, 0.002), (0.0, 0.003)))
+        add_boundary!(geometry2d, :electrode, Rectangle(; width=0.002, height=0.0005, position=(0.004, 0.0035)))
         medium = PorousMedium(;
-            hydraulic_conductivity=1.0e-3, dispersion=Dispersivity(; longitudinal=1.0e-4, transverse=1.0e-5)
+            hydraulic_conductivity=1.0e-3,
+            electroosmotic_permeability=1.0e-9,
+            dispersion=Dispersivity(; longitudinal=1.0e-4, transverse=1.0e-5),
         )
         for grid2d in (mesh(geometry2d; h=(1.0e-3, 5.0e-4)), mesh(geometry2d; h_max=1.0e-3))
             model2d = Model2D(
@@ -173,6 +178,7 @@ __init__() = VoronoiFVM.log_output!()
                     source=Inflow(solution(2.0); water_flux=1.0e-5),
                     left=Inflow(solution(1.0); water_flux=1.0e-5),
                     right=Outflow(),
+                    electrode=Reservoir(solution(1.0); potential=0.1),
                 ),
             )
             solve_flow!(model2d)
