@@ -427,3 +427,97 @@ end
     series = RecipesBase.apply_recipe(Dict{Symbol,Any}(), grid)
     @test [polygon_area(s.args...) for s in series[1:3]] ≈ SECTION_AREAS rtol = 1.0e-9
 end
+
+# Square of 1 m with a layer of clay and two internal boundaries: a circle, whose centre lies on
+# the lower side of the layer, and two rectangles with the same name
+function electrode_geometry(; circle=true)
+    geometry = Geometry2D()
+    add_domain!(geometry, :sand, Rectangle(; width=1.0, height=1.0))
+    add_domain!(geometry, :clay, Rectangle(; width=1.0, height=0.3, position=(0.0, 0.4)))
+    circle && add_boundary!(geometry, :anode, Circle2D(; radius=0.05, position=(0.3, 0.4)))
+    add_boundary!(geometry, :cathode, Rectangle(; width=0.02, height=0.2, position=(0.7, 0.1)))
+    add_boundary!(geometry, :cathode, Rectangle(; width=0.02, height=0.2, position=(0.7, 0.75)))
+    return geometry
+end
+
+# Length of each boundary of a grid
+boundary_lengths(grid) = vec(sum(SimEK._boundary_lengths(grid.grid, length(grid.boundaries)); dims=2))
+
+@testset "Internal boundaries" begin
+    circle(x, y, radius) = Circle2D(; radius, position=(x, y))
+    @test_throws ArgumentError circle(0.0, 0.0, 0.0)
+    @test_throws ArgumentError circle(0.0, Inf, 1.0)
+    geometry = electrode_geometry()
+    @test boundary_names(geometry) == [:left, :right, :bottom, :top, :anode, :cathode]
+    text = sprint(show, MIME("text/plain"), geometry)
+    @test occursin("radius 0.05", text) && occursin("x = 0.7 to 0.72", text)
+    # The shapes lie inside the first domain, and they do not touch the outer boundary or each other
+    @test_throws "add" add_boundary!(Geometry2D(), :well, circle(0.5, 0.5, 0.1))
+    @test_throws "side of the outer boundary" add_boundary!(geometry, :left, circle(0.5, 0.5, 0.01))
+    @test_throws "does not lie inside" add_boundary!(geometry, :well, circle(0.05, 0.5, 0.05))
+    @test_throws "does not lie inside" add_boundary!(geometry, :well, Rectangle(; width=0.1, height=0.1))
+    @test_throws "touches or overlaps" add_boundary!(geometry, :well, circle(0.4, 0.4, 0.05))
+    @test_throws "touches or overlaps" add_boundary!(geometry, :well, circle(0.67, 0.2, 0.04))
+    @test_throws "touches or overlaps" add_boundary!(
+        geometry, :well, Rectangle(; width=0.1, height=0.1, position=(0.72, 0.3))
+    )
+    @test length(geometry.internal) == 3
+
+    # Triangular grids, uniform and refined toward the internal boundaries: the interior of the
+    # shapes is excluded, and the circle is represented by a polygon of at least 24 sides, whose
+    # area and perimeter are smaller than those of the circle by less than 1.2 % and 0.3 %
+    h_min, h_max, growth = 0.005, 0.05, 1.2
+    uniform = @test_logs mesh(geometry; h_max)
+    refined = @test_logs mesh(geometry; h_min, h_max, growth)
+    for grid in (uniform, refined)
+        sand, clay = domain_areas(grid)
+        half_circle = π * 0.05^2 / 2
+        @test 0.988half_circle < 0.7 - 2 * 0.02 * 0.2 - sand < half_circle
+        @test 0.988half_circle < 0.3 - clay < half_circle
+        lengths = boundary_lengths(grid)
+        @test lengths[[1, 2, 3, 4, 6]] ≈ [1.0, 1.0, 1.0, 1.0, 0.88]
+        @test 0.997 < lengths[5] / (2π * 0.05) < 1
+        @test all(((x, y),) -> hypot(x - 0.3, y - 0.4) > 0.049, eachcol(coordinates(grid)))
+    end
+    # A circle tangent to the side of a domain, and a corner of a domain on the circle
+    for (width, x, y) in ((1.0, 0.3, 0.35), (1.0, 0.3, 0.45), (0.5, 0.55, 0.4), (0.5, 0.53, 0.44))
+        g = Geometry2D()
+        add_domain!(g, Rectangle(; width=1.0, height=1.0))
+        add_domain!(g, Rectangle(; width, height=0.3, position=(0.0, 0.4)))
+        add_boundary!(g, :well, circle(x, y, 0.05))
+        @test 0.988 < (1 - sum(domain_areas(mesh(g; h_max)))) / (π * 0.05^2) < 1
+    end
+    # Length of the longest edge of each triangle, as a function of the distance from the shapes
+    coord, cells = refined.grid[SimEK.Coordinates], refined.grid[SimEK.CellNodes]
+    @test all(axes(cells, 2)) do c
+        p = [coord[:, k] for k in cells[:, c]]
+        d = minimum(s -> SimEK._distance_to(last(s), (sum(p) ./ 3)...), geometry.internal)
+        return maximum(hypot((p[i] - p[mod1(i + 1, 3)])...) for i in 1:3) <=
+               min(h_max, h_min + (growth - 1) * d) * (1 + 1.0e-6)
+    end
+    bnodes, bregions = refined.grid[SimEK.BFaceNodes], refined.grid[SimEK.BFaceRegions]
+    electrode_edges = [hypot((coord[:, bnodes[1, f]] - coord[:, bnodes[2, f]])...) for f in findall(>(4), bregions)]
+    @test maximum(electrode_edges) <= h_min * (1 + 1.0e-6)
+
+    # Tensor-product grid: rectangular internal boundaries only
+    @test_throws "triangular grid" mesh(geometry; h=0.05)
+    @test_throws ArgumentError mesh(geometry; h_max, growth)
+    @test_throws ArgumentError mesh(geometry; h_max, h_min=0.1)
+    @test_throws "internal boundaries" mesh(section_geometry(); h_max, h_min)
+    geometry = electrode_geometry(; circle=false)
+    grid = @test_logs mesh(geometry; h=0.05)
+    @test domain_areas(grid) ≈ [0.7 - 2 * 0.02 * 0.2, 0.3]
+    @test boundary_names(grid) == [:left, :right, :bottom, :top, :cathode]
+    @test boundary_lengths(grid) ≈ [1.0, 1.0, 1.0, 1.0, 0.88]
+    @test occursin("tensor-product mesh", sprint(show, MIME("text/plain"), grid))
+
+    # Plot recipes: the domains cover the area outside the internal boundaries, which have one
+    # labelled series each
+    for (object, areas) in ((grid, domain_areas(grid)), (uniform, domain_areas(uniform)))
+        series = RecipesBase.apply_recipe(Dict{Symbol,Any}(), object)
+        @test [polygon_area(s.args...) for s in series[1:2]] ≈ areas
+        @test series[end].plotattributes[:label] == "cathode"
+    end
+    labels = [s.plotattributes[:label] for s in RecipesBase.apply_recipe(Dict{Symbol,Any}(), electrode_geometry())]
+    @test count(==("anode"), labels) == 1 && count(==("cathode"), labels) == 1
+end

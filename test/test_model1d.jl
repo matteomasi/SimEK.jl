@@ -321,7 +321,7 @@ end
 
 @testset "Electroosmosis" begin
     # Trace species in a column with two reservoirs at its ends (c₀ at x = 0, none at
-    # x = L), under a uniform field (Laplace formulation) and the electroosmotic water flux
+    # x = L), under a uniform field (Laplace formulation) and the electroosmotic flow
     # q = k_eo U / L. Each species moves with the velocity v = q/n + τ D z F E / (R T), and
     # its steady state is
     #     c(x) = c₀ (e^Pe − e^(Pe x/L)) / (e^Pe − 1),    Pe = v L / (τ D),
@@ -433,10 +433,17 @@ end
     @test electroosmotic_flow(model, 0.0) ≈ q_eo
     # The head is specified at both boundaries, and the Darcy flux in each cell follows
     # from Darcy's law with the hydraulic conductivity of its layer
-    h = head(model)
+    h = darcy_head(model)
     @test h[1] == Δh && abs(h[end]) < 1.0e-15
     K_cell = [x[k] >= 0.003 && x[k + 1] <= 0.005 ? K[2] : K[1] for k in 1:(length(x) - 1)]
     @test -K_cell .* diff(h) ./ diff(x) ≈ fill(q_D, length(x) - 1)
+    # The head at a given time includes the pressure induced by electroosmosis: with this head, the
+    # water flux is uniform, q = −K_h ∂h/∂x − k_eo ∂φ/∂x
+    h = head(model, 0.0)
+    @test h[1] == Δh && abs(h[end]) < 1.0e-12
+    k_cell = [K_e == K[2] ? k[2] : k[1] for K_e in K_cell]
+    @test (-K_cell .* diff(h) .- k_cell .* diff(electric_potential(model, 0.0))) ./ diff(x) ≈
+        fill(q_D + q_eo, length(x) - 1)
     run!(model, [100.0])
     @test water_flow(model, 100.0) ≈ q_D + q_eo
     # Two layers with equal properties give the flux of a uniform column
@@ -459,7 +466,7 @@ end
     ) = Model1D(column_grid(x); species=SPECIES[1:2], initial=electrolyte, medium, boundaries=(left=left, right=right))
     model = column()
     @test occursin("not solved", sprint(show, MIME("text/plain"), model))
-    for result in (head, darcy_flow)
+    for result in (head, darcy_head, darcy_flow)
         @test_throws ArgumentError result(model)
     end
     for result in (water_flow, electroosmotic_flow, current_density)
@@ -472,11 +479,24 @@ end
     # that the current density is uniform (charge conservation, Electroneutrality formulation).
     φ_before = electric_potential(model, 0.0)
     solve_flow!(model)
-    @test head(model) ≈ Δh .* (1 .- x ./ L)
+    @test darcy_head(model) ≈ Δh .* (1 .- x ./ L)
     @test darcy_flow(model) ≈ K_h * Δh / L
     @test electric_potential(model, 0.0) != φ_before
     i = current_density(model, 0.0)
     @test maximum(i) - minimum(i) < 1.0e-6 * maximum(abs, i)
+
+    # The head at steady state includes the pressure induced by electroosmosis, which develops where
+    # the electric field is not uniform: q = −K_h ∂h/∂x − k_eo ∂φ/∂x is uniform. The head due to
+    # Darcy flow does not change.
+    k_eo = 1.0e-9
+    medium = PorousMedium(; porosity=0.4, tortuosity=0.5, hydraulic_conductivity=K_h, electroosmotic_permeability=k_eo)
+    model = solve_flow!(column(; medium))
+    @test_throws "has not been computed" head(model)
+    steady_state!(model)
+    q = (-K_h .* diff(head(model)) .- k_eo .* diff(electric_potential(model))) ./ diff(x)
+    @test q ≈ fill(water_flow(model), length(q))
+    @test darcy_head(model) ≈ Δh .* (1 .- x ./ L)
+    @test maximum(abs, head(model) .- darcy_head(model)) > 1.0e-5 * Δh
 
     # The message on the water flow is shown when the flow is solved, directly or by `run!`, and
     # only if water flows
@@ -489,7 +509,7 @@ end
     # Without hydraulic conductivity and electroosmotic permeability, the flow step is not
     # required
     impermeable = @test_logs column(; head=0.0, medium=PorousMedium(; porosity=0.4))
-    @test darcy_flow(impermeable) == 0 && head(impermeable) == zeros(length(x))
+    @test darcy_flow(impermeable) == 0 && darcy_head(impermeable) == zeros(length(x))
     @test_logs transport... run!(impermeable, [1.0])
     set_logging(; level=:warn, progress=false)
 
@@ -498,9 +518,9 @@ end
     # and is set to zero.
     q = 1.0e-7
     fed = solve_flow!(column(; left=Inflow(electrolyte; water_flux=q), right=Outflow(; head=0.01)))
-    @test head(fed) ≈ 0.01 .+ q .* (L .- x) ./ K_h
+    @test darcy_head(fed) ≈ 0.01 .+ q .* (L .- x) ./ K_h
     @test darcy_flow(fed) == q
-    @test head(solve_flow!(column(; left=NoFlux(), right=NoFlux()))) == zeros(length(x))
+    @test darcy_head(solve_flow!(column(; left=NoFlux(), right=NoFlux()))) == zeros(length(x))
 end
 
 @testset "Mechanical dispersion" begin
@@ -743,7 +763,7 @@ end
     t_end = 1.0e7
 
     # Steady state and transient solution with the three formulations, under voltage control
-    # (with a constant electroosmotic flux), under current control and without current. The
+    # (with a constant electroosmotic flow), under current control and without current. The
     # grid of the junction is finer, for the comparison with the diffusion potential.
     eo = PorousMedium(; porosity=0.4, tortuosity=0.5, electroosmotic_permeability=1.0e-9)
     junction = column(
@@ -840,7 +860,7 @@ end
     end
 
     # The steady state is not computed for electrode compartments, for a closed column, and for
-    # an electroosmotic flux that depends on the potential inside the column
+    # an electroosmotic flow that depends on the potential inside the column
     compartment = Compartment(nacl(10.0); volume=1.0e-5, current_density=0.0)
     @test_throws ArgumentError steady_state!(column(compartment, Reservoir(nacl(1.0); potential=0.0)))
     @test_throws ArgumentError steady_state!(column(NoFlux(), NoFlux()))

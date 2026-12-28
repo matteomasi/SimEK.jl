@@ -71,12 +71,12 @@ boundary_fluxes(model, r) = model.flow.boundary_flux[r, model.flow.boundary_leng
             boundaries=(left=Inflow(nacl_2d(1.0); head=Δh), right=Outflow()),
         )
         @test model.flow === nothing
-        @test_throws ArgumentError head(model)
+        @test_throws ArgumentError darcy_head(model)
         @test_throws ArgumentError darcy_flow(model)
         @test occursin("Water flow: not solved", sprint(show, MIME("text/plain"), model))
         @test solve_flow!(model) === model
         x = coordinates(model)[1, :]
-        @test head(model) ≈ [xi <= 0.5 ? Δh - q * xi / K_a : q * (1 - xi) / K_b for xi in x] atol = 1.0e-12
+        @test darcy_head(model) ≈ [xi <= 0.5 ? Δh - q * xi / K_a : q * (1 - xi) / K_b for xi in x] atol = 1.0e-12
         qD = darcy_flow(model)
         @test size(qD) == (2, size(grid.grid[SimEK.CellNodes], 2))
         @test all(isapprox.(qD[1, :], q; rtol=1.0e-10)) && maximum(abs, qD[2, :]) < 1.0e-10 * q
@@ -121,7 +121,7 @@ boundary_fluxes(model, r) = model.flow.boundary_flux[r, model.flow.boundary_leng
     )
     solve_flow!(model)
     y = coordinates(model)[2, :]
-    @test head(model) ≈ 0.3 .+ q_in / K_a .* (1 .- y) rtol = 1.0e-10
+    @test darcy_head(model) ≈ 0.3 .+ q_in / K_a .* (1 .- y) rtol = 1.0e-10
     @test all(isapprox.(darcy_flow(model)[2, :], q_in; rtol=1.0e-10))
     @test boundary_flows(model) ≈ [0.0, 0.0, -q_in, q_in] atol = 1.0e-10 * q_in
 
@@ -164,7 +164,7 @@ boundary_fluxes(model, r) = model.flow.boundary_flux[r, model.flow.boundary_leng
     grid = mesh(series_geometry(); h=0.1)
     closed = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), medium=conductive(K_a))
     solve_flow!(closed)
-    @test all(iszero, head(closed)) && all(iszero, darcy_flow(closed))
+    @test all(iszero, darcy_head(closed)) && all(iszero, darcy_flow(closed))
     level = Model2D(
         grid;
         species=NACL_2D,
@@ -173,7 +173,7 @@ boundary_fluxes(model, r) = model.flow.boundary_flux[r, model.flow.boundary_leng
         boundaries=(left=Reservoir(nacl_2d(1.0); potential=0.0, head=0.2), right=Outflow(; head=0.2)),
     )
     solve_flow!(level)
-    @test all(==(0.2), head(level)) && all(iszero, darcy_flow(level))
+    @test all(==(0.2), darcy_head(level)) && all(iszero, darcy_flow(level))
     # Without hydraulic conductivity, water cannot flow, and the flow is set by the constructor
     static = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0))
     @test static.flow !== nothing && all(iszero, darcy_flow(static))
@@ -217,9 +217,6 @@ end
     build(; kwargs...) = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), kwargs...)
     reservoir = Reservoir(nacl_2d(1.0); potential=0.0)
     # Not implemented in two dimensions
-    @test_throws "Electroosmotic flow is not implemented" build(;
-        medium=PorousMedium(; electroosmotic_permeability=1.0e-9)
-    )
     @test_throws "Compartment" build(; boundaries=(left=Compartment(nacl_2d(1.0); volume=1.0e-3, potential=0.0),))
     @test_throws "PhreeqcRM" build(; reactions=PhreeqcRM(; database=@__FILE__, input="SOLUTION 1\nEND"))
     # Boundaries and compositions
@@ -326,7 +323,7 @@ end
     cells = model2d.grid.grid[SimEK.CellNodes]
     interval = [searchsortedlast(x1d, minimum(xy[1, cells[:, c]]) + 1.0e-9) for c in axes(cells, 2)]
     J1d, J2d = species_flux(model1d, "Cl-"), species_flux(model2d, "Cl-")
-    for component in (:total, :darcy, :electromigration, :dispersion, :diffusion)
+    for component in (:total, :darcy, :electroosmosis, :electromigration, :dispersion, :diffusion)
         @test J2d[component][1, :] ≈ J1d[component][interval] rtol = 1.0e-8
         @test maximum(abs, J2d[component][2, :]) < 1.0e-8 * maximum(abs, J1d.total)
     end
@@ -361,11 +358,161 @@ end
     solve_flow!(model)
     d = model.problem.data
     e = findfirst(==(1), grid.grid[SimEK.CellRegions])       # a triangle of the sand
-    qx, qy = d.darcy[:, e]
+    qx, qy = d.q_elements[:, e]
     DL, DT = 2.0e-3 * hypot(qx, qy), 2.0e-4 * hypot(qx, qy)
     dispersion(hx, hy) = SimEK.edge_dispersion(d, 1, 1, e, qx * hx + qy * hy, hypot(hx, hy))
     @test dispersion(qx, qy) ≈ DL && dispersion(-qy, qx) ≈ DT
     @test dispersion(qx - qy, qy + qx) ≈ (DL + DT) / 2
+end
+
+@testset "Model2D: internal electrode in a square" begin
+    # Circular electrode of radius r at the centre of a square of side W, whose boundary has a
+    # uniform head and potential. For r much smaller than W, the solution of the Laplace equation is
+    # radial near the electrode, and the flow is Q = 2π K Δh / ln(ρ W / r), where
+    # ρ = 4 √π / Γ(1/4)² follows from the conformal mapping of the square onto a disc.
+    W, r, U, Δh, c = 1.0, 0.05, 10.0, 1.0, 1.0
+    K, k_eo = 1.0e-5, 5.0e-9
+    Γ_quarter = 3.625609908221908
+    shape_factor = 2π / log(4 * sqrt(π) / Γ_quarter^2 * W / r)
+    geometry = Geometry2D()
+    add_domain!(geometry, Rectangle(; width=W, height=W))
+    add_boundary!(geometry, :electrode, Circle2D(; radius=r, position=(W / 2, W / 2)))
+    grid = mesh(geometry; h_min=0.01, h_max=0.1)
+    outer = Reservoir(nacl_2d(c); potential=0.0)
+    square(electrode) = Model2D(
+        grid;
+        species=NACL_2D,
+        initial=nacl_2d(c),
+        medium=PorousMedium(; porosity=0.4, tortuosity=0.5, hydraulic_conductivity=K, electroosmotic_permeability=k_eo),
+        boundaries=(electrode=electrode, left=outer, right=outer, bottom=outer, top=outer),
+    )
+    model = solve_flow!(square(Reservoir(nacl_2d(c); potential=U, head=Δh)))
+    Q_D = boundary_flows(model)
+    Q = vec(sum(model.problem.data.boundary_flux .* model.flow.boundary_length; dims=2))   # total water flow
+    @test -Q_D[5] ≈ K * Δh * shape_factor rtol = 5.0e-3
+    @test -(Q[5] - Q_D[5]) ≈ k_eo * U * shape_factor rtol = 5.0e-3
+    @test abs(sum(Q)) < 1.0e-12 * abs(Q[5])
+    # In a uniform medium, electroosmosis does not induce a pressure gradient
+    @test head(model, 0.0) ≈ darcy_head(model) atol = 1.0e-9
+    @test electroosmotic_flow(model, 0.0) ≈ darcy_flow(model) .* (k_eo * U / (K * Δh)) rtol = 1.0e-6
+
+    # Current control: the potential of the electrode follows from the electrical conductivity
+    # σ = Σᵢ zᵢ² F² Dᵢ* cᵢ / (R T) and the current per unit thickness, 2π r i
+    i = 0.1
+    model = solve_flow!(square(Reservoir(nacl_2d(c); current_density=i)))
+    σ = sum(0.4 * 0.5 * s.D * c for s in NACL_2D) * FARADAY^2 / (GAS_CONSTANT * 298.15)
+    φ = electric_potential(model, 0.0)[model.flow.boundary_length[5, :] .> 0]
+    @test sum(φ) / length(φ) ≈ 2π * r * i / (σ * shape_factor) rtol = 5.0e-3
+
+    # The interior of the electrode is not a part of the model
+    @test_throws "outside the model" electric_potential(model, 0.0; at=[(W / 2, W / 2)])
+    series = RecipesBase.apply_recipe(Dict{Symbol,Any}(:resolution => (41, 41)), model, electric_potential(model, 0.0))
+    x, y, z = only(series).args
+    @test all(isnan(z[j, i]) == (hypot(x[i] - W / 2, y[j] - W / 2) < 0.99r) for i in 1:41, j in 1:41)
+end
+
+@testset "Model2D: electroosmosis" begin
+    electroosmotic(K, k_eo; n=0.4) = PorousMedium(;
+        porosity=n,
+        tortuosity=n,
+        hydraulic_conductivity=K,
+        electroosmotic_permeability=k_eo,
+        dispersion=Dispersivity(; longitudinal=1.0e-3, transverse=1.0e-4),
+    )
+    # Layers parallel to the field: the flux in each layer is k_eo U / L, without induced pressure
+    U = 2.0
+    k = (1.0e-9, 5.0e-9)
+    model = Model2D(
+        mesh(parallel_geometry(); h_max=0.1);
+        species=NACL_2D,
+        initial=nacl_2d(1.0),
+        medium=(a=electroosmotic(1.0e-5, k[1]), b=electroosmotic(1.0e-8, k[2])),
+        boundaries=(left=Reservoir(nacl_2d(1.0); potential=U), right=Reservoir(nacl_2d(1.0); potential=0.0)),
+    )
+    solve_flow!(model)
+    q = electroosmotic_flow(model, 0.0)
+    @test q[1, :] ≈ [k[r] * U for r in model.grid.grid[SimEK.CellRegions]] rtol = 1.0e-8
+    @test maximum(abs, q[2, :]) < 1.0e-8 * k[1] * U
+    @test maximum(abs, head(model, 0.0)) < 1.0e-8
+    @test all(iszero, darcy_flow(model)) && water_flow(model, 0.0) == q
+
+    # Layers in series: a strip reduces to the one-dimensional model, with the pressure induced by
+    # the different electroosmotic permeabilities and a flux that changes with the potential
+    medium = (a=electroosmotic(1.0e-6, 1.0e-9), b=electroosmotic(1.0e-8, 5.0e-9; n=0.5))
+    boundaries = (left=Reservoir(nacl_2d(5.0); potential=5.0, head=0.02), right=Reservoir(nacl_2d(1.0); potential=0.0))
+    column = Geometry1D()
+    add_domain!(column, :a, Interval1D(0.0, 0.1))
+    add_domain!(column, :b, Interval1D(0.05, 0.1))
+    model1d = Model1D(mesh(column; h=0.005); species=NACL_2D, initial=nacl_2d(1.0), medium, boundaries)
+    strip = Geometry2D()
+    add_domain!(strip, :a, Rectangle(; width=0.1, height=0.01))
+    add_domain!(strip, :b, Rectangle(; width=0.05, height=0.01, position=(0.05, 0.0)))
+    model2d = Model2D(mesh(strip; h=0.005); species=NACL_2D, initial=nacl_2d(1.0), medium, boundaries)
+    t = 2.0e4
+    run!(model1d, [t])
+    run!(model2d, [t])
+    xy, x1d = coordinates(model2d), coordinates(model1d)
+    nodes = [findfirst(k -> xy[1, k] ≈ x && xy[2, k] ≈ 0.005, axes(xy, 2)) for x in x1d]
+    @test concentration(model2d, "Na+", t)[nodes] ≈ concentration(model1d, "Na+", t) rtol = 1.0e-4
+    @test electric_potential(model2d, t)[nodes] ≈ electric_potential(model1d, t) rtol = 1.0e-4
+    @test head(model2d, t)[nodes] ≈ head(model1d, t) rtol = 1.0e-4
+    @test electroosmotic_flow(model2d, t)[1, :] ≈ fill(electroosmotic_flow(model1d, t), size(water_flow(model2d, t), 2)) rtol =
+        1.0e-4
+    @test electroosmotic_flow(model1d, t) != electroosmotic_flow(model1d, 0.0)
+    cells = model2d.grid.grid[SimEK.CellNodes]
+    interval = [searchsortedlast(x1d, minimum(xy[1, cells[:, c]]) + 1.0e-9) for c in axes(cells, 2)]
+    J1d, J2d = species_flux(model1d, "Cl-", t), species_flux(model2d, "Cl-", t)
+    @test J2d.electroosmosis[1, :] ≈ J1d.electroosmosis[interval] rtol = 1.0e-4
+    @test J2d.darcy[1, :] ≈ J1d.darcy[interval] rtol = 1.0e-4
+
+    # Section with two internal electrodes, a lens with electroosmosis, and a flow along x. The
+    # water flux, updated with the potential, conserves the water volume of each control volume:
+    # a uniform composition remains uniform
+    geometry = small_section()
+    add_boundary!(geometry, :anode, Circle2D(; radius=0.002, position=(0.1, 0.01)))
+    add_boundary!(geometry, :cathode, Rectangle(; width=0.02, height=0.002, position=(0.09, 0.04)))
+    grid = mesh(geometry; h_min=0.001, h_max=0.006, growth=1.3)
+    section(c) = Model2D(
+        grid;
+        species=NACL_2D,
+        initial=nacl_2d(1.0),
+        medium=(sand=electroosmotic(1.0e-4, 0.0), lens=electroosmotic(1.0e-7, 5.0e-9; n=0.5)),
+        boundaries=(
+            left=Inflow(nacl_2d(1.0); water_flux=1.0e-6),
+            right=Outflow(),
+            anode=Reservoir(nacl_2d(c); potential=0.5),
+            cathode=Reservoir(nacl_2d(c); potential=0.0),
+        ),
+    )
+    model = section(1.0)
+    run!(model, [1000.0])
+    @test maximum(abs, concentration(model, "Na+", 1000.0) .- 1) < 1.0e-9
+    @test maximum(abs, electroosmotic_flow(model, 1000.0)) > 1.0e-8
+    # The steady state, computed directly, is the limit of the transient solution
+    model = section(2.0)
+    run!(model, [1.0e8])
+    steady_state!(model)
+    for result in ((m, t...) -> concentration(m, "Na+", t...), electric_potential, head, electroosmotic_flow)
+        @test result(model) ≈ result(model, 1.0e8) rtol = 1.0e-6
+    end
+    @test occursin("Steady state: computed", sprint(show, MIME("text/plain"), model))
+
+    # Closed section: water circulates, driven by the diffusion potential in the lens. The amounts
+    # of the species are conserved, and no water crosses the boundary
+    model = Model2D(
+        mesh(small_section(); h_max=0.004);
+        species=NACL_2D,
+        initial=(sand=nacl_2d(1.0), lens=nacl_2d(5.0)),
+        medium=(sand=electroosmotic(1.0e-4, 0.0), lens=electroosmotic(1.0e-7, 5.0e-9)),
+    )
+    run!(model, [1.0e3])
+    @test amount(model, "Cl-", 1.0e3) ≈ amount(model, "Cl-", 0.0) rtol = 1.0e-12
+    @test maximum(abs, water_flow(model, 1.0e3)) > 0 && all(iszero, model.problem.data.boundary_flux)
+
+    # Electroosmosis induces a pressure gradient, and requires a hydraulic conductivity
+    @test_throws "hydraulic_conductivity" Model2D(
+        grid; species=NACL_2D, initial=nacl_2d(1.0), medium=PorousMedium(; electroosmotic_permeability=1.0e-9)
+    )
 end
 
 @testset "Model2D: steady plume against the analytical solution" begin
@@ -469,8 +616,8 @@ end
 
 @testset "Model2D: residual of the transport equations" begin
     # The residual evaluated by SimEK (without derivatives) agrees with the assembly of
-    # VoronoiFVM on both kinds of grids, for the three formulations, with water flow,
-    # mechanical dispersion, water dissociation, a reservoir, an inflow and an outflow
+    # VoronoiFVM on both kinds of grids, for the three formulations, with Darcy and electroosmotic
+    # flow, mechanical dispersion, water dissociation, a reservoir, an inflow and an outflow
     species = [NACL_2D; Species("H+", 1, 9.31e-9); Species("OH-", -1, 5.27e-9)]
     composition(c) = Dict("Na+" => c, "Cl-" => c, "H+" => 1.0e-4, "OH-" => 1.0e-4)
     boundaries = (
@@ -478,13 +625,16 @@ end
         left=Inflow(composition(2.0); water_flux=1.0e-6),
         right=Outflow(),
     )
+    lens = PorousMedium(;
+        porosity=0.3, tortuosity=0.3, hydraulic_conductivity=1.0e-4, electroosmotic_permeability=5.0e-9
+    )
     for grid in (mesh(small_section(); h=(0.01, 0.005)), mesh(small_section(); h_max=0.008))
         for potential in (Electroneutrality(), Poisson(), Laplace())
             model = Model2D(
                 grid;
                 species,
                 initial=composition(1.0),
-                medium=SECTION_MEDIA,
+                medium=(sand=SECTION_MEDIA.sand, lens=lens),
                 boundaries,
                 potential,
                 reactions=[WaterDissociation()],
