@@ -139,6 +139,20 @@ end
             append!(xs, (x..., NaN))
             append!(ys, (y..., NaN))
         end
+        for (n, s) in geometry.internal
+            n === name || continue
+            x, y = _outline(s)
+            append!(xs, (x..., NaN))
+            append!(ys, (y..., NaN))
+            # The interior of an internal boundary does not belong to the model
+            @series begin
+                seriestype := :shape
+                seriescolor := :white
+                linewidth := 0
+                label := ""
+                x, y
+            end
+        end
         @series begin
             seriestype := :path
             seriescolor := length(names) + j
@@ -147,6 +161,13 @@ end
             xs, ys
         end
     end
+end
+
+# Closed line around an internal boundary, as the vectors of the x and y coordinates
+_outline(s::Rectangle) = ([s.x1, s.x2, s.x2, s.x1, s.x1], [s.y1, s.y1, s.y2, s.y2, s.y1])
+function _outline(c::Circle2D)
+    θ = range(0, 2π; length=61)
+    return c.x .+ c.radius .* cos.(θ), c.y .+ c.radius .* sin.(θ)
 end
 
 # End points of a part of the outer boundary, as the vectors of their x and y coordinates
@@ -183,7 +204,7 @@ end
         seriescolor := :black
         linewidth --> 0.3
         label := ""
-        _grid_edges(eg)
+        _grid_edges(g)
     end
     # Boundary edges of each boundary
     bnodes, bregions = eg[BFaceNodes], eg[BFaceRegions]
@@ -205,11 +226,13 @@ end
 end
 
 # Edges of a two-dimensional grid as vectors of x and y coordinates separated by NaN. On a
-# tensor-product grid, only the grid lines are returned; otherwise, each edge of the
-# triangles is returned once.
-function _grid_edges(eg::ExtendableGrid)
+# tensor-product grid without internal boundaries, only the grid lines are returned; otherwise,
+# each edge of the triangles is returned once, without the diagonals of a tensor-product grid.
+function _grid_edges(g::Grid{Geometry2D})
+    eg = g.grid
     xs, ys = Float64[], Float64[]
-    if haskey(eg, XCoordinates)
+    tensor_product = haskey(eg, XCoordinates)
+    if tensor_product && isempty(g.geometry.internal)
         X, Y = eg[XCoordinates], eg[YCoordinates]
         for x in X
             append!(xs, (x, x, NaN))
@@ -225,7 +248,8 @@ function _grid_edges(eg::ExtendableGrid)
     edges = Set{Tuple{Int,Int}}()
     for c in axes(cells, 2), i in 1:3
         a, b = cells[i, c], cells[mod1(i + 1, 3), c]
-        push!(edges, minmax(a, b))
+        diagonal = coord[1, a] != coord[1, b] && coord[2, a] != coord[2, b]
+        tensor_product && diagonal || push!(edges, minmax(a, b))
     end
     for (a, b) in edges
         append!(xs, (coord[1, a], coord[1, b], NaN))
@@ -304,7 +328,7 @@ end
 # Field of a two-dimensional model, given by its values at the nodes or per element, as a
 # colour map (series type `:heatmap` by default; `contour` and `contourf` use the same data).
 # The values are evaluated on a regular raster of `resolution` points along x and y; points
-# outside the grid, which occur only with imported grids, are left blank.
+# outside the grid, such as those inside internal boundaries, are left blank.
 @recipe function f(model::Model2D, values::AbstractVector{<:Real})
     # The keyword `resolution` is removed from the attributes, which are passed to Plots.jl
     resolution = pop!(plotattributes, :resolution, (400, 400))
@@ -319,7 +343,7 @@ end
     # Raster points row by row (x varies fastest); the matrix has one row per y. Values per
     # node are interpolated linearly, values per element are constant within each element.
     points = [(xi, yj) for yj in y for xi in x]
-    z = _interpolate(Returns(NaN), g, values, points; perelement=length(values) != nodes)
+    z = _interpolate(Returns(NaN), model.grid, values, points; perelement=length(values) != nodes)
     seriestype --> :heatmap
     xguide --> "x (m)"
     yguide --> "y (m)"
