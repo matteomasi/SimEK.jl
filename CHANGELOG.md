@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before
 version 1.0.0, a minor version may contain breaking changes.
 
+## [Unreleased]
+
+### Added
+
+- Added `set_logging` to configure the log level displayed in the terminal (`:debug`, `:info`, `:warn` or `:error`), 
+  control if simulation progress is displayed, and optionally write messages to a log file. 
+- Model summary now includes the number of unknowns and, for models coupled with PhreeqcRM, the number of species.
+
+### Changed
+
+- **Breaking change:** Removed the `progress` keyword from `run!` and `steady_state!`. It is replaced by 
+  `set_logging`, which applies to all simulations. The equivalent of `progress=false` is 
+  `set_logging(; level=:warn, progress=false)`.
+- Simulation messages are now handled through Julia's logging system
+- When SimEK is loaded, VoronoiFVM output is routed through Julia's logging system instead of being printed directly.
+
+
 ## [0.2.0] - 2026-12-21
 
 Breaking changes: this version introduces significant changes to the interface of `Model1D`: 
@@ -141,5 +158,6 @@ model = Model1D(grid; species, initial, medium=PorousMedium(; porosity=0.4, tort
   compartments.
 - Documentation built with Documenter.jl, with the examples rendered by Literate.jl.
 
-[Unreleased]: https://github.com/matteomasi/SimEK.jl/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/matteomasi/SimEK.jl/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/matteomasi/SimEK.jl/releases/tag/v0.2.0
 [0.1.0]: https://github.com/matteomasi/SimEK.jl/releases/tag/v0.1.0
