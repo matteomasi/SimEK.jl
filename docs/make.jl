@@ -57,8 +57,10 @@ example_groups = [
         "benchmarks/2D/2D_steady_plume_analytical.jl" => "Coulombic interactions in a two-dimensional plume",
         "benchmarks/2D/2D_steady_heterogeneous.jl" => "Flow-through with high-permeability inclusions",
     ],
-    "Other examples" =>
-        ["misc/1D_compartments_fixed_voltage.jl" => "1D setup with electrode compartments and controlled voltage"],
+    "Other examples" => [
+        "misc/1D_compartments_fixed_voltage.jl" => "1D setup with electrode compartments and controlled voltage",
+        "misc/2D_clay_lens_horizontal_electrodes.jl" => "Electrokinetic extraction of nickel from a clay lens",
+    ],
 ]
 
 # Fingerprint of an example: the script, the files in the data/ folder next to it, the source
