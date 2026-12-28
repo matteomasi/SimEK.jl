@@ -111,9 +111,10 @@ boundary with one of the following conditions:
 A water flux boundary condition combined with electroosmosis is not implemented yet.
 
 The steady water flow is computed by [`solve_flow!`](@ref) before the transport; if it has not
-been solved, it is computed at the start of [`run!`](@ref). Since the head and the Darcy
-flux do not depend on time, they are returned by [`head`](@ref) and [`darcy_flow`](@ref)
-without a time argument.
+been solved, it is computed at the start of [`run!`](@ref). The Darcy flux and the corresponding
+head do not depend on time; they are returned by [`darcy_flow`](@ref) and [`darcy_head`](@ref)
+without a time argument. The head that includes the pressure induced by electroosmosis is
+returned by [`head`](@ref).
 
 # Mechanical dispersion
 Mechanical dispersion is computed using a dispersion model (keyword
@@ -773,7 +774,7 @@ end
     solve_flow!(model) -> model
 
 Solve the steady water flow in the model, and store the piezometric head and the Darcy
-flux, which are returned by [`head`](@ref) and [`darcy_flow`](@ref). The flow depends only on
+flux, which are returned by [`darcy_head`](@ref) and [`darcy_flow`](@ref). The flow depends only on
 the boundary conditions and on the properties of the porous medium; it can therefore be
 computed and inspected before the transport. If the flow has not been solved,
 [`run!`](@ref) solves it before the transport. If no hydraulic conductivity or
@@ -1288,17 +1289,50 @@ function darcy_flow(model::Model1D)
 end
 
 @doc raw"""
-    head(model) -> Vector{Float64}
+    darcy_head(model) -> Vector{Float64}
 
-Return the piezometric head ``h`` (m) at the nodes, computed by [`solve_flow!`](@ref). The
-head varies linearly within each domain, and its gradient gives the Darcy flux,
-``q_D = -K_h \partial h/\partial x`` ([`darcy_flow`](@ref)). The head does not include the
-pressure induced by electroosmosis, which changes with the potential. If the head is not
-specified at any boundary, as in a closed column, it is set to zero.
+Return the hydraulic head due to Darcy flow (m) at the nodes, computed by [`solve_flow!`](@ref).
+The head varies linearly within each domain, and its gradient determines the Darcy flux,
+``q_D = -K_h \partial h/\partial x`` ([`darcy_flow`](@ref)). It is constant in time and does not
+include the pressure induced by electroosmosis (see [`head`](@ref)).
+If no head is specified at any boundary, as in a closed column, the head is set to zero.
 """
-function head(model::Model1D)
+function darcy_head(model::Model1D)
     _check_flow(model)
     return copy(model.head)
+end
+
+@doc raw"""
+    head(model, t) -> Vector{Float64}
+    head(model) -> Vector{Float64}
+
+Return the hydraulic head ``h`` (m) at the nodes, at output time `t` (s) or, without `t`, at steady
+state ([`steady_state!`](@ref)).
+
+The head is the sum of the head due to Darcy flow ([`darcy_head`](@ref)) and of the pressure
+contribution induced by electroosmotic flow. It therefore depends on the electric potential.
+Its gradient is given by
+``\partial h/\partial x = -(q + k_{eo} \partial\phi/\partial x) / K_h``,
+where ``q`` is the water flux ([`water_flow`](@ref)). With electroosmosis, ``K_h > 0`` is required in
+all domains.
+"""
+function head(model::Model1D, t::Union{Real,Nothing}=nothing)
+    _check_flow(model)
+    u, d = _state(model, t), model.problem.data
+    any(!iszero, d.eo_weights) || return copy(model.head)
+    all(m -> m.hydraulic_conductivity > 0, model.media) ||
+        throw(ArgumentError("The head induced by electroosmosis requires `hydraulic_conductivity` > 0 in all domains"))
+    # The head induced by electroosmosis is zero at the two ends, where the head is specified
+    q_eo = electroosmotic_flux(d, u)
+    h = 0.0
+    heads = copy(model.head)
+    for e in eachindex(d.cell_region)
+        m = model.media[d.cell_region[e]]
+        Δx, Δφ = model.x[e + 1] - model.x[e], u[end, e + 1] - u[end, e]
+        h -= (q_eo * Δx + m.electroosmotic_permeability * Δφ) / m.hydraulic_conductivity
+        heads[e + 1] += h
+    end
+    return heads
 end
 
 @doc raw"""
