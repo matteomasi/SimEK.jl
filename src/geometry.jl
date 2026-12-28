@@ -4,8 +4,9 @@
     Shape
 
 `Shape` is the abstract type of the geometric entities that describe the domains and the boundaries of
-a model: an [`Interval1D`](@ref) in one dimension, and a [`Rectangle`](@ref) (domain) or a
-[`Segment`](@ref) (part of the outer boundary) in two dimensions.
+a model: an [`Interval1D`](@ref) in one dimension; in two dimensions, a [`Rectangle`](@ref)
+(domain or internal boundary), a [`Segment`](@ref) (part of the outer boundary) or a
+[`Circle2D`](@ref) (internal boundary).
 """
 abstract type Shape end
 
@@ -96,6 +97,34 @@ struct Segment <: Shape
     end
 end
 
+@doc raw"""
+    Circle2D(; radius, position)
+
+Represent a circle of the given `radius` (m), whose centre has the coordinates ``(x, y)`` (m)
+given by `position`. A circle defines an internal boundary of a two-dimensional geometry (see
+[`add_boundary!`](@ref)), for example the surface of a cylindrical electrode or of a well.
+
+# Example
+```julia
+electrode = Circle2D(; radius=0.02, position=(0.3, 0.5))
+```
+"""
+struct Circle2D <: Shape
+    x::Float64
+    y::Float64
+    radius::Float64
+    function Circle2D(; radius::Real, position)
+        0 < radius < Inf || throw(ArgumentError("The radius of a circle must be finite and positive, got $radius"))
+        length(position) == 2 && all(p -> p isa Real && isfinite(p), position) ||
+            throw(ArgumentError("`position` must contain two finite coordinates (x, y), got $(repr(position))"))
+        return new(position[1], position[2], radius)
+    end
+end
+
+function Base.show(io::IO, c::Circle2D)
+    return print(io, "Circle2D(centre (", _rounded(c.x), ", ", _rounded(c.y), "), radius ", _rounded(c.radius), ")")
+end
+
 """
     Geometry
 
@@ -159,6 +188,7 @@ The domains are added as rectangles with [`add_domain!`](@ref). The first domain
 the modelled region, whose outer boundaries are named `:left` and `:right` (at the minimum and
 maximum ``x`` coordinates) and `:bottom` and `:top` (minimum and maximum ``y`` coordinates). 
 Individual portions of these boundaries can be assigned separate names using [`add_boundary!`](@ref).
+The same function adds internal boundaries, such as the surfaces of electrodes or wells.
 
 # Example
 A vertical section of 1 m × 0.12 m and 1 cm thick, with a lens of coarse sand in a finer
@@ -174,16 +204,15 @@ boundary_names(geometry)   # [:left, :right, :bottom, :top, :source]
 struct Geometry2D <: Geometry
     thickness::Float64
     domains::Vector{Pair{Symbol,Rectangle}}
-    boundaries::Vector{Pair{Symbol,Segment}}
-    function Geometry2D(
-        thickness::Real, domains::Vector{Pair{Symbol,Rectangle}}, boundaries::Vector{Pair{Symbol,Segment}}
-    )
+    boundaries::Vector{Pair{Symbol,Segment}}                    # parts of the outer boundary
+    internal::Vector{Pair{Symbol,Union{Rectangle,Circle2D}}}    # internal boundaries
+    function Geometry2D(thickness::Real, domains, boundaries, internal)
         0 < thickness < Inf || throw(ArgumentError("The thickness must be finite and positive, got $thickness"))
-        return new(thickness, domains, boundaries)
+        return new(thickness, domains, boundaries, internal)
     end
 end
 
-Geometry2D(; thickness::Real=1.0) = Geometry2D(thickness, Pair{Symbol,Rectangle}[], Pair{Symbol,Segment}[])
+Geometry2D(; thickness::Real=1.0) = Geometry2D(thickness, [], [], [])
 
 @doc raw"""
     add_domain!(geometry, [name,] shape) -> geometry
@@ -257,30 +286,38 @@ end
 @doc raw"""
     add_boundary!(geometry, name, shape) -> geometry
 
-Assigns the name `name` (a `Symbol`) to the portion of the outer boundary of a two-dimensional 
-geometry defined by the [`Segment`](@ref) `shape`, allowing a separate boundary condition to 
-be specified for it. The segment must lie along a side of the first domain and must not overlap 
+Add a boundary called `name` (a `Symbol`) to a two-dimensional geometry, allowing a separate
+boundary condition to be specified for it. Returns the modified geometry. The boundary is either
+a part of the outer boundary or an internal boundary, depending on `shape`.
+
+# Part of the outer boundary
+A [`Segment`](@ref) defines a portion of the outer boundary. The segment must lie along a side of the first domain and must not overlap 
 any previously named segment. Any unnamed portion of the side retains the side's original name 
 (see [`Geometry2D`](@ref)). A side fully covered by named segments is no longer available as a 
 boundary under its original name. 
-Multiple segments with the same name form a single boundary. Returns the modified geometry.
+Multiple segments with the same name form a single boundary.
 
-# Example
+# Internal boundary
+A [`Circle2D`](@ref) or a [`Rectangle`](@ref) defines an internal boundary, for example the
+surface of an electrode or of a well. The interior of the shape is excluded from the model, and
+its perimeter becomes the boundary. The shape must lie inside the first domain and must not touch
+the outer boundary or another internal boundary. It may extend over several domains. Multiple
+shapes with the same name form a single boundary.
+
+# Examples
 A tracer solution enters through the part of the left boundary between ``y`` = 5.25 cm and
 6.25 cm:
 ```julia
 add_boundary!(geometry, :source, Segment((0.0, 0.0525), (0.0, 0.0625)))
 ```
+
+A cylindrical electrode with a radius of 2 cm:
+```julia
+add_boundary!(geometry, :anode, Circle2D(; radius=0.02, position=(0.3, 0.5)))
+```
 """
 function add_boundary!(geometry::Geometry2D, name::Symbol, shape::Segment)
-    isempty(geometry.domains) && throw(
-        ArgumentError(
-            "The geometry contains no domains; the first domain, which defines the outer boundary, must be " *
-            "added before the boundaries",
-        ),
-    )
-    name in _SIDES &&
-        throw(ArgumentError("$(repr(name)) is the name of a side of the outer boundary; give the segment another name"))
+    _check_boundary_name(geometry, name)
     outer = last(first(geometry.domains))
     tol = _tolerance(outer)
     part = _segment_side(outer, shape, tol)
@@ -295,6 +332,49 @@ function add_boundary!(geometry::Geometry2D, name::Symbol, shape::Segment)
     end
     push!(geometry.boundaries, name => shape)
     return geometry
+end
+
+function add_boundary!(geometry::Geometry2D, name::Symbol, shape::Union{Rectangle,Circle2D})
+    _check_boundary_name(geometry, name)
+    outer = last(first(geometry.domains))
+    tol = _tolerance(outer)
+    x1, x2, y1, y2 = _extent(shape)
+    min(x1 - outer.x1, outer.x2 - x2, y1 - outer.y1, outer.y2 - y2) > tol || throw(
+        ArgumentError("The internal boundary $(repr(name)), $shape, does not lie inside the first domain, $outer")
+    )
+    for (other, s) in geometry.internal
+        _gap(shape, s) > tol ||
+            throw(ArgumentError("The internal boundary $(repr(name)), $shape, touches or overlaps $(repr(other)), $s"))
+    end
+    push!(geometry.internal, name => shape)
+    return geometry
+end
+
+function _check_boundary_name(geometry::Geometry2D, name)
+    isempty(geometry.domains) && throw(
+        ArgumentError(
+            "The geometry contains no domains; the first domain, which defines the outer boundary, must be " *
+            "added before the boundaries",
+        ),
+    )
+    name in _SIDES &&
+        throw(ArgumentError("$(repr(name)) is the name of a side of the outer boundary; give the shape another name"))
+    return nothing
+end
+
+# Smallest and largest coordinates of a shape (x1, x2, y1, y2)
+_extent(s::Rectangle) = (s.x1, s.x2, s.y1, s.y2)
+_extent(c::Circle2D) = (c.x - c.radius, c.x + c.radius, c.y - c.radius, c.y + c.radius)
+
+# Distance of the point (x, y) from a shape, zero inside it
+_distance_to(s::Rectangle, x, y) = hypot(max(s.x1 - x, x - s.x2, 0.0), max(s.y1 - y, y - s.y2, 0.0))
+_distance_to(c::Circle2D, x, y) = max(hypot(x - c.x, y - c.y) - c.radius, 0.0)
+
+# Distance between two shapes, zero or negative if they touch or overlap
+_gap(a::Circle2D, b::Union{Rectangle,Circle2D}) = _distance_to(b, a.x, a.y) - a.radius
+_gap(a::Rectangle, b::Circle2D) = _gap(b, a)
+function _gap(a::Rectangle, b::Rectangle)
+    return hypot(max(a.x1 - b.x2, b.x1 - a.x2, 0.0), max(a.y1 - b.y2, b.y1 - a.y2, 0.0))
 end
 
 # Names of the sides of the outer boundary of a two-dimensional geometry
@@ -372,11 +452,14 @@ and `:right` (at the minimum and maximum coordinates).
 
 In 2D, they are the four sides of the first domain, named `:left`, `:right`, 
 `:bottom` and `:top`, followed by any additional names assigned with [`add_boundary!`](@ref). 
-a side covered entirely by named parts is not listed. A geometry with no domains has no boundaries.
+A side covered entirely by named parts is not listed. A geometry with no domains has no boundaries.
 """
 boundary_names(geometry::Geometry1D) = isempty(geometry.domains) ? Symbol[] : [:left, :right]
 
-boundary_names(geometry::Geometry2D) = isempty(geometry.domains) ? Symbol[] : unique(first.(_boundary_parts(geometry)))
+function boundary_names(geometry::Geometry2D)
+    isempty(geometry.domains) && return Symbol[]
+    return unique([first.(_boundary_parts(geometry)); first.(geometry.internal)])
+end
 
 # Coordinates of the two ends of the column, in the order of boundary_names
 function _boundary_coordinates(geometry::Geometry1D)
@@ -423,6 +506,7 @@ function Base.show(io::IO, ::MIME"text/plain", geometry::Geometry2D)
     width = maximum(length ∘ repr, names)
     for name in names
         located = [_part_string(outer, side, lo, hi) for (n, side, lo, hi) in parts if n === name]
+        append!(located, [string(s) for (n, s) in geometry.internal if n === name])
         print(io, "\n    ", rpad(repr(name), width), "  ", join(located, "; "))
     end
     return nothing
