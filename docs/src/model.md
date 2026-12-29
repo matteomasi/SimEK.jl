@@ -102,8 +102,8 @@ where ``r_i`` (mol m⁻³ s⁻¹) is the reactive source/sink term per unit volu
 The terms of the geochemical reactions computed by PhreeqcRM are not integrated together
 with transport; they are evaluated in a separate step (see
 [Coupling with geochemical reactions](@ref coupling)). In a model without PhreeqcRM, the
-dissociation of water can instead be described by a kinetic rate law, which is integrated
-together with transport (see [Water dissociation](@ref water-dissociation)).
+dissociation of water can instead be included in the transport equations
+(see [Water dissociation](@ref water-dissociation)).
 
 ### [Mechanical dispersion](@id dispersion)
 
@@ -315,32 +315,33 @@ In electrokinetic remediation, electrolysis of water produces H⁺ at the anode 
 at the cathode. These ions recombine where the acidic and alkaline fronts meet. 
 In models coupled with PhreeqcRM, recombination is accounted for by the chemical 
 equilibrium calculations performed at each node. In models without PhreeqcRM, 
-it can be represented by the kinetic reaction ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}``
-([`WaterDissociation`](@ref)), whose rate enters the mass balances of H⁺ and OH⁻ as:
+the reaction ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}`` can be included using the built-in
+reaction [`WaterDissociation`](@ref).
+
+The recombination of H⁺ and OH⁻ is much faster than transport. With the rate constant measured at
+25 °C, ``1.4 \times 10^{11}`` L mol⁻¹ s⁻¹ ([Eigen, 1972](@ref model-references)), the relaxation time
+of the reaction is about ``4 \times 10^{-5}`` s in pure water. The two ions are therefore assumed to be
+at local equilibrium:
 
 ```math
-r_\mathrm{H} = r_\mathrm{OH} = -k \left( c_\mathrm{H} c_\mathrm{OH} - K_w \right),
+c_\mathrm{H} c_\mathrm{OH} = K_w,
 ```
 
-where ``k`` (m³ mol⁻¹ s⁻¹) is the rate constant of the recombination and
-``K_w = 10^{-\mathrm{p}K_w} \times 10^6`` (mol² m⁻⁶) is the ionic product of water,
-expressed in terms of concentrations. The source term is negative where the product of the
-concentrations exceeds ``K_w`` (recombination) and positive where it is smaller
-(dissociation). Concentrations are used in place of activities, and ``\mathrm{p}K_w`` is
-not corrected for the temperature; the same applies to ``k``.
+where ``K_w = 10^{-\mathrm{p}K_w} \times 10^6`` (mol² m⁻⁶) is the ionic product of water,
+expressed in terms of concentrations. Concentrations are used in place of activities, and
+``\mathrm{p}K_w`` is not corrected for the temperature.
 
-Since the reaction changes ``c_\mathrm{H}`` and ``c_\mathrm{OH}`` by the same amount, a
-deviation of the product ``c_\mathrm{H} c_\mathrm{OH}`` from ``K_w`` decays with the
-relaxation time ``1 / [k (c_\mathrm{H} + c_\mathrm{OH})]``. The default rate constant,
-``k = 1.4 \times 10^8`` m³ mol⁻¹ s⁻¹, is the rate constant of the recombination measured at
-25 °C, ``1.4 \times 10^{11}`` L mol⁻¹ s⁻¹ ([Eigen, 1972](@ref model-references)). With
-this value, the relaxation time is about ``4 \times 10^{-5}`` s in pure water, much shorter
-than the characteristic times of transport, so that the reaction maintains local
-equilibrium. Since the equations are integrated with implicit methods (see
-[Time integration](@ref time-integration)), the short relaxation time does not force the
-time step to decrease significantly. With a smaller rate constant, the product 
-``c_\mathrm{H} c_\mathrm{OH}`` can deviate from ``K_w`` at the nodes where the acid 
-and alkaline fronts meet.
+The reaction changes ``c_\mathrm{H}`` and ``c_\mathrm{OH}`` by the same amount, therefore:
+
+```math
+n \frac{\partial (c_\mathrm{H} - c_\mathrm{OH})}{\partial t}
++ \nabla \cdot (\mathbf{J}_\mathrm{H} - \mathbf{J}_\mathrm{OH}) = 0.
+```
+
+This equation is solved for the difference ``c_\mathrm{H} - c_\mathrm{OH}``, from which the 
+individual concentrations are computed using the equilibrium equation. Initial and boundary 
+concentrations are adjusted in the same way to satisfy equilibrium while preserving the 
+specified difference.
 
 ## [Electric potential](@id electric-potential)
 
@@ -457,40 +458,48 @@ Consequently, H⁺ and OH⁻ produced by water electrolysis are assumed not ente
 species reaching the well are removed. The hydraulic head and electric potential are uniform along the well boundary.
 
 
-### Electrode compartments ([`Compartment`](@ref))
+### [Electrode compartments](@id electrode-compartments)
 
-Another type of boundary condition for the concentrations is applied where one end of the
-column, of cross-sectional area ``A`` (m²), is in contact with an electrode compartment
-([`Compartment`](@ref)), defined as a well-mixed solution of volume ``V`` (m³). The
-compartment is flushed with deionised water at the volumetric rate ``Q`` (m³ s⁻¹), and its
-concentrations change as a result of the fluxes exchanged with the column, the outflow and
-water electrolysis:
+A boundary of area ``A`` (m²) can be in contact with an electrode compartment
+([`Compartment`](@ref)), defined as a well-mixed solution of volume ``V`` (m³). In two dimensions, a
+compartment can also represent an electrode well inside the modelled region. The concentrations in the
+compartment are assumed to be uniform, and change as a result of: i) the fluxes exchanged with the porous 
+medium, ii) the supply of a solution (flushing) and, iii) water electrolysis:
 
 ```math
-V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \mp A J_i - (Q + A q_\mathrm{in}) c_i + R_i,
+V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \int_A \mathbf{J}_i \cdot \boldsymbol{\nu} \, \mathrm{d}A
++ (Q + Q_\mathrm{out}) \, c_{i,\mathrm{s}} - (Q + Q_\mathrm{in}) \, c_i + R_i,
 ```
 
-where ``J_i`` is the flux at the boundary in the ``+x`` direction (upper sign at the left
-boundary, lower sign at the right boundary) and ``q_\mathrm{in} \ge 0`` the water
-flux into the compartment, which overflows. The compartment from which water flows
-into the column is refilled with deionised water. Electrolysis produces H⁺ at the anode and OH⁻
-at the cathode,
+where ``\boldsymbol{\nu}`` is the unit normal vector directed from the porous medium into the
+compartment, ``Q`` (m³ s⁻¹) is the rate at which a solution with the concentrations
+``c_{i,\mathrm{s}}`` (mol m⁻³) is supplied, and ``R_i`` (mol s⁻¹) is the production by electrolysis.
+
+The volume of the compartment is constant. The compartment overflows if there is a net water flow
+``Q_\mathrm{in}`` (m³ s⁻¹) from the porous medium into the compartment. It is refilled with the supplied
+solution if there is a net water flow ``Q_\mathrm{out}`` (m³ s⁻¹) in the opposite direction.
+
+By default, deionised water is supplied. Another composition can be specified to represent the
+conditioning of the electrolyte, for example with an acid that neutralises the OH⁻ produced at the
+cathode, or the delivery of reactants to the porous medium.
+
+Electrolysis produces H⁺ at the anode and OH⁻ at the cathode,
 
 ```math
 \mathrm{2\,H_2O \to O_2 + 4\,H^+ + 4\,e^-}, \qquad
 \mathrm{2\,H_2O + 2\,e^- \to H_2 + 2\,OH^-},
 ```
 
-at the rate ``R = I / F``, where ``I = |i| A`` is the current; the gases are assumed to
-escape. The anode is the boundary where the current enters the column. Under current
-control, ``i`` is the applied current density. Under voltage control, ``i`` is the computed
-current density between the compartment node and its neighbour, so that the charge
-produced by electrolysis equals the charge carried into the column and the compartment
-remains electroneutral.
+at the rate ``R = |I| / F``, where ``I`` (A) is the current through the electrode; the gases are assumed
+to escape. The anode is the electrode where the current enters the porous medium. If the current is
+applied at one of two electrodes, it is equal at the other electrode. Otherwise, at a specified
+potential, ``I`` is computed as the net ionic current across the boundary. The charge produced by
+electrolysis is then equal to the charge transferred to the porous medium, and the compartment remains
+electroneutral.
 
-In the discrete equations, the compartment is represented by the boundary node, with the
-storage ``V/A`` per unit area. The control volume of this node also contains half of the
-adjacent cell of the column, whose pore volume is usually negligible compared with ``V``.
+In the discrete equations, the compartment is represented by the nodes of its boundary, which have the
+same concentrations. The mass balances of these nodes and of the compartment are summed. The control
+volumes of the nodes also contain pore water, whose volume is usually negligible compared with ``V``.
 
 ### Outflow boundary condition ([`Outflow`](@ref))
 
@@ -721,7 +730,7 @@ from their mean to their own values. For ``\lambda = 0`` and without applied cur
 diffusion potential vanishes, and Newton's method converges from the current state of the
 model.
 
-The steady-state equations can also admit non-physical solutions with negative concentrations. For example, the water dissociation equilibrium, ``c_\mathrm{H} c_\mathrm{OH} = K_w``, is satisfied by both positive and negative concentration pairs. To prevent convergence to a non-physical solution, the Newton update is damped so that no concentration can decrease by more than 99% of its current value in a single iteration. Starting from non-negative concentrations, this constraint ensures that all subsequent iterates remain non-negative, preventing convergence to a solution with negative concentrations.
+The steady-state equations can also admit non-physical solutions with negative concentrations. To prevent convergence to a non-physical solution, the Newton update is damped so that no concentration can decrease by more than 99% of its current value in a single iteration. Starting from non-negative concentrations, this constraint ensures that all subsequent iterates remain non-negative, preventing convergence to a solution with negative concentrations.
 The iteration terminates when the update of each unknown is smaller than ``10^{-10}`` times its characteristic scale,
 i.e., the largest concentration of the species or ``R T / F`` for the potential.
 
