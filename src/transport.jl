@@ -14,11 +14,8 @@
 # D_D^L = α_L |q| and the transverse coefficient D_D,ᵢ^T. In one dimension, only D_D^L applies.
 # In two dimensions, the tensor of each triangle is projected onto its edges (see
 # `edge_dispersion`).
-# where rᵢ is the rate of the built-in reactions. With water dissociation, the rate
-# r = n k (c_H c_OH − K_w) is subtracted from the mass balances of H+ and OH-; rᵢ = 0 for the
-# other species. The reactions computed by PhreeqcRM are not part of these equations (see
-# src/coupling.jl).
-# where q is the water flux, i.e., the sum of the Darcy flux −K_h ∇h (pressure-driven flow) and of
+# where rᵢ is the rate of the built-in reactions (e.g., r_H = r_OH for water dissociation),
+# q is the water flux, i.e., the sum of the Darcy flux −K_h ∇h (pressure-driven flow) and of
 # the electroosmotic flow −k_eo ∇φ, and D_D^L the longitudinal mechanical dispersion coefficient.
 # Both dispersion models give a coefficient proportional to |q|: α_L is the longitudinal
 # dispersivity of `Dispersivity` and half the grain diameter of `CompoundSpecific`. The
@@ -34,14 +31,16 @@
 # φₑ, φₑ₊₁ are the potentials at the ends of cell e. In a uniform medium, wₑ = k_eo / L, and
 # q_eo is the mean of −k_eo ∂φ/∂x over the column (Masi et al., 2017); the weights of
 # layered media are derived in `_water_flow` (src/models/model1d.jl).
-# At a boundary with an electrode compartment (well-mixed solution of volume V per
-# cross-sectional area A), the boundary node represents the compartment:
-#     (V/A) ∂cᵢ/∂t + Jᵢ·ν + (Q/A + q_out) cᵢ = Rᵢ / A
-# with ν the outward normal of the compartment toward the column, Q the flushing rate, q_out
-# the water flux into the compartment (which overflows; the compartment
-# upstream is refilled with deionised water) and Rᵢ the production by electrolysis. Under
-# current control, Rᵢ follows from the applied current; under voltage control, from the
-# current through the edge next to the compartment (see `electrode_production!`).
+# At a boundary of area A with an electrode compartment (well-mixed solution of volume V), the
+# boundary nodes represent the compartment:
+#     (V/A) ∂cᵢ/∂t + Jᵢ·ν + (Q/A + q_out) cᵢ = (Q/A + q_in) cᵢ,ₛ + Rᵢ / A
+# with ν the outward normal of the compartment toward the porous medium, Q the rate at which a
+# solution of concentrations cᵢ,ₛ is supplied (deionised water by default), q_out ≥ 0 the mean water
+# flux into the compartment, which overflows, q_in ≥ 0 the mean water flux out of the compartment,
+# which is refilled with the supplied solution, and Rᵢ the production by electrolysis. Rᵢ is computed 
+# from the applied current density or, at a fixed potential, from the computed current.
+# In two dimensions, all nodes along the compartment boundary have the same concentrations
+# as the compartment (see `compartment_equations!`).
 # At an inflow or outflow boundary, the solutes cross the boundary with the water only,
 # J·ν = q_out c − q_in c_in, with q_out ≥ 0 and q_in ≥ 0 the water fluxes out of and into the
 # domain and c_in the concentrations of the inflowing water (zero at an outflow boundary).
@@ -94,11 +93,12 @@ struct NPPData
     boundary::Vector{Int}           # FIXED_BOUNDARY, COMPARTMENT_BOUNDARY, ADVECTIVE_BOUNDARY or CLOSED_BOUNDARY
     bvalues::Matrix{Float64}        # boundary values (unknown × boundary region), see TransportProblem
     fixed_potential::Vector{Bool}   # potential (true) or current density (false)
-    depth::Vector{Float64}          # compartment volume per cross-sectional area V/A (m)
-    flushing::Vector{Float64}       # flushing rate per cross-sectional area Q/A (m s⁻¹)
+    # Electrode compartments, with A the area of the boundary
+    depth::Vector{Float64}          # volume per unit area V/A (m)
+    flushing::Vector{Float64}       # supply rate per unit area Q/A (m s⁻¹)
     production::Matrix{Float64}     # production by electrolysis R/A (mol m⁻² s⁻¹), species × region
-    electrode_current::Vector{Bool} # production from the current of the adjacent edge
-    h_boundary::Vector{Float64}     # length of the edge next to each boundary region (m)
+    electrode_current::Vector{Bool} # production from the computed current
+    compartments::Vector{Vector{Int}}   # nodes of each compartment, empty for the other boundaries
     reference::Int                  # node at which φ = 0 is imposed (0 if a boundary fixes φ)
     # Water flux, set by the flow solution of the model (zero until then). One dimension:
     q_darcy::Base.RefValue{Float64} # Darcy flux (m s⁻¹), constant in time
@@ -113,9 +113,8 @@ struct NPPData
     dispersion::Vector{Union{DispersionModel,Nothing}}  # dispersion model of each domain
     iH::Int                         # indices of H+ and OH- (0 if absent)
     iOH::Int
-    # Water dissociation (see `WaterDissociation`)
-    water_rate::Float64             # rate constant k (m³ mol⁻¹ s⁻¹), zero without the reaction
-    water_Kw::Float64               # ionic product of water K_w (mol² m⁻⁶)
+    # Ionic product of water K_w (mol² m⁻⁶), zero without water dissociation (see `WaterDissociation`)
+    water_Kw::Float64
     # Steady state (see `solve_steady`): nodes at which local electroneutrality replaces the
     # charge balance; empty in the transient problem
     electroneutral::Vector{Bool}
@@ -176,6 +175,13 @@ function set_water_flux!(d::NPPData, flow::WaterFlow2D, u::AbstractMatrix)
         eo = _electroosmotic_flow(flow, u[end, :])
         d.q_elements .+= eo.flux
         d.boundary_flux .+= eo.boundary_flux
+    end
+    # Water can enter a compartment through a part of its boundary and leave it through another
+    # part; the overflow is computed from the mean flux
+    for (ireg, nodes) in enumerate(d.compartments)
+        isempty(nodes) && continue
+        lengths = view(flow.boundary_length, ireg, :)
+        d.boundary_flux[ireg, :] .= sum(view(d.boundary_flux, ireg, :) .* lengths) / sum(lengths)
     end
     for (r, dispersion) in enumerate(d.dispersion)
         dispersion === nothing || set_transverse_dispersion!(d, r, dispersion)
@@ -273,8 +279,11 @@ function edge_flux!(f, u, r, qh, dispersion, d::NPPData)
     iφ = d.nspecies + 1
     Δψ = d.f_RT * (u[iφ, 2] - u[iφ, 1])
     charge_flux = zero(Δψ)
+    u_k, u_l = view(u, :, 1), view(u, :, 2)
     for i in 1:(d.nspecies)
-        f[i] = species_edge_flux(d, i, r, u[i, 1], u[i, 2], Δψ, qh, dispersion(i))
+        f[i] = species_edge_flux(
+            d, i, r, node_concentration(u_k, i, d), node_concentration(u_l, i, d), Δψ, qh, dispersion(i)
+        )
         charge_flux += d.z[i] * f[i]
     end
     if d.formulation == POISSON
@@ -284,52 +293,98 @@ function edge_flux!(f, u, r, qh, dispersion, d::NPPData)
     else
         f[iφ] = u[iφ, 1] - u[iφ, 2]
     end
+    return combine_water_balances!(f, d)
+end
+
+has_water_dissociation(d::NPPData) = d.water_Kw > 0
+
+# Concentrations of H+ and OH- at equilibrium, c_H c_OH = K_w, with the difference E = c_H − c_OH.
+# The larger concentration is computed first, because the other one would be affected by cancellation.
+@inline function water_ions(E, Kw)
+    c = (abs(E) + sqrt(E^2 + 4 * Kw)) / 2
+    return E > 0 ? (c, Kw / c) : (Kw / c, c)
+end
+
+# Concentration of species i at a node with the unknowns u
+@inline function node_concentration(u, i, d::NPPData)
+    has_water_dissociation(d) && (i == d.iH || i == d.iOH) || return u[i]
+    c_H, c_OH = water_ions(u[d.iH], d.water_Kw)
+    return i == d.iH ? c_H : c_OH
+end
+
+# With water dissociation, replace the terms of the balance of H+ by those of the balance of
+# c_H − c_OH, and remove those of OH-
+@inline function combine_water_balances!(f, d::NPPData)
+    if has_water_dissociation(d)
+        f[d.iH] -= f[d.iOH]
+        f[d.iOH] = zero(f[d.iOH])
+    end
     return nothing
 end
 
-function npp_storage!(f, u, node, d::NPPData)
-    n = d.porosity[node.region]
-    for i in 1:(d.nspecies)
-        f[i] = n * u[i]
+# Unknowns of a state, i.e., of the concentrations and the potential (one column per node)
+function state_to_unknowns(state::AbstractMatrix, d::NPPData)
+    U = Matrix{Float64}(state)
+    if has_water_dissociation(d)
+        for u in eachcol(U)
+            u[d.iH] -= u[d.iOH]
+            u[d.iOH] = node_concentration(u, d.iOH, d)
+        end
     end
+    return U
+end
+
+# Replace the unknowns by the concentrations and the potential
+function unknowns_to_state!(U::AbstractMatrix, d::NPPData)
+    if has_water_dissociation(d)
+        for u in eachcol(U)
+            u[d.iH], u[d.iOH] = water_ions(u[d.iH], d.water_Kw)
+        end
+    end
+    return U
+end
+
+function npp_storage!(f, u, node, d::NPPData)
+    storage_terms!(f, u, d.porosity[node.region], d)
+    return nothing
+end
+
+# Storage terms for the volume of water θ per unit volume or area. The unknown in the position of H+
+# is c_H − c_OH with water dissociation, and the equation of OH- then has no storage.
+function storage_terms!(f, u, θ, d::NPPData)
+    for i in 1:(d.nspecies)
+        f[i] = θ * u[i]
+    end
+    has_water_dissociation(d) && (f[d.iOH] = zero(f[d.iOH]))
     return nothing
 end
 
 npp_reaction!(f, u, node, d::NPPData) = node_reaction!(f, u, node.index, node.region, d)
 
-# Reaction terms of node k in a cell of domain r: the rate of water dissociation in the mass
-# balances of H+ and OH-, the charge density in the Poisson equation, local electroneutrality
-# at steady state, and the penalty term that sets φ = 0 at the reference node
+# Terms of node k in a cell of domain r: the equation of c_OH with water dissociation, the charge
+# density in the Poisson equation, local electroneutrality at steady state, and the penalty term
+# that sets φ = 0 at the reference node
 function node_reaction!(f, u, k, r, d::NPPData)
     iφ = d.nspecies + 1
-    if d.water_rate > 0
-        rate = d.porosity[r] * water_dissociation_rate(u, d)
-        f[d.iH] += rate
-        f[d.iOH] += rate
-    end
+    has_water_dissociation(d) && (f[d.iOH] = u[d.iOH] - node_concentration(u, d.iOH, d))
     if d.formulation == POISSON
-        f[iφ] = -d.porosity[r] * sum(d.z[i] * u[i] for i in 1:(d.nspecies))
+        f[iφ] = -d.porosity[r] * charge_density(u, d)
     elseif !isempty(d.electroneutral) && d.electroneutral[k]
         # The penalty factor makes the charge balance of the node negligible, so that
         # electroneutrality replaces it, as the fixed values replace the equations at the
         # boundaries
-        f[iφ] += PENALTY * sum(d.z[i] * u[i] for i in 1:(d.nspecies))
+        f[iφ] += PENALTY * charge_density(u, d)
     end
     k == d.reference && (f[iφ] += PENALTY * u[iφ])
     return nothing
 end
 
-# Rate of water dissociation per unit volume of water, k (c_H c_OH − K_w) (mol m⁻³ s⁻¹),
-# positive for the recombination of H+ and OH-
-water_dissociation_rate(u, d::NPPData) = d.water_rate * (u[d.iH] * u[d.iOH] - d.water_Kw)
+# Charge density Σᵢ zᵢ cᵢ of the pore water, divided by F (mol m⁻³), at a node with the unknowns u
+charge_density(u, d::NPPData) = sum(d.z[i] * node_concentration(u, i, d) for i in 1:(d.nspecies))
 
 function npp_bstorage!(f, u, bnode, d::NPPData)
     ireg = bnode.region
-    if d.boundary[ireg] == COMPARTMENT_BOUNDARY
-        for i in 1:(d.nspecies)
-            f[i] = d.depth[ireg] * u[i]
-        end
-    end
+    d.boundary[ireg] == COMPARTMENT_BOUNDARY && storage_terms!(f, u, d.depth[ireg], d)
     return nothing
 end
 
@@ -346,61 +401,90 @@ function outward_water_flux(d::NPPData, ireg, k)
     return ireg == 1 ? -d.q_water[] : d.q_water[]
 end
 
+# Whether the equations of the compartments differ from those of single nodes: a compartment with
+# several nodes, or with a production that follows from the computed current
+has_compartment_equations(d::NPPData) = any(nodes -> length(nodes) > 1, d.compartments) || any(d.electrode_current)
+
 @doc raw"""
-    electrode_production!(f, u, data)
+    compartment_equations!(R, U, data)
 
-Add to the residual vector `f` the production of H⁺ at the anode and of OH⁻ at the
-cathode by water electrolysis, for the electrode compartments under voltage control and the
-state vector `u`. The electrode current density is set equal to the ionic current density
-through the edge adjacent to the compartment node, ``i = F \sum_j z_j J_j``, so that the
-compartment remains electroneutral. The current density is positive at the anode, where
-the current enters the column.
+Replace the mass balances of the nodes of each electrode compartment in the residual `R` by the
+equations of a well-mixed solution, for the state `U` (both with one row per unknown and one column
+per node). The mass balances of all nodes ``k`` of the compartment are added to that of the first
+node ``m``, and the equations of the other nodes become ``c_{i,k} - c_{i,m} = 0``.
+
+At a fixed potential, the production by water electrolysis follows from the net ionic current from
+the compartment into the porous medium, ``I = F \sum_i z_i \sum_k r_{i,k}``, where ``r_{i,k}`` are the
+residuals of the mass balances. H⁺ is produced at the rate ``I / F`` if ``I > 0`` (anode), and OH⁻ at
+the rate ``-I / F`` if ``I < 0`` (cathode), so that the compartment remains electroneutral. With water
+dissociation, the production in the balance of ``c_\mathrm{H} - c_\mathrm{OH}`` is ``I / F`` in both
+cases.
 """
-function electrode_production!(f, u, d::NPPData)
-    n = d.nspecies + 1
-    nnodes = length(u) ÷ n
-    for ireg in 1:2
-        d.electrode_current[ireg] || continue
-        k, l = ireg == 1 ? (1, 2) : (nnodes - 1, nnodes)   # edge from k to l
-        h = d.h_boundary[ireg]
-        r = d.cell_region[k]
-        uk(s) = u[(k - 1) * n + s]
-        ul(s) = u[(l - 1) * n + s]
-        Δψ = d.f_RT * (ul(n) - uk(n))
-        qh = d.q_water[] * h
-        D_D = d.dispersivity[r] * abs(d.q_water[])
-        current = sum(d.z[s] * species_edge_flux(d, s, r, uk(s), ul(s), Δψ, qh, D_D) for s in 1:(d.nspecies)) / h
-        # Current from the electrode into the column (mol m⁻² s⁻¹ of charge)
-        i = ireg == 1 ? current : -current
-        node = ireg == 1 ? k : l
-        f[(node - 1) * n + d.iH] -= max(i, zero(i))
-        f[(node - 1) * n + d.iOH] -= max(-i, zero(i))
-    end
-    return f
-end
-
-function npp_generic!(f, u, system, d::NPPData)
-    fill!(f, zero(eltype(f)))
-    return electrode_production!(f, u, d)
-end
-
-# Sparsity of `electrode_production!`: rows of H+ and OH- of the compartment node, columns of
-# all unknowns of the two nodes of the adjacent edge
-function npp_generic_sparsity(system)
-    d = system.physics.data
-    n = d.nspecies + 1
-    nnodes = VoronoiFVM.num_dof(system) ÷ n
-    rows, cols = Int[], Int[]
-    for ireg in 1:2
-        d.electrode_current[ireg] || continue
-        k, l = ireg == 1 ? (1, 2) : (nnodes - 1, nnodes)
-        node = ireg == 1 ? k : l
-        for s in (d.iH, d.iOH), j in (k, l), r in 1:n
-            push!(rows, (node - 1) * n + s)
-            push!(cols, (j - 1) * n + r)
+function compartment_equations!(R, U, d::NPPData)
+    for (nodes, electrolysis) in zip(d.compartments, d.electrode_current)
+        isempty(nodes) && continue
+        current = electrolysis ? compartment_current(R, nodes, d) : 0.0
+        m = first(nodes)
+        for k in nodes, i in 1:(d.nspecies)
+            k == m && continue
+            R[i, m] += R[i, k]
+            R[i, k] = U[i, k] - U[i, m]
+        end
+        if electrolysis && has_water_dissociation(d)
+            R[d.iH, m] -= current
+        elseif electrolysis
+            R[d.iH, m] -= max(current, 0.0)
+            R[d.iOH, m] -= max(-current, 0.0)
         end
     end
-    return sparse(rows, cols, trues(length(rows)), n * nnodes, n * nnodes)
+    return R
+end
+
+# Net ionic current from a compartment into the porous medium, divided by F, from the residual `R` of
+# the mass balances of its nodes
+compartment_current(R, nodes, d::NPPData) = sum(balance_charge(i, d) * R[i, k] for i in 1:(d.nspecies), k in nodes)
+
+# Charge number of the mass balance i. With water dissociation, the balance of c_H − c_OH contains the
+# charge of both ions, and the equation in the position of OH- is not a balance.
+balance_charge(i, d::NPPData) = has_water_dissociation(d) && i == d.iOH ? 0.0 : d.z[i]
+
+"""
+    compartment_jacobian(A, currents, data) -> SparseMatrixCSC
+
+Return the Jacobian of the equations modified by [`compartment_equations!`](@ref),
+``P A + C``, from the Jacobian ``A`` of the mass balances. The matrix ``P`` contains the combinations
+of the mass balances, and ``C`` the equations that impose equal concentrations. The vector `currents`
+contains the current of each compartment, whose sign determines the species produced by electrolysis.
+"""
+function compartment_jacobian(A::SparseMatrixCSC, currents, d::NPPData)
+    n = d.nspecies + 1
+    nnodes = size(A, 1) ÷ n
+    water = has_water_dissociation(d)
+    dof(i, k) = (k - 1) * n + i
+    unchanged = trues(n, nnodes)
+    rows, cols, values = Int[], Int[], Float64[]        # P
+    add!(row, col, value) = (push!(rows, row); push!(cols, col); push!(values, value))
+    constraints = (Int[], Int[], Float64[])             # C
+    for (nodes, electrolysis, current) in zip(d.compartments, d.electrode_current, currents)
+        isempty(nodes) && continue
+        m = first(nodes)
+        unchanged[1:(d.nspecies), nodes] .= false
+        for k in nodes, i in 1:(d.nspecies)
+            add!(dof(i, m), dof(i, k), 1.0)
+            if electrolysis
+                z = balance_charge(i, d)
+                add!(dof(d.iH, m), dof(i, k), water || current > 0 ? -z : 0.0)
+                add!(dof(d.iOH, m), dof(i, k), !water && current < 0 ? z : 0.0)
+            end
+            k == m && continue
+            append!.(constraints, ((dof(i, k), dof(i, k)), (dof(i, k), dof(i, m)), (1.0, -1.0)))
+        end
+    end
+    for j in findall(vec(unchanged))
+        add!(j, j, 1.0)
+    end
+    N = n * nnodes
+    return sparse(rows, cols, values, N, N) * A + sparse(constraints..., N, N)
 end
 
 # Terms of the boundary region `ireg`, with q_normal the water flux out of the model. Fixed
@@ -409,20 +493,17 @@ function boundary_terms!(f, u, ireg, q_normal, d::NPPData)
     q_out, q_in = max(q_normal, 0.0), max(-q_normal, 0.0)
     btype = d.boundary[ireg]
     for i in 1:(d.nspecies)
+        c = node_concentration(u, i, d)
         if btype == FIXED_BOUNDARY
-            f[i] += PENALTY * (u[i] - d.bvalues[i, ireg])
+            f[i] += PENALTY * (c - d.bvalues[i, ireg])
         elseif btype == COMPARTMENT_BOUNDARY
-            f[i] += (d.flushing[ireg] + q_out) * u[i] - d.production[i, ireg]
+            Q = d.flushing[ireg]
+            f[i] += (Q + q_out) * c - (Q + q_in) * d.bvalues[i, ireg] - d.production[i, ireg]
         elseif btype == ADVECTIVE_BOUNDARY
-            f[i] += q_out * u[i] - q_in * d.bvalues[i, ireg]
+            f[i] += q_out * c - q_in * d.bvalues[i, ireg]
         end
     end
-    # Water dissociation in the solution of an electrode compartment
-    if btype == COMPARTMENT_BOUNDARY && d.water_rate > 0
-        rate = d.depth[ireg] * water_dissociation_rate(u, d)
-        f[d.iH] += rate
-        f[d.iOH] += rate
-    end
+    combine_water_balances!(f, d)
     iφ = d.nspecies + 1
     if d.fixed_potential[ireg]
         f[iφ] += PENALTY * (u[iφ] - d.bvalues[iφ, ireg])
@@ -484,18 +565,17 @@ medium properties of each domain. The vector `scales` contains the characteristi
 The vector `conditions` contains the boundary condition of each boundary region, and
 `bvalues` the corresponding boundary values, as a matrix with one row per unknown (the
 ``N`` concentrations and the potential) and one column per boundary region. Each column
-contains the concentrations of the reservoir or of the inflowing water, and either the
-potential (V) or the current density applied at the boundary (A m⁻²). The concentrations
-are not used at the other types of boundaries, and the current density is zero at the
-electrically insulating boundaries (inflow, outflow and impermeable boundaries).
+contains the concentrations of the reservoir, of the inflowing water or of the solution supplied to
+the compartment, and either the potential (V) or the current density applied at the boundary
+(A m⁻²). The concentrations are not used at the other types of boundaries, and the current density is
+zero at the electrically insulating boundaries (inflow, outflow and impermeable boundaries).
 
 At electrode compartments, `depth` is the ratio ``V/A`` (m) of the volume ``V`` (m³) of the
-compartment to the cross-sectional area ``A`` (m²), `flushing` is the flushing rate per
+compartment to the area ``A`` (m²) of the boundary, `flushing` is the supply rate per
 unit area ``Q/A`` (m s⁻¹), and `production` is the production by electrolysis per unit area
 ``R/A`` (mol m⁻² s⁻¹), given as a matrix with one row per species and one column per
-region. In the regions where `electrode_current` is true, which correspond to compartments
-under voltage control, the production is instead computed from the current (see
-[`electrode_production!`](@ref)).
+region. In the regions where `electrode_current` is true, the production is instead computed
+from the current (see [`compartment_equations!`](@ref)).
 
 The water flux is uniform on the one-dimensional grid. It is the sum of the Darcy flux
 `data.q_darcy[]` (m s⁻¹), positive in the ``+x`` direction and constant in time, and of the
@@ -507,12 +587,11 @@ the model at the boundary nodes in `data.boundary_flux`, with the transverse
 dispersion coefficients of the triangles in `data.transverse`. These values are zero when
 the problem is assembled, and they are set when the flow of the model is solved (see
 [`solve_flow!`](@ref)). If `reference` is positive, the potential is set to zero at the node
-with this index. Electrode compartments are implemented on one-dimensional grids only.
+with this index.
 
-If `water_dissociation` is specified using [`WaterDissociation`](@ref), the reaction rate is 
-included as a source term in the mass balances of H⁺ and OH⁻ at every node and in the electrode 
-compartments. Both H+ and OH- must therefore be included in `species`.
-
+If `water_dissociation` is specified using [`WaterDissociation`](@ref), H⁺ and OH⁻ are at equilibrium
+at every node and in the electrode compartments. The unknown stored in the position of H⁺ is then
+``c_\mathrm{H} - c_\mathrm{OH}``. Both H+ and OH- must be included in `species`.
 """
 function TransportProblem(
     grid::ExtendableGrid,
@@ -554,7 +633,7 @@ function TransportProblem(
         Vector{Float64}(flushing),
         Matrix{Float64}(production),
         Vector{Bool}(electrode_current),
-        one_dimensional ? [x[2] - x[1], x[end] - x[end - 1]] : Float64[],
+        [b isa Compartment ? _boundary_nodes(grid, j) : Int[] for (j, b) in enumerate(conditions)],
         Int(reference),
         Ref(0.0),
         one_dimensional ? zeros(ncells) : Float64[],
@@ -567,19 +646,27 @@ function TransportProblem(
         [m.dispersion for m in media],
         index("H+"),
         index("OH-"),
-        water_dissociation === nothing ? 0.0 : water_dissociation.rate,
         water_dissociation === nothing ? 0.0 : ionic_product(water_dissociation),
         Bool[],
     )
     geometry = one_dimensional ? x : residual_geometry(grid)
-    return TransportProblem(npp_system(grid, data), data, Vector{Float64}(scales), geometry)
+    scales = Vector{Float64}(scales)
+    if has_water_dissociation(data)
+        ions = [data.iH, data.iOH]
+        scales[ions] .= max(maximum(scales[ions]), sqrt(data.water_Kw))
+    end
+    return TransportProblem(npp_system(grid, data), data, scales, geometry)
 end
 
-# VoronoiFVM system of the Nernst–Planck equations with the callback data `data`. The
-# production at compartments under voltage control couples the compartment node with its
-# neighbour; it is assembled by VoronoiFVM as a generic operator.
+# Nodes of the boundary region `region`, in ascending order
+function _boundary_nodes(grid::ExtendableGrid, region)
+    bnodes, bregions = grid[BFaceNodes], grid[BFaceRegions]
+    return sort(unique(Int(k) for f in eachindex(bregions) if bregions[f] == region for k in view(bnodes, :, f)))
+end
+
+# VoronoiFVM system of the Nernst–Planck equations with the callback data `data`. It contains the
+# mass balances of all nodes; the equations of the compartments are modified by `ode_function`.
 function npp_system(grid::ExtendableGrid, data::NPPData)
-    generic = any(data.electrode_current) ? (; generic=npp_generic!, generic_sparsity=npp_generic_sparsity) : (;)
     return VoronoiFVM.System(
         grid;
         species=collect(1:(data.nspecies + 1)),
@@ -590,7 +677,6 @@ function npp_system(grid::ExtendableGrid, data::NPPData)
         bstorage=npp_bstorage!,
         data=data,
         unknown_storage=:dense,
-        generic...,
     )
 end
 
@@ -629,11 +715,7 @@ the sparsity pattern of the Jacobian is determined from the state `u0` at time `
 """
 function ode_function(problem::TransportProblem, u0::AbstractMatrix, t0)
     nunknowns = size(u0, 1)
-    # Only the warnings of VoronoiFVM are shown: with voltage-controlled compartments, it
-    # also reports the time required to prepare the generic operator
-    state = with_logger(MinLevelLogger(current_logger(), Logging.Warn)) do
-        return VoronoiFVM.SystemState(problem.system)
-    end
+    state = VoronoiFVM.SystemState(problem.system)
     # Detect the Jacobian sparsity pattern at a state with positive concentrations. Where all
     # concentrations vanish, the flux derivatives with respect to the potential also vanish,
     # and the corresponding nonzero entries would be missed.
@@ -645,7 +727,31 @@ function ode_function(problem::TransportProblem, u0::AbstractMatrix, t0)
     # Jacobian evaluations, the residual is computed separately (see `residual!`).
     workspace = ResidualWorkspace(nunknowns)
     rhs!(du, u, p, t) = (residual!(du, u, problem, workspace); du .*= -1; nothing)
-    f = SciMLBase.ODEFunction(rhs!; jac=vfvm.jac, jac_prototype=vfvm.jac_prototype, mass_matrix=vfvm.mass_matrix)
+    d = problem.data
+    if !has_compartment_equations(d)
+        f = SciMLBase.ODEFunction(rhs!; jac=vfvm.jac, jac_prototype=vfvm.jac_prototype, mass_matrix=vfvm.mass_matrix)
+        return state, f
+    end
+
+    # Equations of the compartments (see `compartment_equations!`): the Jacobian and the residual of
+    # the mass balances are computed by VoronoiFVM, with the opposite sign of the Jacobian
+    A = copy(vfvm.jac_prototype.cscmatrix)
+    function jac!(J, u, p, t)
+        vfvm.jac(A, u, state, t)
+        R = reshape(VoronoiFVM.dofs(state.residual), nunknowns, :)
+        currents = [isempty(nodes) ? 0.0 : compartment_current(R, nodes, d) for nodes in d.compartments]
+        J .= .-compartment_jacobian(-A, currents, d)
+        return nothing
+    end
+    # Entries of the Jacobian for both directions of the current
+    prototype = sum(abs.(compartment_jacobian(A, fill(i, length(d.compartments)), d)) for i in (1.0, -1.0))
+    # The storage terms of the nodes of each compartment are added, as their mass balances
+    storage = reshape(copy(diag(vfvm.mass_matrix)), nunknowns, :)
+    for nodes in d.compartments, k in Iterators.drop(nodes, 1), i in 1:(d.nspecies)
+        storage[i, first(nodes)] += storage[i, k]
+        storage[i, k] = 0.0
+    end
+    f = SciMLBase.ODEFunction(rhs!; jac=jac!, jac_prototype=prototype, mass_matrix=Diagonal(vec(storage)))
     return state, f
 end
 
@@ -697,7 +803,7 @@ function residual!(r, u, problem::TransportProblem{Vector{Float64}}, w::Residual
         @views boundary_terms!(w.f, U[:, j], ireg, outward_water_flux(d, ireg, j), d)
         @views R[:, j] .+= w.f
     end
-    electrode_production!(r, u, d)
+    compartment_equations!(R, U, d)
     return r
 end
 
@@ -737,6 +843,7 @@ function residual!(r, u, problem::TransportProblem{<:NamedTuple}, w::ResidualWor
         @views boundary_terms!(w.f, U[:, k], ireg, d.boundary_flux[ireg, k], d)
         @views R[:, k] .+= (bfacelengths[f] / 2) .* w.f
     end
+    compartment_equations!(R, U, d)
     return r
 end
 
@@ -747,16 +854,17 @@ Return a copy of the state `u0` (one row per unknown, one column per node) in wh
 potential is computed by [`solve_potential!`](@ref) at time `t0`.
 """
 function solve_potential(problem::TransportProblem, u0::AbstractMatrix, t0=0.0)
-    state, f = ode_function(problem, u0, t0)
-    u = solve_potential!(vec(Matrix{Float64}(u0)), problem, f, state, t0)
-    return reshape(u, size(u0))
+    U = state_to_unknowns(u0, problem.data)
+    state, f = ode_function(problem, U, t0)
+    solve_potential!(vec(U), problem, f, state, t0)
+    return unknowns_to_state!(U, problem.data)
 end
 
 """
     solve_potential!(u, problem, f, state, t) -> u
 
-Solve the potential equation by Newton iteration for the concentrations in the state vector
-`u`, and replace the potential in `u` by the solution. With the Poisson formulation, the
+Solve the potential equation by Newton iteration for the concentrations given by the vector of
+unknowns `u`, and replace the potential in `u` by the solution. With the Poisson formulation, the
 equation is not solved, and the potential computed by the time integration is retained.
 """
 function solve_potential!(u, problem::TransportProblem, f, state, t; maxiters=50)
@@ -836,16 +944,19 @@ function solve_transport(
     algorithm = time_integrator(solver)
     t = collect(Float64, times)
     nunknowns, nnodes = size(u0)
-    update_water_flux!(problem.data, u0)
-    state, f = ode_function(problem, u0, t[1])
-    u_start = solve_potential!(vec(Matrix{Float64}(u0)), problem, f, state, t[1])
+    U = state_to_unknowns(u0, problem.data)
+    update_water_flux!(problem.data, U)
+    state, f = ode_function(problem, U, t[1])
+    u_start = solve_potential!(vec(U), problem, f, state, t[1])
     update_water_flux!(problem.data, u_start)
     water_update = electroosmosis_varies(problem.data)
     prob = SciMLBase.ODEProblem(f, u_start, (t[1], t[end]), state)
     atol = repeat(problem.scales .* abstol, nnodes)
     atol[nunknowns:nunknowns:end] .= Inf   # potential excluded from the error control
-    # Lower bound of each unknown: −abstol for the concentrations, none for the potential
-    lower = [mod1(k, nunknowns) < nunknowns ? -atol[k] : -Inf for k in eachindex(atol)]
+    # Lower bound of each unknown: −abstol for the concentrations, none for the potential and for
+    # c_H − c_OH (water dissociation)
+    lower = -atol
+    has_water_dissociation(problem.data) && (lower[(problem.data.iH):nunknowns:end] .= -Inf)
     outofdomain(u, p, t) = any(u[k] < lower[k] for k in eachindex(u))
     report = Progress(t[1], t[end])
     sol = SciMLBase.solve(
@@ -871,7 +982,10 @@ function solve_transport(
     )
     SciMLBase.successful_retcode(sol) ||
         error("The time integration stopped at t = $(sol.t[end]) s (return code $(sol.retcode))")
-    return [reshape(solve_potential!(u, problem, f, state, tk), nunknowns, nnodes) for (u, tk) in zip(sol.u, sol.t)]
+    return map(sol.u, sol.t) do u, tk
+        solve_potential!(u, problem, f, state, tk)
+        return unknowns_to_state!(reshape(u, nunknowns, nnodes), problem.data)
+    end
 end
 
 @doc raw"""
@@ -920,8 +1034,10 @@ function solve_steady(
         return nothing
     end
     newton = SteadyNewton(npp_system(problem.system.grid, data), problem.scales, nnodes)
+    # c_H − c_OH may be negative, and c_OH is computed from it (water dissociation)
+    has_water_dissociation(d) && (reshape(newton.concentration, nunknowns, :)[[d.iH, d.iOH], :] .= false)
     # Initial state, without negative concentrations
-    u = vec(Matrix{Float64}(u0))
+    u = vec(state_to_unknowns(u0, d))
     u[newton.concentration] .= max.(u[newton.concentration], 0.0)
     report = Progress(0.0, 1.0)
     set_coefficients!(0.0)
@@ -970,13 +1086,13 @@ function solve_steady(
         iterations,
         time() - report.start
     )
-    return reshape(u, nunknowns, nnodes)
+    return unknowns_to_state!(reshape(u, nunknowns, nnodes), d)
 end
 
 # Data required by Newton's method for the steady-state solution: the VoronoiFVM system
 # with the steady-state callback data, the linear solver (UMFPACK), a characteristic
-# scale for each unknown, and a mask identifying the concentrations in the
-# state vector.
+# scale for each unknown, and a mask identifying the unknowns that are required to be
+# non-negative (the concentrations).
 struct SteadyNewton{S,C}
     system::S
     linear::C
@@ -1005,10 +1121,10 @@ The step of each iteration is the Newton update multiplied by a factor ``\alpha 
 The factor is reduced so that no concentration falls below ``-\epsilon s_k``, where
 ``s_k`` is the characteristic scale of the unknown and ``\epsilon = 10^{-10}``: each
 concentration moves at most 99 % of the way to this bound (fraction to the boundary). The
-equations have non-physical solutions with negative concentrations; for example, the
-equilibrium of water dissociation, ``c_\mathrm{H} c_\mathrm{OH} = K_w``, is also satisfied
-by two negative concentrations. Starting from non-negative concentrations, the iteration
-remains on the physical branch. The factor is further limited by `damping`, which is
+equations can have non-physical solutions with negative concentrations; starting from
+non-negative concentrations, the iteration remains on the physical branch. With water
+dissociation, the limit does not apply to H⁺ and OH⁻, whose concentrations are computed from
+their difference and are always positive. The factor is further limited by `damping`, which is
 multiplied by 1.5 at each iteration up to 1. The iteration has converged when the full
 Newton update is smaller than `tolerance` times the scales of all unknowns.
 """
