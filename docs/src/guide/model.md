@@ -16,7 +16,7 @@ and each boundary with its boundary condition.
 
 Currently, SimEK provides two model types: the one-dimensional [`Model1D`](@ref), and the two-dimensional 
 [`Model2D`](@ref), where concentrations are assumed uniform in the third direction. 
-[`Model2D`](@ref) does not yet support electrode compartments or coupling with PhreeqcRM. 
+[`Model2D`](@ref) does not yet support coupling with PhreeqcRM. 
 
 All quantities are expressed in SI units, with concentrations given in mol/m³ of pore water.
 
@@ -363,13 +363,24 @@ A [`Reservoir`](@ref) imposes a fixed solution composition, as a reservoir of in
 volume. 
 
 A [`Compartment`](@ref) represents a finite volume of solution adjacent to an
-electrode, whose composition changes with the fluxes exchanged with the column and with
-water electrolysis. Electrode compartments require the cross-sectional area of the column,
-`Geometry1D(; area)`, which is used to convert the volumes and flushing rates of the
-compartments into quantities per unit cross-sectional area. The H⁺ and OH⁻ ions produced by
-electrolysis must be included among the transported species. Under voltage control, both
+electrode. Its composition evolves through species exchange with the porous medium and water electrolysis. The volume (m³) and the flow rate (m³ s⁻¹) of a compartment refer to the whole
+system. The model therefore requires the cross-sectional area of the column, `Geometry1D(; area)`, or,
+in two dimensions, the `thickness` of [`Geometry2D`](@ref) (1 m by default). The H⁺ and OH⁻ ions
+produced by electrolysis must be included among the transported species. Under voltage control, both
 ions must be included, because the anode is identified from the direction of the computed
 current.
+
+A solution can be supplied to a compartment at the rate `flow`, for example to control the pH or to
+deliver reactants. Its composition is specified with the keyword `supply`; by default, deionised water
+is supplied. In the following example, hydrochloric acid is supplied to the cathode compartment:
+
+```julia
+cathode = Compartment(Dict("Na+" => 10.0, "Cl-" => 10.0); volume=1.0e-4, potential=0.0,
+                      flow=1.0e-8, supply=Dict("H+" => 10.0, "Cl-" => 10.0))
+```
+
+The neutralisation of the OH⁻ produced at the cathode is computed only if the model includes
+[`WaterDissociation`](@ref) or is coupled with PhreeqcRM (see [Reactions](@ref reactions-guide)).
 
 At an [`Inflow`](@ref) boundary, water enters the column with a constant composition, and the
 total flux of each species is specified according to the Danckwerts boundary condition. 
@@ -379,12 +390,12 @@ by advection only, as in a column experiment where the effluent is collected. Th
 directed into the column at an inflow boundary and out of the column at an outflow boundary. 
 No electric current crosses [`Inflow`](@ref), [`Outflow`](@ref) or impermeable boundaries. 
 
-In two dimensions, all types except [`Compartment`](@ref) are available, and the specified
-compositions, heads, water fluxes, potentials and current densities are assumed uniform along each
-boundary. In the section defined above, for example, a tracer
-solution enters through `source` and the background solution through the rest of the left
-boundary, with the same water flux, and the water leaves through the right boundary; the
-bottom and top boundaries are impermeable:
+In two dimensions, the specified compositions, heads, water fluxes, potentials and current densities
+are assumed uniform along each boundary. 
+
+In this example, a tracer solution enters through `source` and the background solution through 
+the rest of the left boundary, with the same water flux, and the water leaves through the right 
+boundary; the bottom and top boundaries are impermeable:
 
 ```julia
 background, tracer = Dict("Na+" => 0.1, "Cl-" => 0.1), Dict("Na+" => 1.0, "Cl-" => 1.0)
@@ -399,6 +410,16 @@ to internal boundaries. For instance:
 electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
 boundaries = (anode=Reservoir(electrolyte; potential=20.0), cathode=Reservoir(electrolyte; potential=0.0))
 ```
+
+If the composition of the solution in the electrode wells changes with time, a [`Compartment`](@ref) is
+used instead:
+
+```julia
+boundaries = (anode=Compartment(electrolyte; volume=1.0e-3, potential=20.0),
+              cathode=Compartment(electrolyte; volume=1.0e-3, potential=0.0))
+```
+
+A compartment boundary must not be adjacent to a `Reservoir` boundary or to another `Compartment` boundary.
 
 
 ### Operating modes
