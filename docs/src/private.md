@@ -19,7 +19,8 @@ SimEK.steady_newton!
 SimEK.ode_function
 SimEK.residual!
 SimEK.update_water_flux!
-SimEK.electrode_production!
+SimEK.compartment_equations!
+SimEK.compartment_jacobian
 SimEK.SOLVERS
 SimEK.PROGRESS_INTERVAL
 ```

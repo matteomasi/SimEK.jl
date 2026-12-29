@@ -50,7 +50,7 @@ In SimEK, these processes are described and coupled as follows:
 - **geochemical reactions**, including equilibrium reactions and kinetically controlled processes, 
   computed through [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm) (see
   [Coupling with geochemical reactions](@ref coupling)). When PhreeqcRM is not used, 
-  water dissociation can still be included as a built-in kinetic reaction ([`WaterDissociation`](@ref)).
+  water dissociation can still be included as a built-in equilibrium reaction ([`WaterDissociation`](@ref)).
 
 The interactions among these processes result in a **nonlinear and strongly coupled system of 
 partial differential equations (PDEs)**.
@@ -160,12 +160,12 @@ The following table summarises the main features of SimEK and their implementati
 | Mechanical dispersion (dispersivity or compound-specific model) | implemented |
 | PhreeqcRM coupling (only 1D) | implemented |
 | Built-in water dissociation reaction | implemented |
-| Boundary conditions (concentration): Dirichlet, and electrode compartments with electrolysis | implemented |
+| Boundary conditions (concentration): Dirichlet, and electrode compartments with electrolysis and supply of a solution | implemented |
 | Inflow, outflow and impermeable boundaries (no current, no flow) | implemented |
 | Inflow boundaries in models with geochemical reactions | implemented |
 | Steady-state simulations | implemented |
 | Results extraction at specified points, VTK output and plotting | implemented |
-| Electrode compartments and PhreeqcRM coupling in `Model2D` | not implemented |
+| PhreeqcRM coupling in `Model2D` | not implemented |
 | Water-flux boundary condition combined with electroosmosis in `Model1D` | not implemented |
 | `Model3D` | not implemented |
 
