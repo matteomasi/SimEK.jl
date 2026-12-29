@@ -17,6 +17,9 @@ version 1.0.0, a minor version may contain breaking changes.
   and the component `electroosmosis` of `species_flux` are now available in two dimensions.
 - In `Geometry2D`: added internal boundaries, such as electrodes and wells, that can be defined with  `add_boundary!` with a `Rectangle` or the new shape `Circle2D`.
 - Triangular grids can be refined toward the internal boundaries, using the keywords `h_min` and `growth` of `mesh`.
+- In `Model2D`: electrode compartments (`Compartment`), which can also represent electrode wells inside the model.
+- `Compartment`: the keyword `supply` specifies the composition of the solution supplied at the rate `flow`, for example 
+  to control the pH or to deliver reactants. By default, deionised water is supplied, as before.
 - `head(model, t)` now includes the pressure induced by electroosmosis.
 - `darcy_head` returns the hydraulic head due to Darcy flow.
 - In `Model1D`: `steady_state!` can now be used with electroosmotic flow under an applied current density, and in columns 
@@ -30,6 +33,9 @@ version 1.0.0, a minor version may contain breaking changes.
   `set_logging(; level=:warn, progress=false)`.
 - **Breaking change:** `head(model)` now returns the hydraulic head at steady state, including the pressure induced by 
   electroosmosis. The head due to Darcy flow, previously returned by `head(model)`, is returned by `darcy_head(model)`.
+- **Breaking change:** `WaterDissociation` now assumes local equilibrium between H⁺ and OH⁻, and its keyword `rate` has been 
+  removed. The specified concentrations of H⁺ and OH⁻ are adjusted to equilibrium. Simulations now are faster, 
+  particularly in two dimensions.
 - Simulation messages are now handled through Julia's logging system.
 - When SimEK is loaded, VoronoiFVM output is routed through Julia's logging system instead of being printed directly.
 

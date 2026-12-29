@@ -36,7 +36,7 @@ In SimEK, the coupled problem is formulated as follows:
 - **Water flow** is driven by hydraulic gradients (Darcy flow) and by the electric field (electroosmosis). The resulting water flux contributes to the advective transport of dissolved species.
 - **Species transport** is described by the Nernst–Planck equations, which account for diffusion, electromigration and advection, as well as mechanical dispersion.
 - **Electric potential** is calculated either from Poisson's equation, the charge-conservation equation (local electroneutrality assumption), or, for simplified cases, Laplace's equation. 
-- **Geochemical reactions** are simulated through the coupling with [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm). Models can run also without the coupling, in this case water dissociation can be included as a built-in kinetic reaction.
+- **Geochemical reactions** are simulated through the coupling with [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm). Models can run also without the coupling, in this case water dissociation can be included as a built-in equilibrium reaction.
 
 
 The coupling among these processes results in a nonlinear system of partial differential equations (PDEs). SimEK discretises the equations in space using the Voronoi finite volume method implemented in [VoronoiFVM.jl](https://github.com/WIAS-PDELib/VoronoiFVM.jl), with Nernst–Planck fluxes approximated by the Scharfetter–Gummel scheme.
@@ -63,17 +63,17 @@ The capabilities include:
 - two-dimensional tensor-product or triangular grids;
 - circular or rectangular electrodes and wells inside a two-dimensional domain;
 - computation of the electric potential from charge conservation under the local electroneutrality assumption (`Electroneutrality()`), from Poisson's equation (`Poisson()`), or under the assumption of a spatially uniform electrical conductivity (`Laplace()`);
-- boundary conditions representing reservoirs with a fixed solution composition (`Reservoir`) or well-mixed electrode compartments in which water electrolysis occurs (`Compartment`);
+- boundary conditions representing reservoirs with a fixed solution composition (`Reservoir`) or well-mixed electrode compartments in which water electrolysis occurs and to which a solution can be supplied (`Compartment`);
 - inflow (`Inflow`), outflow (`Outflow`) and no-flux (`NoFlux`) boundary conditions;
 - voltage-controlled, current-controlled and no-applied-voltage/current operating modes (the latter accounts for Coulombic interactions only);
 - electroosmosis and pressure-driven Darcy flow;
 - mechanical dispersion, longitudinal in one dimension and longitudinal/transverse in two dimensions, described either by dispersivities or by a compound-specific model;
 - geochemical reactions computed with [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm);
-- built-in water dissociation as a kinetic reaction (`WaterDissociation`), in models without PhreeqcRM;
+- built-in water dissociation as an equilibrium reaction (`WaterDissociation`), in models without PhreeqcRM;
 - direct computation of the steady state (`steady_state!`), using Newton's method, for models without PhreeqcRM or electrode compartments;
 - export of two-dimensional results to VTK files (`write_vtk`) and generation of contour plots using Plots.jl.
 
-Electrode compartments and coupling with PhreeqcRM are not yet implemented in `Model2D`. `Model3D` is not implemented yet.
+Coupling with PhreeqcRM is not yet implemented in `Model2D`. `Model3D` is not implemented yet.
 
 The documentation is available at [https://matteomasi.github.io/SimEK.jl/stable/](https://matteomasi.github.io/SimEK.jl/stable/).
 
