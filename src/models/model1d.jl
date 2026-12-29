@@ -1,6 +1,5 @@
-# One-dimensional model: columns and laboratory cells.
+# One-dimensional model
 
-# Supertype of the models, for the result functions that do not depend on the dimension
 abstract type AbstractModel end
 
 @doc raw"""
@@ -186,7 +185,7 @@ mutable struct Model1D <: AbstractModel
     temperature::Float64
     potential::PotentialModel
     boundaries::Vector{BoundaryCondition}
-    reactions::Union{Nothing,Vector{KineticReaction},PhreeqcRM}
+    reactions::Union{Nothing,Vector{BuiltInReaction},PhreeqcRM}
     problem::TransportProblem
     chemistry::Union{Coupling,Nothing}
     state::Matrix{Float64}
@@ -226,8 +225,10 @@ function Model1D(
     # Concentrations at the nodes (species × nodes); the nodes of reservoirs and compartments
     # have the compositions of the boundaries
     if reactions isa PhreeqcRM
-        coupling, species, c, c_boundaries = _chemistry(species, initial, conditions, domains, grid, reactions)
-        conditions = [_resolved(b, species, cb) for (b, cb) in zip(conditions, c_boundaries)]
+        coupling, species, c, supplied = _chemistry(species, initial, conditions, domains, grid, reactions)
+        conditions = [
+            _resolved(b, species, c[:, bnodes[j]], get(supplied, j, nothing)) for (j, b) in enumerate(conditions)
+        ]
     else
         species isa AbstractVector{Species} || throw(ArgumentError("`species` must be a vector of Species"))
         any(_phreeqc_boundary, conditions) &&
@@ -241,28 +242,24 @@ function Model1D(
     end
     names = [s.name for s in species]
     allunique(names) || throw(ArgumentError("Species names must be unique"))
-    inflow = [
-        b isa Inflow ? concentration_vector(species, b.concentrations) : zeros(length(species)) for b in conditions
-    ]
+    inflow = [concentration_vector(species, supplied_concentrations(b)) for b in conditions]
     _check_electroneutrality(species, c, inflow, conditions, domains, grid)
     scales = _scales(c, inflow, temperature)
 
-    # Boundary values: concentrations of the reservoirs, compartments and inflows, and the
-    # potential or the applied current density
-    bvalues = zeros(length(species) + 1, length(conditions))
-    for (j, b) in enumerate(conditions)
-        b isa Union{Reservoir,Compartment} && (bvalues[1:(end - 1), j] = c[:, bnodes[j]])
-        b isa Inflow && (bvalues[1:(end - 1), j] = inflow[j])
-        bvalues[end, j] = fixed_potential(b) ? b.potential : applied_current_density(b)
-    end
-    depth, flushing, production, electrode_current = _compartments(species, conditions, grid.geometry.area)
+    area = grid.geometry.area
+    any(b -> b isa Compartment, conditions) &&
+        area === nothing &&
+        throw(
+            ArgumentError("Electrode compartments require the cross-sectional area of the column, `Geometry1D(; area)`")
+        )
+    depth, flushing, production, electrode_current = _compartments(species, conditions, fill(area, 2))
     problem = TransportProblem(
         grid.grid,
         species,
         media,
         potential,
         conditions,
-        bvalues,
+        _boundary_values(species, conditions, inflow),
         scales;
         temperature,
         depth,
@@ -312,6 +309,19 @@ function _scales(c, inflow, temperature)
     cmax = vec(maximum(reduce(hcat, inflow; init=c); dims=2))
     floor_c = 1.0e-9 * max(maximum(cmax), 1.0)
     return vcat(max.(cmax, floor_c), GAS_CONSTANT * temperature / FARADAY)
+end
+
+# Create the matrix of the boundary values, with one column per boundary.
+# Each column contains the concentrations of the species, followed by the potential or the applied
+# current density. The concentrations are those of the reservoir or, at the other boundaries, those
+# of the entering water (`inflow`).
+function _boundary_values(species, conditions, inflow)
+    bvalues = zeros(length(species) + 1, length(conditions))
+    for (j, b) in enumerate(conditions)
+        bvalues[1:(end - 1), j] = b isa Reservoir ? concentration_vector(species, b.concentrations) : inflow[j]
+        bvalues[end, j] = fixed_potential(b) ? b.potential : applied_current_density(b)
+    end
+    return bvalues
 end
 
 # Value of a property in each domain of the grid, in the order of domain_names(grid): one
@@ -376,21 +386,25 @@ function _check_electroneutrality(species, c, inflow, conditions, domains, grid)
         throw(ArgumentError("The $label is not electroneutral (relative charge imbalance $imbalance)"))
     end
     for (j, b) in enumerate(conditions)
-        b isa Inflow || continue
+        b isa Union{Inflow,Compartment} || continue
         imbalance = charge_imbalance(species, inflow[j])
         imbalance <= 1.0e-8 || throw(
             ArgumentError(
-                "The composition of the inflow at the boundary $(repr(grid.boundaries[j])) is not electroneutral " *
-                "(relative charge imbalance $imbalance)",
+                "The composition of the $(b isa Inflow ? "inflow" : "supply") at the boundary " *
+                "$(repr(grid.boundaries[j])) is not electroneutral (relative charge imbalance $imbalance)",
             ),
         )
     end
     return nothing
 end
 
-# PhreeqcRM cells at the nodes, transported species, their concentrations at the nodes, and
-# their concentrations at each boundary: those of the boundary node, or those of the inflowing
-# water at an inflow boundary
+# Initialise PhreeqcRM with one cell per node, and compute the initial concentrations.
+# Returns:
+# - `coupling`: the PhreeqcRM cells and the data used to couple them with transport
+# - `transported`: the transported species
+# - `c`: the initial concentrations of these species at the nodes
+# - `supplied`: their concentrations in the water entering at the boundaries (see
+#   `_supplied_concentrations`)
 function _chemistry(species, initial, conditions, domains, grid, reactions::PhreeqcRM)
     initial isa NamedTuple ||
         throw(ArgumentError("In a model coupled with PhreeqcRM, `initial` contains the numbers of PHREEQC definitions"))
@@ -412,32 +426,28 @@ function _chemistry(species, initial, conditions, domains, grid, reactions::Phre
     chemistry = Chemistry(nnodes; database, input, initial=node_conditions(definitions), threads)
     transported, columns = select_species(chemistry, species)
     c = Matrix(transpose(species_concentrations(chemistry)[:, columns]))
-    c_boundaries = [c[:, k] for k in bnodes]
-    for (j, c_in) in _inflow_concentrations(reactions, conditions, transported)
-        c_boundaries[j] = c_in
-    end
+    supplied = _supplied_concentrations(reactions, conditions, transported)
     # Nodes whose concentrations change by the reactions: all nodes except those of the
     # reservoirs
     nodes = setdiff(1:nnodes, [k for (b, k) in zip(conditions, bnodes) if b isa Reservoir])
     coupling = Coupling(chemistry, columns, nodes, [_selected_output(chemistry)])
-    return coupling, transported, c, c_boundaries
+    return coupling, transported, c, supplied
 end
 
-# Concentrations of the transported species in the water that enters through each inflow
-# boundary, as pairs of the boundary index and the concentrations. They are computed in a
-# separate PhreeqcRM instance with one cell per inflow boundary, which contains the solution
-# of the boundary; the concentrations are therefore converted in the same way as at the
-# nodes.
-function _inflow_concentrations(reactions::PhreeqcRM, conditions, species)
-    inflows = findall(b -> b isa Inflow, conditions)
-    isempty(inflows) && return Pair{Int,Vector{Float64}}[]
-    solutions = [inflow_solution(conditions[j]) for j in inflows]
+# Compute the concentrations of the transported species in the PHREEQC solutions that enter at the
+# boundaries: the inflowing water (`Inflow`) and the solution supplied to a `Compartment`.
+# Returns a dictionary with the index of the boundary as key.
+# A separate PhreeqcRM instance is used, with one cell per solution.
+function _supplied_concentrations(reactions::PhreeqcRM, conditions, species)
+    solutions = supplied_solution.(conditions)
+    supplied = findall(!isnothing, solutions)
+    isempty(supplied) && return Dict{Int,Vector{Float64}}()
     (; database, input) = reactions
-    chemistry = Chemistry(length(inflows); database, input, initial=(solution=solutions,))
+    chemistry = Chemistry(length(supplied); database, input, initial=(solution=Int.(solutions[supplied]),))
     try
         c = species_concentrations(chemistry)
         columns = [findfirst(==(s.name), chemistry.species) for s in species]
-        return [j => c[i, columns] for (i, j) in enumerate(inflows)]
+        return Dict(j => c[i, columns] for (i, j) in enumerate(supplied))
     finally
         close(chemistry)
     end
@@ -461,23 +471,27 @@ _phreeqc_boundary(b::Union{Reservoir,Inflow}) = b.solution !== nothing
 _phreeqc_boundary(b::Compartment) = b.initial !== nothing
 _phreeqc_boundary(::Union{Outflow,NoFlux}) = false
 
-# Boundary condition with the initial concentrations computed by PhreeqcRM
-function _resolved(b::Reservoir, species, c)
-    concentrations = Dict(s.name => ci for (s, ci) in zip(species, c))
-    return Reservoir(concentrations, b.solution, b.potential, b.current_density, b.head)
+# Replace the PHREEQC solution numbers of a boundary condition by the computed concentrations:
+# - `c`: concentrations at the boundary node
+# - `c_supplied`: concentrations in the entering water (`nothing` for deionised water)
+_composition(species, c) = Dict{String,Float64}(s.name => ci for (s, ci) in zip(species, c))
+_composition(species, ::Nothing) = Dict{String,Float64}()
+
+function _resolved(b::Reservoir, species, c, c_supplied)
+    return Reservoir(_composition(species, c), b.solution, b.potential, b.current_density, b.head)
 end
 
-function _resolved(b::Compartment, species, c)
-    concentrations = Dict(s.name => ci for (s, ci) in zip(species, c))
-    return Compartment(concentrations, b.initial, b.volume, b.flow, b.potential, b.current_density, b.head)
+function _resolved(b::Compartment, species, c, c_supplied)
+    composition, supply = _composition(species, c), _composition(species, c_supplied)
+    (; initial, volume, flow, supply_solution, potential, current_density, head) = b
+    return Compartment(composition, initial, volume, flow, supply, supply_solution, potential, current_density, head)
 end
 
-function _resolved(b::Inflow, species, c)
-    concentrations = Dict(s.name => ci for (s, ci) in zip(species, c))
-    return Inflow(concentrations, b.solution, b.water_flux, b.head)
+function _resolved(b::Inflow, species, c, c_supplied)
+    return Inflow(_composition(species, c_supplied), b.solution, b.water_flux, b.head)
 end
 
-_resolved(b::Union{Outflow,NoFlux}, species, c) = b
+_resolved(b::Union{Outflow,NoFlux}, species, c, c_supplied) = b
 
 # Check that the boundary conditions and the media determine the water flow in the column
 # (see `_water_flow`). The direction of the flow at inflow and outflow boundaries is checked
@@ -570,37 +584,46 @@ function _water_flow(media, regions, x, conditions)
     return q_D, weights, heads
 end
 
-# Compartment volume and flushing rate per cross-sectional area, and production by water
-# electrolysis (species × boundary). Under current control, the current density i applied at
-# one boundary is positive where it flows into the column (anode); the current is the same at
-# the other boundary (cathode). Under voltage control, the production follows from the
-# computed current (`electrode_current`), and both H+ and OH- are required. Without applied
-# current, there is no electrolysis.
-function _compartments(species, conditions, area)
+# Compute the parameters of the electrode compartments, per unit area of their boundaries.
+# `areas` contains the area of each boundary (m²).
+# Returns, for each boundary:
+# - `depth`: volume of the compartment
+# - `flushing`: supply rate of the solution
+# - `production`: production of H+ or OH- by electrolysis, if the current is known
+# - `electrode_current`: true if the production is computed from the current during the simulation
+#
+# The current is known where it is applied. If there are only two electrodes, it is also known at the
+# second one, because the same current flows through both. The current density is positive at the
+# anode, where the current flows into the porous medium.
+function _compartments(species, conditions, areas)
     nb = length(conditions)
     depth, flushing, production = zeros(nb), zeros(nb), zeros(length(species), nb)
     electrode_current = falses(nb)
     any(b -> b isa Compartment, conditions) || return depth, flushing, production, electrode_current
-    area === nothing && throw(
-        ArgumentError("Electrode compartments require the cross-sectional area of the column, `Geometry1D(; area)`")
-    )
     function index(product)
         j = findfirst(s -> s.name == product, species)
         j === nothing && throw(ArgumentError("Water electrolysis in a compartment requires the species $product"))
         return j
     end
-    voltage_control = all(fixed_potential, conditions)
-    applied = findfirst(b -> !fixed_potential(b) && !iszero(applied_current_density(b)), conditions)
+    # Current density at each boundary, `nothing` where it is computed
+    current = Union{Float64,Nothing}[fixed_potential(b) ? nothing : applied_current_density(b) for b in conditions]
+    electrodes = findall(i -> i === nothing || !iszero(i), current)
+    applied = findfirst(!isnothing, current[electrodes])
+    if length(electrodes) == 1
+        fill!(current, 0.0)
+    elseif length(electrodes) == 2 && applied !== nothing
+        j, k = electrodes[applied], electrodes[3 - applied]
+        current[k] === nothing && (current[k] = -current[j] * areas[j] / areas[k])
+    end
     for (k, b) in enumerate(conditions)
         b isa Compartment || continue
-        depth[k], flushing[k] = b.volume / area, b.flow / area
-        if voltage_control
+        depth[k], flushing[k] = b.volume / areas[k], b.flow / areas[k]
+        i = current[k]
+        if i === nothing
             index("H+"), index("OH-")
             electrode_current[k] = true
-        elseif applied !== nothing
-            i = applied_current_density(conditions[applied])
-            anode = i >= 0 ? applied : 3 - applied
-            production[index(k == anode ? "H+" : "OH-"), k] = abs(i) / FARADAY
+        elseif !iszero(i)
+            production[index(i > 0 ? "H+" : "OH-"), k] = abs(i) / FARADAY
         end
     end
     return depth, flushing, production, electrode_current
@@ -754,14 +777,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
         print(io, " (", length(components), " components)")
     end
     water = _water_dissociation(m.reactions)
-    water === nothing || print(
-        io,
-        "\n  Reactions: water dissociation, pKw = ",
-        _format(water.pKw),
-        ", k = ",
-        _format(water.rate),
-        " m³/(mol s)",
-    )
+    water === nothing || print(io, "\n  Reactions: water dissociation, pKw = ", _format(water.pKw))
     d.reference == 0 || print(io, "\n  reference potential: φ = 0 at x = ", x[d.reference], " m")
     print(
         io, "\n  Potential: ", nameof(typeof(m.potential)), "; λ_D,max / h_min = ", round(debye_ratio(m); sigdigits=3)
