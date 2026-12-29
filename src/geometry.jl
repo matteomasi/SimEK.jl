@@ -182,7 +182,8 @@ Create the geometry of a two-dimensional model in the ``x``–``y`` plane, for e
 vertical section (``y`` upward) or a plan view. The concentrations and the potential are
 assumed not to vary in the direction perpendicular to the plane, in which the model has the
 thickness ``b`` (m, `thickness`), for example the width of a flow-through chamber. The
-amounts ([`amount`](@ref)) are returned per unit thickness (mol m⁻¹).
+amounts ([`amount`](@ref)) are returned per unit thickness (mol m⁻¹). The thickness is also used to
+convert the volume and the flow rate of electrode compartments ([`Compartment`](@ref)).
 
 The domains are added as rectangles with [`add_domain!`](@ref). The first domain defines
 the modelled region, whose outer boundaries are named `:left` and `:right` (at the minimum and

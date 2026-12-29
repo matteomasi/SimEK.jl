@@ -27,7 +27,7 @@ using ExtendableGrids:
     BFaceNodes,
     BFaceRegions,
     NumBFaceRegions
-using LinearAlgebra: lu
+using LinearAlgebra: Diagonal, diag, lu
 using LinearSolve: LinearSolve, UMFPACKFactorization
 using LoggingExtras:
     Logging,
