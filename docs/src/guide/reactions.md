@@ -4,9 +4,8 @@ Reactions are specified by the keyword `reactions` of [`Model1D`](@ref),
 which accepts one of the following values:
 
 - `nothing` (default): the species do not react, and the model simulates transport only;
-- a vector of built-in kinetic reactions, at present the dissociation of water
-  ([`WaterDissociation`](@ref)), whose rates are included in the mass balances of the
-  transport equations;
+- a vector of built-in reactions. Currently, only the built-in dissociation of water
+  ([`WaterDissociation`](@ref)) is available, which is solved together with the transport equations;
 - [`PhreeqcRM`](@ref): geochemical reactions are computed by PhreeqcRM and
   are coupled with transport as described in
   [Coupling with geochemical reactions](@ref coupling).
@@ -17,9 +16,9 @@ The two types of reactions cannot be combined.
 
 In a model without PhreeqcRM, the H⁺ and OH⁻ ions produced by electrolysis are transported
 as independent species, and their recombination where the acid and alkaline fronts meet is
-not described. [`WaterDissociation`](@ref) computes the reaction
-``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}`` as a kinetic reaction. The rate law is described 
-in [Water dissociation](@ref water-dissociation). `H+` and `OH-` must be among the transported species:
+not described. [`WaterDissociation`](@ref) includes the reaction
+``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}``, assuming local equilibrium 
+(see [Water dissociation](@ref water-dissociation)). `H+` and `OH-` must be among the transported species, for example: 
 
 ```julia
 species = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9),
@@ -30,6 +29,9 @@ model = Model1D(grid; species, initial, boundaries, reactions=[WaterDissociation
 The default value of `pKw` is for 25 °C, and is not corrected for the temperature. 
 For other temperatures, it must therefore be configured explicitly, e.g., `WaterDissociation(; pKw=14.17)` at
 20 °C.
+
+The specified concentrations of H⁺ and OH⁻ are adjusted to equilibrium without changing their difference. 
+If neither is specified, their concentrations are equal, and the pH is 7 for the default `pKw`.
 
 ## Geochemical reactions with PhreeqcRM
 
@@ -57,7 +59,9 @@ The definitions are assigned by the number of the block in the PHREEQC input:
 - a reservoir is specified by a solution number, as in `Reservoir(; solution=2, potential=0.0)`;
 - a compartment is configured with a named tuple of PHREEQC definitions, 
   following the same structure as `initial`, as in 
-  `Compartment(; initial=(solution=3, equilibrium_phases=3), volume, current_density)`;
+  `Compartment(; initial=(solution=3, equilibrium_phases=3), volume, current_density)`.
+  The solution supplied to the compartment is specified by its number, as in
+  `Compartment(; initial=(solution=3,), volume, flow, supply=(solution=4,), current_density)`;
 - an inflow is specified by a solution number, as in `Inflow(; solution=2, water_flux=1.0e-6)`. 
   PhreeqcRM computes the concentrations of the transported species in this solution when the model 
   is created; these concentrations remain constant throughout the simulation.
