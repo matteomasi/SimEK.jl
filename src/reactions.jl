@@ -1,42 +1,33 @@
 # Reaction module
-# Built-in kinetic reactions and PhreeqcRM coupling
+# Built-in reactions and PhreeqcRM coupling
 
 # Supertype of the built-in reactions
-abstract type KineticReaction end
+abstract type BuiltInReaction end
 
 @doc raw"""
-    WaterDissociation(; pKw=14.0, rate=1.4e8)
+    WaterDissociation(; pKw=14.0)
 
-Define the water dissociation reaction, ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}``, as a
-kinetic reaction for a model that is not using the coupling with PhreeqcRM (keyword `reactions` of
-[`Model1D`](@ref)). The reaction rate per unit bulk volume (mol m⁻³ s⁻¹) is:
+Define the water dissociation reaction, ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}``, for a model
+that is not using the coupling with PhreeqcRM (keyword `reactions` of [`Model1D`](@ref) and
+[`Model2D`](@ref)). H⁺ and OH⁻ are assumed to be at local equilibrium in the pore water and in the
+electrode compartments:
 
 ```math
-r = n k \left( c_\mathrm{H} c_\mathrm{OH} - K_w \right),
+c_\mathrm{H} c_\mathrm{OH} = K_w,
 ```
 
-where ``n`` is the porosity, ``k`` (m³ mol⁻¹ s⁻¹, `rate`) the rate constant of the
-recombination, ``c_\mathrm{H}`` and ``c_\mathrm{OH}`` (mol m⁻³) the pore-water
-concentrations of H⁺ and OH⁻, and ``K_w = 10^{-\mathrm{p}K_w} \times 10^6`` (mol² m⁻⁶) the
-ionic product of water. Concentrations are used in place of activities.
-In an electrode compartment ([`Compartment`](@ref)), the same rate law applies to the
-solution of the compartment, without the porosity.
+where ``c_\mathrm{H}`` and ``c_\mathrm{OH}`` (mol m⁻³) are the pore-water concentrations of H⁺ and
+OH⁻, and ``K_w = 10^{-\mathrm{p}K_w} \times 10^6`` (mol² m⁻⁶) is the ionic product of water.
+Concentrations are used in place of activities. The default value of `pKw` (–) refers to 25 °C, and
+no temperature correction is applied.
 
-The default rate constant, 1.4 × 10⁸ m³ mol⁻¹ s⁻¹, corresponds to the recombination rate 
-constant measured by Eigen (1972) at 25 °C, 1.4 × 10¹¹ L mol⁻¹ s⁻¹ . The reaction is
-therefore much faster than the transport, keeping the product ``c_\mathrm{H} c_\mathrm{OH}`` 
-close to ``K_w`` (local equilibrium). The relaxation time of the reaction,
-``1 / [k (c_\mathrm{H} + c_\mathrm{OH})]``, is about 4 × 10⁻⁵ s in pure water; because the
-transport equations are integrated with implicit methods, this time does not constraint the
-time step. With a smaller rate constant, the product of the concentrations can deviate from
-``K_w`` where the acid and alkaline fronts meet. The values of `rate` and `pKw` (–) parameters
-should be specifiedat the temperature of the case study, as no temperature correction is applied; 
-the defaults are the values at 25 °C.
+The species `H+` and `OH-` are required among the species of the model. Their specified
+concentrations are adjusted to equilibrium without changing the difference
+``c_\mathrm{H} - c_\mathrm{OH}``. If neither concentration is specified, both are set to their 
+equilibrium values at pH 7.
 
-
-The species `H+` and `OH-` are required among the species of the model. Since PhreeqcRM
-computes the equilibrium of water itself, this reaction is not combined with
-[`PhreeqcRM`](@ref).
+Since PhreeqcRM computes the equilibrium of water itself, this reaction cannot be used in model using 
+[`PhreeqcRM`](@ref) coupling.
 
 # Example
 ```julia
@@ -44,15 +35,12 @@ model = Model1D(grid; species, initial, boundaries, temperature=293.15,
     reactions=[WaterDissociation(; pKw=14.17)])         # pKw at 20 °C
 ```
 """
-struct WaterDissociation <: KineticReaction
+struct WaterDissociation <: BuiltInReaction
     pKw::Float64
-    rate::Float64
-end
-
-function WaterDissociation(; pKw::Real=14.0, rate::Real=1.4e8)
-    isfinite(pKw) || throw(ArgumentError("pKw must be finite, got $pKw"))
-    0 < rate < Inf || throw(ArgumentError("The rate constant must be finite and positive, got $rate"))
-    return WaterDissociation(Float64(pKw), Float64(rate))
+    function WaterDissociation(; pKw::Real=14.0)
+        isfinite(pKw) || throw(ArgumentError("pKw must be finite, got $pKw"))
+        return new(Float64(pKw))
+    end
 end
 
 # Ionic product of water (mol² m⁻⁶)
@@ -115,17 +103,17 @@ _reactions(r::PhreeqcRM) = r
 
 function _reactions(reactions::AbstractVector)
     any(r -> r isa PhreeqcRM, reactions) &&
-        any(r -> r isa KineticReaction, reactions) &&
+        any(r -> r isa BuiltInReaction, reactions) &&
         throw(ArgumentError("PhreeqcRM cannot be combined with built-in reactions"))
     # Any other element, including PhreeqcRM(…) alone in a vector
-    all(r -> r isa KineticReaction, reactions) || throw(
+    all(r -> r isa BuiltInReaction, reactions) || throw(
         ArgumentError(
             "`reactions` must be `nothing`, a vector of built-in reactions, e.g., [WaterDissociation()], or PhreeqcRM(…)",
         ),
     )
     count(r -> r isa WaterDissociation, reactions) <= 1 ||
         throw(ArgumentError("WaterDissociation is given more than once in `reactions`"))
-    return KineticReaction[r for r in reactions]
+    return BuiltInReaction[r for r in reactions]
 end
 
 function _reactions(r)
