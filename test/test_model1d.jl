@@ -710,38 +710,59 @@ end
 end
 
 @testset "Water dissociation" begin
-    # Column with an electrode compartment without current, closed at the right end. H+ and
-    # OH- are initially in excess of the ionic product K_w and recombine. Since the reaction
-    # rate per volume of water is the same in the pore water and in the compartment, the
-    # uniform initial state remains uniform. At equilibrium, c_H c_OH = K_w, and the
-    # difference between the amounts of H+ and OH- is conserved. The rate constant k
-    # (m³/mol/s) is given explicitly, since the relaxation time, of the order of 1/(k c_OH),
-    # sets the output times.
+    # Column with an electrode compartment without current, closed at the right end. The given
+    # concentrations of H+ and OH- exceed the ionic product K_w and are adjusted to equilibrium,
+    # c_H c_OH = K_w, without changing their difference. The uniform state remains uniform.
     water = [SPECIES; Species("H+", 1, 9.31e-9)]
     c0 = Dict("Na+" => 1.0, "Cl-" => 1.01, "H+" => 0.02, "OH-" => 0.01)
     Kw = 1.0e-14 * 1.0e6                                  # pKw = 14, in (mol/m³)²
-    closed(; reactions=[WaterDissociation(; rate=1.0e5)], species=water) = Model1D(
+    closed(; reactions=[WaterDissociation()], species=water, initial=c0) = Model1D(
         column_grid(range(0, 0.01; length=11); area=1.0e-3);
         species,
-        initial=c0,
+        initial,
         medium=PorousMedium(; porosity=0.4),
-        boundaries=(left=Compartment(c0; volume=1.0e-5, current_density=0.0),),
+        boundaries=(left=Compartment(initial; volume=1.0e-5, current_density=0.0),),
         reactions,
     )
     model = closed()
     @test occursin("water dissociation", sprint(show, MIME("text/plain"), model))
-    run!(model, [2.0e-3, 1.0])
-    cH, cOH = concentration(model, "H+", 2.0e-3), concentration(model, "OH-", 2.0e-3)
-    @test all(cH .* cOH .> 100 * Kw)                      # relaxation in progress
-    @test cOH ≈ fill(cOH[end], length(cOH)) rtol = 1.0e-6   # compartment (node 1) and pore water
-    cH, cOH = concentration(model, "H+", 1.0), concentration(model, "OH-", 1.0)
-    @test cH .* cOH ≈ fill(Kw, length(cH)) rtol = 1.0e-3
-    excess(t) = amount(model, "H+", t) - amount(model, "OH-", t)
-    @test excess(1.0) ≈ excess(0.0) rtol = 1.0e-9
+    run!(model, [1.0e3])
+    for t in (0.0, 1.0e3)
+        cH, cOH = concentration(model, "H+", t), concentration(model, "OH-", t)
+        @test cH .* cOH ≈ fill(Kw, 11) rtol = 1.0e-10
+        @test cH .- cOH ≈ fill(0.01, 11) rtol = 1.0e-10
+    end
     @test_throws ArgumentError run!(model, [2.0]; coupling_step=0.1)   # no coupling step
 
+    # A solution given without H+ and OH- is neutral
+    neutral = closed(; initial=Dict("Na+" => 1.0, "Cl-" => 1.0))
+    @test concentration(neutral, "H+", 0.0) ≈ fill(sqrt(Kw), 11) rtol = 1.0e-10
+
+    # Under an applied current, H+ and OH- are at equilibrium also where the acid and alkaline
+    # fronts meet. In the closed system, the two electrodes produce the same amounts of H+ and OH-,
+    # and the difference between their amounts is conserved.
+    nacl = Dict("Na+" => 1.0, "Cl-" => 1.0)
+    fronts = Model1D(
+        column_grid(range(0, 0.01; length=41); area=1.0e-3);
+        species=water,
+        initial=nacl,
+        medium=PorousMedium(; porosity=0.4),
+        boundaries=(
+            left=Compartment(nacl; volume=1.0e-5, current_density=1.0),
+            right=Compartment(nacl; volume=1.0e-5, potential=0.0),
+        ),
+        reactions=[WaterDissociation()],
+    )
+    for solver in (:Rodas5P, :FBDF)
+        t = fronts.time + 1.0e3
+        run!(fronts, [t]; solver)
+        cH, cOH = concentration(fronts, "H+", t), concentration(fronts, "OH-", t)
+        @test cH .* cOH ≈ fill(Kw, 41) rtol = 1.0e-10
+        @test first(cH) > 1000 * first(cOH) && last(cOH) > 1000 * last(cH)
+        @test amount(fronts, "H+", t) ≈ amount(fronts, "OH-", t) rtol = 1.0e-4
+    end
+
     # Input checks
-    @test_throws ArgumentError WaterDissociation(; rate=0.0)
     @test_throws ArgumentError WaterDissociation(; pKw=NaN)
     @test_throws ArgumentError closed(; species=SPECIES)                       # no H+
     @test_throws ArgumentError closed(; reactions=[WaterDissociation(), WaterDissociation()])
@@ -856,9 +877,8 @@ end
     @test maximum(abs, electric_potential(flushed)) < 1.0e-12
     @test amount(flushed, "Na+") ≈ 0.4 * 0.01 * 5.0 rtol = 1.0e-10
 
-    # Water dissociation between an acidic and an alkaline reservoir. The equilibrium
-    # c_H c_OH = K_w is also satisfied by negative concentrations; the steady state is the
-    # physical one, reached by the transient run.
+    # Water dissociation between an acidic and an alkaline reservoir: the steady state is that
+    # reached by the transient run
     water = [SPECIES; Species("H+", 1, 9.31e-9)]
     acid = Dict("Na+" => 1.0, "Cl-" => 2.0, "H+" => 1.0, "OH-" => 1.0e-11)
     base = Dict("Na+" => 2.0, "Cl-" => 1.0, "H+" => 1.0e-11, "OH-" => 1.0)
@@ -875,6 +895,19 @@ end
         @test all(>=(0), concentration(front, s.name))
         @test concentration(front, s.name) ≈ concentration(front, s.name, t_end) rtol = 1.0e-6
     end
+
+    # Alkaline column, in which the concentration of H+ is much smaller than that of OH-
+    naoh(c) = Dict("Na+" => 1.0 + c, "Cl-" => 1.0, "OH-" => c)
+    alkaline = column(
+        Reservoir(naoh(1.0); potential=0.0),
+        Reservoir(naoh(2.0); current_density=0.0);
+        species=water,
+        initial=naoh(1.0),
+        reactions=[WaterDissociation()],
+    )
+    steady_state!(alkaline)
+    run!(alkaline, [t_end])
+    @test concentration(alkaline, "OH-") ≈ concentration(alkaline, "OH-", t_end) rtol = 1.0e-6
 
     # The steady state is not computed for electrode compartments and for a closed column
     compartment = Compartment(nacl(10.0); volume=1.0e-5, current_density=0.0)

@@ -217,7 +217,6 @@ end
     build(; kwargs...) = Model2D(grid; species=NACL_2D, initial=nacl_2d(1.0), kwargs...)
     reservoir = Reservoir(nacl_2d(1.0); potential=0.0)
     # Not implemented in two dimensions
-    @test_throws "Compartment" build(; boundaries=(left=Compartment(nacl_2d(1.0); volume=1.0e-3, potential=0.0),))
     @test_throws "PhreeqcRM" build(; reactions=PhreeqcRM(; database=@__FILE__, input="SOLUTION 1\nEND"))
     # Boundaries and compositions
     @test_throws ArgumentError build(; boundaries=(inlet=reservoir,))
