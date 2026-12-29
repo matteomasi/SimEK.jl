@@ -88,54 +88,51 @@ function _electric_condition(type, potential, current_density)
 end
 
 @doc raw"""
-    Compartment(concentrations; volume, flow=0.0, current_density, head=0.0)
-    Compartment(concentrations; volume, flow=0.0, potential, head=0.0)
-    Compartment(; initial, volume, flow=0.0, current_density, head=0.0)
-    Compartment(; initial, volume, flow=0.0, potential, head=0.0)
+    Compartment(concentrations; volume, flow=0.0, supply=Dict(), potential, head=0.0)
+    Compartment(concentrations; volume, flow=0.0, supply=Dict(), current_density, head=0.0)
+    Compartment(; initial, volume, flow=0.0, supply=nothing, potential, head=0.0)
+    Compartment(; initial, volume, flow=0.0, supply=nothing, current_density, head=0.0)
 
-Create a boundary condition for an end of the column that is in contact with an electrode
-compartment, defined as a well-mixed solution of volume ``V`` (m³, `volume`). The
-compartment can be optionally flushed with deionised water at the volumetric rate ``Q`` (m³ s⁻¹, `flow`),
-and an equal volume of solution flows out. The concentrations in the compartment change as
-a result of the fluxes exchanged with the column, the outflow and water electrolysis at the
-electrode:
+Defines a boundary condition coupling the porous medium to an electrode compartment, modelled as 
+a well-mixed solution whose composition evolves through species exchange with the porous medium, 
+water electrolysis and external solution supply (see [Electrode compartments](@ref electrode-compartments)).
 
-```math
-V \frac{\mathrm{d} c_i}{\mathrm{d} t} = \mp A J_i - (Q + A q_\mathrm{in}) c_i + R_i,
+The initial composition is specified by `concentrations`, a dictionary of concentrations (mol m⁻³).
+The following keyword arguments are available:
+- `volume`: volume of the compartment (m³), which remains constant;
+- `flow`: rate at which a solution is supplied to the compartment (m³ s⁻¹). The solution in the
+  compartment flows out at the same rate;
+- `supply`: composition of the supplied solution, as a dictionary of concentrations (mol m⁻³). By
+  default, deionised water is supplied;
+- `potential` or `current_density`: boundary condition for the electric potential, as for a
+  [`Reservoir`](@ref);
+- `head`: piezometric head (m).
+
+In a model coupled with PhreeqcRM, `initial` contains the numbers of the PHREEQC definitions of the
+compartment, and `supply` the number of the supplied solution. The solution in the compartment reacts
+at every coupling step.
+
+The initial and the supplied solutions must be electroneutral. The species produced by electrolysis,
+H⁺ at the anode and OH⁻ at the cathode, must be included in the model; both are required if the
+potential is specified at all electrodes.
+
+# Examples
+```julia
+electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
+acid = Dict("H+" => 10.0, "Cl-" => 10.0)
+Compartment(electrolyte; volume=1.0e-4, potential=5.0)
+Compartment(electrolyte; volume=1.0e-4, flow=1.0e-8, supply=acid, potential=0.0)
+Compartment(; initial=(solution=2, equilibrium_phases=2), volume=1.0e-4, potential=0.0)
+Compartment(; initial=(solution=2,), volume=1.0e-4, flow=1.0e-8, supply=(solution=3,), potential=0.0)
 ```
-
-with ``A`` the cross-sectional area of the column (the `area` of [`Geometry1D`](@ref)), ``J_i`` the
-flux at the boundary in the ``+x`` direction (``-`` at the left, ``+`` at the right
-boundary) and ``q_\mathrm{in} \ge 0`` the water flux from the column into the compartment,
-which overflows. A compartment from which water flows into the column is refilled with
-deionised water, so that its volume and its piezometric `head` (m) remain constant.
-Electrolysis produces H⁺ at the anode
-(``\mathrm{2\,H_2O \to O_2 + 4\,H^+ + 4\,e^-}``) and OH⁻ at the cathode
-(``\mathrm{2\,H_2O + 2\,e^- \to H_2 + 2\,OH^-}``), at the rate ``R_i = I / F``, where ``I``
-is the current; the gases are assumed to escape.
-
-The initial composition is given by `concentrations` (mol m⁻³) or, in a model coupled with
-PhreeqcRM, by the numbers of PHREEQC definitions, e.g.,
-`initial=(solution=2, equilibrium_phases=2)`; the solution of the compartment then reacts at
-every coupling step, like the pore water. In a model with [`WaterDissociation`](@ref), the
-rate of the reaction in the solution of the compartment is subtracted from the mass
-balances of H⁺ and OH⁻.
-
-The boundary condition for the electric potential is specified as for a
-[`Reservoir`](@ref), by either `potential` or `current_density`. Under current control, the
-electrolysis rate is computed from the applied current, which is equal at both electrodes.
-Under voltage control, where the potential is specified at both boundaries, the
-electrolysis rate is computed from the current between the compartment and the column.
-The charge produced by electrolysis is thus equal to the charge transferred to the column,
-and the compartment remains electroneutral. In this case, the anode is identified as the
-electrode at which the current enters the column, and both H⁺ and OH⁻ must be included
-among the species of the model.
 """
 struct Compartment <: BoundaryCondition
     concentrations::Dict{String,Float64}
     initial::Union{NamedTuple,Nothing}
     volume::Float64
     flow::Float64
+    supply::Dict{String,Float64}
+    supply_solution::Union{Int,Nothing}
     potential::Union{Float64,Nothing}
     current_density::Union{Float64,Nothing}
     head::Float64
@@ -145,30 +142,41 @@ function Compartment(
     concentrations::AbstractDict;
     volume::Real,
     flow::Real=0.0,
+    supply=Dict{String,Float64}(),
     potential::Union{Real,Nothing}=nothing,
     current_density::Union{Real,Nothing}=nothing,
     head::Real=0.0,
 )
-    c = Dict(String(k) => Float64(v) for (k, v) in concentrations)
-    return _compartment(c, nothing, volume, flow, potential, current_density, head)
+    supply isa AbstractDict ||
+        throw(ArgumentError("`supply` must be a dictionary of concentrations, got $(repr(supply))"))
+    c, c_s = (Dict{String,Float64}(String(k) => v for (k, v) in values) for values in (concentrations, supply))
+    return _compartment(c, nothing, volume, flow, c_s, nothing, potential, current_density, head)
 end
 
 function Compartment(;
     initial::NamedTuple,
     volume::Real,
     flow::Real=0.0,
+    supply=nothing,
     potential::Union{Real,Nothing}=nothing,
     current_density::Union{Real,Nothing}=nothing,
     head::Real=0.0,
 )
-    return _compartment(Dict{String,Float64}(), initial, volume, flow, potential, current_density, head)
+    supply === nothing ||
+        supply isa NamedTuple{(:solution,),<:Tuple{Integer}} ||
+        throw(ArgumentError("`supply` must contain the number of a PHREEQC solution, e.g. (solution=3,)"))
+    solution = supply === nothing ? nothing : Int(supply.solution)
+    empty = Dict{String,Float64}()
+    return _compartment(empty, initial, volume, flow, empty, solution, potential, current_density, head)
 end
 
-function _compartment(concentrations, initial, volume, flow, potential, current_density, head)
+function _compartment(concentrations, initial, volume, flow, supply, solution, potential, current_density, head)
     volume > 0 || throw(ArgumentError("The volume of a compartment must be positive"))
-    flow >= 0 || throw(ArgumentError("The flushing rate of a compartment must be non-negative"))
+    flow >= 0 || throw(ArgumentError("The flow rate of a compartment must be non-negative"))
     electric = _electric_condition("Compartment", potential, current_density)
-    return Compartment(concentrations, initial, Float64(volume), Float64(flow), electric..., _head(head))
+    return Compartment(
+        concentrations, initial, Float64(volume), Float64(flow), supply, solution, electric..., _head(head)
+    )
 end
 
 @doc raw"""
@@ -313,6 +321,12 @@ struct NoFlux <: BoundaryCondition end
 fixed_potential(b::BoundaryCondition) = b.potential !== nothing
 fixed_potential(::Union{Outflow,Inflow,NoFlux}) = false
 
+# Concentrations of the water that enters through a boundary (mol m⁻³): the inflowing water, or the
+# solution supplied to a compartment
+supplied_concentrations(b::Inflow) = b.concentrations
+supplied_concentrations(b::Compartment) = b.supply
+supplied_concentrations(::BoundaryCondition) = Dict{String,Float64}()
+
 # Current density applied at a boundary without fixed potential (A m⁻²)
 applied_current_density(b::BoundaryCondition) = b.current_density
 applied_current_density(::Union{Outflow,Inflow,NoFlux}) = 0.0
@@ -353,11 +367,14 @@ end
 
 # The node of an inflow, outflow or no-flux boundary has the initial definitions of its
 # domain; the composition of the inflowing water is computed separately (see
-# `inflow_solution`)
+# `supplied_solution`)
 phreeqc_definitions(::Union{Inflow,Outflow,NoFlux}) = nothing
 
-# Number of the PHREEQC solution that defines the composition of the inflowing water
-function inflow_solution(b::Inflow)
+# Number of the PHREEQC solution that defines the composition of the inflowing water, or of the
+# solution supplied to a compartment (nothing for deionised water)
+supplied_solution(b::Compartment) = b.supply_solution
+supplied_solution(::BoundaryCondition) = nothing
+function supplied_solution(b::Inflow)
     b.solution === nothing &&
         throw(ArgumentError("A PHREEQC solution should be specified: use Inflow(; solution=n, …)"))
     return b.solution
