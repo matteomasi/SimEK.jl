@@ -5,6 +5,8 @@ authors = ["Matteo Masi"]
 
 [deps]
 ExtendableGrids = "cfc395e8-590f-11e8-1f13-43a2532b2fa8"
+ILUZero = "88f59080-6952-5380-9ea5-54057fb9a43f"
+Krylov = "ba0b0d4f-ebba-5204-a429-3ac8c609bfb7"
 Libdl = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 LinearSolve = "7ed4a6bd-45f5-4d41-b270-4a48e9bafcae"
@@ -23,6 +25,8 @@ WriteVTK = "64499a7a-5c06-52f2-abe2-ccb03c286192"
 
 [compat]
 ExtendableGrids = "1.19"
+ILUZero = "0.2"
+Krylov = "0.10"
 Libdl = "1"
 LinearAlgebra = "1"
 LinearSolve = "5.18"
