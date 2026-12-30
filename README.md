@@ -53,7 +53,7 @@ A model is set up by defining its geometry and computational grid, transported s
 Currently, there are two available model classes, representing one- and two-dimensional systems:
 
 - `Model1D` for columns and other one-dimensional laboratory setups;
-- `Model2D` for two-dimensional laboratory setups and field-scale applications, in either  cross-section or horizontal plan view.
+- `Model2D` for two-dimensional laboratory setups and field-scale applications, in either cross-section or horizontal plan view.
 
 The package is at an alpha stage. The implemented features are tested, but the interface may change between minor versions. 
 The capabilities include:
@@ -73,7 +73,7 @@ The capabilities include:
 - direct computation of the steady state (`steady_state!`), using Newton's method, for models without PhreeqcRM or electrode compartments;
 - export of two-dimensional results to VTK files (`write_vtk`) and generation of contour plots using Plots.jl.
 
-Coupling with PhreeqcRM is not yet implemented in `Model2D`. `Model3D` is not implemented yet.
+`Model3D` is not implemented yet.
 
 The documentation is available at [https://matteomasi.github.io/SimEK.jl/stable/](https://matteomasi.github.io/SimEK.jl/stable/).
 
