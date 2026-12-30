@@ -5,13 +5,14 @@
 """
 `Coupling` is a structure that contains the information needed for the coupling of transport 
 and geochemical reactions, i.e., a chemistry object, the columns of the transported
-species in PhreeqcRM, the list of nodes where reactions are computed, and the 
-PhreeqcRM selected output.
+species in PhreeqcRM, the list of nodes where reactions are computed, the nodes of each electrode 
+compartment, and the PhreeqcRM selected output.
 """
 struct Coupling
     chemistry::Chemistry
     columns::Vector{Int}
     nodes::Vector{Int}
+    compartments::Vector{Vector{Int}}
     selected::Vector{Dict{String,Vector{Float64}}}
 end
 
@@ -32,11 +33,11 @@ species without `-dw` are assigned the diffusion coefficient `default_diffusion`
 (m² s⁻¹); the default value, 10⁻⁹ m² s⁻¹ (same as in PHREEQC when using
 multicomponent diffusion, with option `-multi_d` of `TRANSPORT`).
 
-The vector can be inspected and modified before it is passed to [`Model1D`](@ref) with the
-keyword `species`. The diffusion coefficient of a species can be changed by assigning a new
-value to its field `D`, as in the example below.Removing a species from the vector excludes 
+The vector can be inspected and modified before it is passed to [`Model1D`](@ref) or
+[`Model2D`](@ref) with the keyword `species`. The diffusion coefficient of a species can be changed by assigning a new
+value to its field `D`, as in the example below. Removing a species from the vector excludes 
 it from transport, but it remains in the PhreeqcRM cells and participates in geochemical reactions.
-If `species` keyword is not specified, [`Model1D`](@ref) transports all species returned 
+If `species` keyword is not specified, the model transports all species returned 
 by this function, using the `default_diffusion` as default value.
 
 
@@ -127,10 +128,11 @@ Compute the reactions over `Δt` in every node, with the concentrations of the t
 species in `state` (unknowns × nodes), and replace them by the concentrations after the
 reactions. Negative concentrations are set to zero before they are passed to PhreeqcRM.
 The concentrations are not replaced at the boundary nodes in contact with a reservoir, so
-that these nodes retain the composition of the reservoir.
+that these nodes maintain the composition of the reservoir. The nodes of an electrode compartment
+take the concentrations computed at its first node, so that its composition remains uniform.
 """
 function react_nodes!(coupling::Coupling, state::AbstractMatrix, Δt::Real)
-    (; chemistry, columns, nodes) = coupling
+    (; chemistry, columns, nodes, compartments) = coupling
     n = length(columns)
     c = species_concentrations(chemistry)
     c[:, columns] .= max.(transpose(state[1:n, :]), 0.0)
@@ -138,6 +140,9 @@ function react_nodes!(coupling::Coupling, state::AbstractMatrix, Δt::Real)
     react!(chemistry, Δt)
     c = species_concentrations(chemistry)
     state[1:n, nodes] .= transpose(c[nodes, columns])
+    for shared in compartments
+        state[1:n, shared] .= state[1:n, first(shared)]
+    end
     return state
 end
 
