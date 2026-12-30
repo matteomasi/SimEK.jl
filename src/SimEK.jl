@@ -27,7 +27,9 @@ using ExtendableGrids:
     BFaceNodes,
     BFaceRegions,
     NumBFaceRegions
-using LinearAlgebra: Diagonal, diag, lu
+using ILUZero: ILU0Precon, ilu0
+using Krylov: GmresWorkspace, gmres!
+using LinearAlgebra: LinearAlgebra, Diagonal, diag, ldiv!, lu, mul!
 using LinearSolve: LinearSolve, UMFPACKFactorization
 using LoggingExtras:
     Logging,
@@ -45,7 +47,8 @@ using PrecompileTools: @compile_workload, @setup_workload
 using Printf: @sprintf
 using RecipesBase: RecipesBase, @recipe, @series
 using SciMLBase: SciMLBase
-using SparseArrays: SparseMatrixCSC, sparse
+using SparseArrays: SparseMatrixCSC, nonzeros, nzrange, rowvals, sparse, spzeros
+using SparseArrays.UMFPACK: UmfpackLU
 using Triangulate: Triangulate
 using VoronoiFVM: VoronoiFVM, fbernoulli
 using WriteVTK: MeshCell, VTKCellData, VTKCellTypes, VTKPointData, paraview_collection, vtk_grid
@@ -63,7 +66,9 @@ include("physics/boundaries.jl")
 include("reactions.jl")
 include("logging.jl")
 include("physics/waterflow2d.jl")
+include("linearsolver.jl")
 include("transport.jl")
+include("jacobian.jl")
 include("phreeqcrm/capi.jl")
 include("chemistry.jl")
 include("coupling.jl")
