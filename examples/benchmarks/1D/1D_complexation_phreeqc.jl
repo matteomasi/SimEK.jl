@@ -43,13 +43,13 @@ a diffusion coefficient of ``10^{-9}`` m²/s.
 
 PHREEQC 3.9.0 computes the reference solution with the input file
 `data/1D_complexation_phreeqc.phr`, on 240 cells with explicit time steps of 30 s. The
-input file contains the same chemical definitions. The results are saved in the files
-`data/1D_complexation_phreeqc_profiles.tsv` and `data/1D_complexation_phreeqc_current.tsv`. In
-PHREEQC, the anode compartment is a boundary cell with 4 kg of water in equilibrium with
-O₂(g), and the cathode is a boundary cell with a large volume of water. PHREEQC computes the
-pore diffusion coefficient as ``D_w n^m``; the exponent ``m = \ln \tau / \ln n = 1.756``
-gives the effective diffusion coefficient ``n \tau D_w`` of SimEK
-(`-multi_d true 1e-9 0.4 0.0 1.756`).
+input file contains the same chemical definitions and diffusion coefficients (`-dw`). 
+The results are saved in the files `data/1D_complexation_phreeqc_profiles.tsv` and 
+`data/1D_complexation_phreeqc_current.tsv`. In PHREEQC, the anode compartment is a boundary 
+cell with 4 kg of water in equilibrium with O₂(g), and the cathode is a boundary cell with 
+a large volume of water. PHREEQC computes the pore diffusion coefficient as ``D_w n^m``; 
+the exponent ``m = \ln \tau / \ln n = 1.756`` gives the effective diffusion coefficient 
+``n \tau D_w`` of SimEK (`-multi_d true 1e-9 0.4 0.0 1.756`).
 
 The PhreeqcRM library must be set (see [Installation](../../../guide/installation.md)). The
 example script can be run from the repository root:
@@ -72,17 +72,10 @@ library === nothing && error("The PhreeqcRM library is not set; see set_phreeqcr
 database = joinpath(dirname(dirname(library)), "database", "minteq.v4.dat")
 #md nothing #hide
 
-# Reactions from minteq.v4 database, redefined with the diffusion coefficients (-dw). 
-# The surface complexation are without electrostatic correction (-no_edl). 
-# The amounts of the surface are per litre of pore water.
+# Here, surface species are added to the `minteq.v4` database. Surface-complexation reactions
+# are defined without electrostatic corrections (`-no_edl`). Surface-site amounts are
+# expressed per litre of pore water.
 input = """
-SOLUTION_SPECIES
-H+ = H+;  log_k 0;  -dw 9.31e-9
-Na+ = Na+;  log_k 0;  -dw 1.33e-9
-Cl- = Cl-;  log_k 0;  -dw 2.03e-9
-H2O = OH- + H+;  log_k -13.997;  delta_h 55.81 kJ;  -gamma 3.5 0;  -dw 5.27e-9
-Ni+2 = Ni+2;  log_k 0;  -dw 6.6e-10
-Ni+2 + Cl- = NiCl+;  log_k 0.408;  delta_h 2 kJ;  -gamma 0 0;  -dw 1e-9
 SURFACE_MASTER_SPECIES
 Surf SurfOH
 SURFACE_SPECIES
@@ -109,9 +102,17 @@ reactions = PhreeqcRM(; database, input)
 #md nothing #hide
 
 # Get the list of all aqueous species (except water) to be transported.
-# The default diffusion coefficient of 10⁻⁹ m²/s is assigned to the
-# species without `-dw`.
 species = transported_species(reactions)
+#md nothing #hide
+
+# The database does not provide diffusion coefficients. They are specified here for the
+# major ions; all other species use the default value of 10⁻⁹ m²/s
+# (see [Transported species](@ref)).
+D = Dict("H+" => 9.31e-9, "OH-" => 5.27e-9, "Na+" => 1.33e-9, "Cl-" => 2.03e-9, "Ni+2" => 6.6e-10, "NiCl+" => 1.0e-9)
+for s in species
+    s.D = get(D, s.name, s.D)
+end
+#md species
 
 # The electric field reaches about 80 V/m, and the potential drop along an edge of length h
 # is ``|z \Delta\psi| \approx 3 \times 10^3 h`` (h in m). Where this cell Péclet number is

@@ -66,14 +66,8 @@ library === nothing && error("The PhreeqcRM library is not set; see set_phreeqcr
 database = joinpath(dirname(dirname(library)), "database", "minteq.v4.dat")
 #md nothing #hide
 
-# The reactions of the database are redefined with the diffusion coefficients (`-dw`).
-# SOLUTION 1 is the initial pore water and SOLUTION 2 the inflow.
+# In the PHREEQC input, SOLUTION 1 is the initial pore water and SOLUTION 2 the inflow.
 input = """
-SOLUTION_SPECIES
-H+ = H+;  log_k 0;  -dw 9.31e-9
-Mg+2 = Mg+2;  log_k 0;  -dw 0.705e-9
-Cl- = Cl-;  log_k 0;  -dw 2.03e-9
-H2O = OH- + H+;  log_k -13.997;  delta_h 55.81 kJ;  -gamma 3.5 0;  -dw 5.27e-9
 SOLUTION 1
 pH 7;  Mg 0.01;  Cl 0.02 charge
 SOLUTION 2
@@ -87,10 +81,19 @@ reactions = PhreeqcRM(; database, input)
 #md nothing #hide
 
 # Get the list of all aqueous species (except water) to be transported.
-# The default diffusion coefficient of 10⁻⁹ m²/s is assigned to the
-# species without `-dw`.
 species = transported_species(reactions)
+#md nothing #hide
 
+# The database does not provide diffusion coefficients. They are specified here for the
+# major ions; all other species use the default value of 10⁻⁹ m²/s
+# (see [Transported species](@ref)).
+D = Dict("H+" => 9.31e-9, "OH-" => 5.27e-9, "Mg+2" => 0.705e-9, "Cl-" => 2.03e-9)    # m²/s
+for s in species
+    s.D = get(D, s.name, s.D)
+end
+#md nothing #hide
+
+# Parameters of the column and of the reference files
 L = 0.1                                # column length (m)
 porosity, tortuosity = 0.4, 0.5
 K_h = 1.0e-5                           # hydraulic conductivity (m/s)
@@ -132,7 +135,7 @@ println() #src
 times = collect(2:2:200) .* Δt
 t_p = 60Δt                             # time of the profiles (s)
 for (α, model) in zip(dispersivities, models)
-    @printf("Dispersivity α_L = %.0f mm\n", α * 1000) #src
+    @printf("Simulation with dispersivity coefficient α_L = %.0f mm: \n", α * 1000) #src
     run!(model, times; coupling_step=Δt)
 end
 #md nothing #hide
