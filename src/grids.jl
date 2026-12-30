@@ -721,7 +721,8 @@ end
 # with the same control volumes. For the local edge e of triangle c, edgefactors[e, c] is the
 # contribution of the triangle to σ/h, the length of the face between the control volumes of
 # the two nodes divided by the length of the edge; it equals half the cotangent of the angle
-# opposite the edge. nodefactors[i, c] is the part of the control volume (area, m²) of the
+# opposite the edge. The factor is set to zero if this angle is a right angle, where it differs from
+# zero only by round-off. nodefactors[i, c] is the part of the control volume (area, m²) of the
 # local node i that lies in the triangle. The local edges are numbered as in
 # `local_celledgenodes(Triangle2D)` of ExtendableGrids.
 function _voronoi_factors(grid::ExtendableGrid)
@@ -741,7 +742,9 @@ function _voronoi_factors(grid::ExtendableGrid)
                 (coord[1, p3] - coord[1, p1]) * (coord[2, p2] - coord[2, p1]),
             ) / 2
         for e in 1:3
-            edgefactors[e, c] = (dd[mod1(e + 1, 3)] + dd[mod1(e + 2, 3)] - dd[e]) / (8 * area)
+            difference = dd[mod1(e + 1, 3)] + dd[mod1(e + 2, 3)] - dd[e]
+            abs(difference) < 1.0e-12 * sum(dd) && continue
+            edgefactors[e, c] = difference / (8 * area)
             nodefactors[en[1, e], c] += edgefactors[e, c] * dd[e] / 4
             nodefactors[en[2, e], c] += edgefactors[e, c] * dd[e] / 4
         end
