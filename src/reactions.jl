@@ -49,8 +49,8 @@ ionic_product(w::WaterDissociation) = 10.0^(-w.pKw) * 1.0e6
 """
     PhreeqcRM(; database, input, threads=1)
 
-Set up the coupling with PhreeqcRM, using the `reactions` keyword of [`Model1D`](@ref). The
-geochemical system is defined by the following keywords:
+Set up the coupling with PhreeqcRM, using the `reactions` keyword of [`Model1D`](@ref) and
+[`Model2D`](@ref). The geochemical system is defined by the following keywords:
 - `database`: the path to the PHREEQC database file;
 - `input`: either the path to a PHREEQC input file or the input text itself. The input
   defines the solutions, reactants and selected output.
@@ -131,3 +131,15 @@ function _water_dissociation(reactions::AbstractVector)
 end
 
 _water_dissociation(::Union{Nothing,PhreeqcRM}) = nothing
+
+# Ionic product of water at each node (mol² m⁻⁶), for the equilibrium of H⁺ and OH⁻ during transport.
+# With PhreeqcRM, it is the product of the initial concentrations `c` (species × nodes) computed by
+# PHREEQC. An empty vector is returned if the equilibrium is not included.
+function _ionic_product(reactions::PhreeqcRM, species, c)
+    i, j = (findfirst(s -> s.name == name, species) for name in ("H+", "OH-"))
+    return i === nothing || j === nothing ? Float64[] : c[i, :] .* c[j, :]
+end
+function _ionic_product(reactions, species, c)
+    water = _water_dissociation(reactions)
+    return water === nothing ? Float64[] : fill(ionic_product(water), size(c, 2))
+end
