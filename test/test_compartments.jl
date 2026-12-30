@@ -176,13 +176,14 @@ const WATER_SPECIES = [
         spread(values) = maximum(values) - minimum(values)
 
         # A strip between two compartments reduces to the one-dimensional model, under voltage and
-        # current control, with Darcy and electroosmotic flow and a supplied solution
+        # current control, with a supplied solution, and with or without Darcy and electroosmotic flow
         strip = Geometry2D(; thickness=0.1)
         add_domain!(strip, Rectangle(; width=0.02, height=0.01))
         t = 2000.0
-        for electric in ((; potential=2.0), (; current_density=1.0))
+        for (head, electric) in
+            ((0.005, (; potential=2.0)), (0.005, (; current_density=1.0)), (nothing, (; potential=2.0)))
             boundaries = (
-                left=Compartment(nacl; volume=1.0e-5, flow=1.0e-9, supply=tracer, head=0.005, electric...),
+                left=Compartment(nacl; volume=1.0e-5, flow=1.0e-9, supply=tracer, head, electric...),
                 right=Compartment(nacl; volume=2.0e-5, potential=0.0),
             )
             model1d = Model1D(
@@ -274,13 +275,14 @@ const WATER_SPECIES = [
 
     @testset "Jacobian" begin
         # The Jacobian of the compartments agrees with central differences of the right-hand side, for
-        # both directions of the current and for the three formulations of the potential
+        # both directions of the current, for the three formulations of the potential and for an applied current
         strip = Geometry2D(; thickness=0.1)
         add_domain!(strip, Rectangle(; width=0.02, height=0.01))
         for potential in (Electroneutrality(), Poisson(), Laplace()),
-            U in (0.5, -0.5), dimension in (1, 2),
+            electric in ((; potential=0.5), (; potential=-0.5), (; current_density=1.0)), dimension in (1, 2),
             reactions in (nothing, [WaterDissociation()])
 
+            haskey(electric, :current_density) && !(potential isa Electroneutrality) && continue
             grid = dimension == 1 ? column_grid(range(0, 0.02; length=6); area=1.0e-3) : mesh(strip; h=0.005)
             model = (dimension == 1 ? Model1D : Model2D)(
                 grid;
@@ -288,7 +290,7 @@ const WATER_SPECIES = [
                 initial=nacl,
                 medium=PorousMedium(; hydraulic_conductivity=1.0e-6),
                 boundaries=(
-                    left=Compartment(nacl; volume=1.0e-6, flow=1.0e-8, supply=nacl, potential=U, head=0.01),
+                    left=Compartment(nacl; volume=1.0e-6, flow=1.0e-8, supply=nacl, electric..., head=0.01),
                     right=Compartment(nacl; volume=1.0e-6, potential=0.0),
                 ),
                 potential,
@@ -299,8 +301,9 @@ const WATER_SPECIES = [
             u[1:(end - 1), :] .+= 1 .+ 0.1 .* sin.((1:(size(u, 1) - 1)) .+ 7 .* (1:size(u, 2))')   # perturbed state
             state, f = SimEK.ode_function(model.problem, u, 0.0)
             u = vec(u)
-            fixed = falses(size(model.state))               # potentials at the compartments (penalty terms)
-            foreach(nodes -> fixed[end, nodes] .= true, model.problem.data.compartments)
+            fixed = falses(size(model.state))               # specified potentials (penalty terms)
+            data = model.problem.data
+            foreach(nodes -> fixed[end, nodes] .= true, data.compartments[data.fixed_potential])
             direction = [fixed[k] ? 0.0 : cos(3.0k) for k in eachindex(u)]
             direction[5:5:end] .*= 0.01
             J = copy(f.jac_prototype)

@@ -502,10 +502,10 @@ end
     # only if water flows
     @test_logs solve_flow!(model)                       # only warnings are shown
     set_logging(; progress=false)
-    @test_logs (:info, r"Water flow solved") solve_flow!(model)
-    transport = ((:info, r"Transport started"), (:info, r"Transport completed"))
+    @test_logs (:info, r"Darcy flow solved") solve_flow!(model)
+    transport = ((:info, r"Transport simulation"), (:info, r"Transport completed"))
     @test_logs transport... run!(model, [1.0])
-    @test_logs (:info, r"Water flow solved") transport... run!(column(), [1.0])
+    @test_logs (:info, r"Darcy flow solved") transport... run!(column(), [1.0])
     # Without hydraulic conductivity and electroosmotic permeability, the flow step is not
     # required
     impermeable = @test_logs column(; head=0.0, medium=PorousMedium(; porosity=0.4))
@@ -521,6 +521,21 @@ end
     @test darcy_head(fed) ≈ 0.01 .+ q .* (L .- x) ./ K_h
     @test darcy_flow(fed) == q
     @test darcy_head(solve_flow!(column(; left=NoFlux(), right=NoFlux()))) == zeros(length(x))
+
+    # No water flux through an electrode (`head=nothing`): no water flows in the column, and the
+    # pressure gradient induced by electroosmosis balances the electroosmotic flow,
+    # K_h ∂h/∂x = −k_eo ∂φ/∂x. The head is that specified at the other end.
+    closed, open = Reservoir(electrolyte; potential=0.0, head=nothing), Reservoir(electrolyte; potential=0.5, head=0.01)
+    for (left, right, node) in ((open, closed, 1), (closed, open, length(x)))
+        model = solve_flow!(column(; left, right, medium))
+        @test darcy_flow(model) == 0 && all(==(0.01), darcy_head(model))
+        run!(model, [100.0])
+        φ = electric_potential(model, 100.0)
+        @test water_flow(model, 100.0) == 0 && electroosmotic_flow(model, 100.0) == 0
+        @test head(model, 100.0) ≈ 0.01 .- k_eo / K_h .* (φ .- φ[node])
+        @test occursin("no water flux", sprint(show, MIME("text/plain"), model))
+    end
+    @test_throws "conservation of the water volume" column(; left=Inflow(electrolyte; water_flux=q), right=closed)
 end
 
 @testset "Mechanical dispersion" begin
@@ -918,7 +933,7 @@ end
 @testset "Messages and log file" begin
     model = small_model(; potential=Laplace())
     @test occursin("Unknowns: 84 (4 per node)", sprint(show, MIME("text/plain"), model))
-    started = r"Transport started: 84 unknowns \(21 nodes, 3 species, electric potential\), solver: Rodas5P"
+    started = r"Transport simulation: 84 unknowns \(21 nodes, 3 species, electric potential\), solver: Rodas5P"
     completed = r"Transport completed: t = \d s"
     integration = r"Time integration from t = .* time steps, \d+ rejected steps, \d+ Jacobian evaluations"
     try
@@ -1161,6 +1176,8 @@ end
         u[1:(end - 1), :] .*= 1 .+ 0.1 .* sin.((1:(size(u, 1) - 1)) .+ 7 .* (1:size(u, 2))')   # perturbed state
         u[end, :] .+= 0.01 .* cos.(1:size(u, 2))
         SimEK.update_water_flux!(model.problem.data, u)
+        (; water_Kw) = model.problem.data                      # different at each node; empty without the reaction
+        water_Kw .*= 1 .+ 0.5 .* sin.(eachindex(water_Kw))
         state, f = SimEK.ode_function(model.problem, u, 0.0)
         r, r_vfvm = similar(vec(u)), similar(vec(u))
         f.f(r, vec(u), state, 0.0)

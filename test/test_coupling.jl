@@ -1,4 +1,4 @@
-# Tests of the coupling of transport and geochemical reactions in Model1D, on a small grid.
+# Tests of the coupling of transport and geochemical reactions, on small grids.
 
 using Test
 using SimEK
@@ -184,12 +184,148 @@ END
                 1.0e-4
         end
 
+        @testset "Neutralisation during transport" begin
+            # H⁺ from the anode and OH⁻ from the cathode are neutralised where the fronts meet. Water is
+            # at equilibrium during transport as well, and the result does not depend on the coupling step.
+            electrode(; kwargs...) = Compartment(; initial=(solution=1,), volume=1.0e-5, kwargs...)
+            grid = column_grid(range(0, 0.02; length=41); area=1.0e-3)
+            input = replace(NACL_SYSTEM, "END" => "SELECTED_OUTPUT 1\n    -reset false\n    -pH true\nEND")
+            models = map((600.0, 100.0)) do coupling_step
+                model = Model1D(
+                    grid;
+                    initial=(solution=1,),
+                    medium=porous,
+                    boundaries=(left=electrode(; current_density=10.0), right=electrode(; potential=0.0)),
+                    reactions=PhreeqcRM(; database, input),
+                )
+                return run!(model, [1200.0]; coupling_step)
+            end
+            pH = map(model -> selected_output(model, 1200.0)["pH"], models)
+            @test pH[2][1] < 4 && pH[2][end] > 10
+            @test pH[1] ≈ pH[2] atol = 0.1 norm = v -> maximum(abs, v)
+            for model in models
+                # The electrodes produce equal amounts of H⁺ and OH⁻ (some databases include HCl and NaOH)
+                total(names, t) = sum(amount(model, s.name, t) for s in model.species if s.name in names)
+                excess(t) = total(("H+", "HCl"), t) - total(("OH-", "NaOH"), t)
+                @test abs(excess(1200.0) - excess(0.0)) < 1.0e-6 * amount(model, "OH-", 1200.0)
+                @test all(i -> isapprox(i, 10.0; rtol=1.0e-6), current_density(model, 1200.0))
+            end
+        end
+
+        @testset "Two dimensions" begin
+            reactions = PhreeqcRM(; database, input=ACID_CALCITE_SYSTEM)
+            initial = (solution=1, equilibrium_phases=1)
+            # Return a compartment that initially contains solution 1
+            cell(; kwargs...) = Compartment(; initial=(solution=1,), volume=2.0e-6, kwargs...)
+
+            # A rectangle with uniform boundaries gives the same results as a column: reservoirs;
+            # compartments with a supplied solution; compartments at a fixed potential with
+            # electroosmosis; inflow and outflow
+            section = Geometry2D(; thickness=0.02)
+            add_domain!(section, Rectangle(; width=0.01, height=0.002))
+            section = mesh(section; h=(1.0e-3, 1.0e-3))
+            narrow = column_grid(range(0, 0.01; length=11); area=0.02 * 0.002)
+            permeable = PorousMedium(;
+                porosity=0.4, tortuosity=0.5, hydraulic_conductivity=1.0e-6, electroosmotic_permeability=2.0e-9
+            )
+            for (medium, boundaries) in (
+                (porous, reservoirs(2, 3)),
+                (
+                    porous,
+                    (left=cell(; current_density=5.0), right=cell(; flow=1.0e-9, supply=(solution=2,), potential=0.0)),
+                ),
+                (permeable, (left=cell(; potential=0.5), right=cell(; potential=0.0))),
+                (
+                    PorousMedium(; porosity=0.4, hydraulic_conductivity=1.0e-5),
+                    (left=Inflow(; solution=2, water_flux=2.0e-6), right=Outflow()),
+                ),
+            )
+                m1, m2 = (
+                    M(grid; initial, medium, boundaries, reactions) for
+                    (M, grid) in ((Model1D, narrow), (Model2D, section))
+                )
+                foreach(m -> run!(m, [200.0]; coupling_step=100.0, reltol=1.0e-7, abstol=1.0e-9), (m1, m2))
+                k = [argmin(abs.(coordinates(m1) .- x)) for x in coordinates(m2)[1, :]]    # nodes of the column
+                for s in m1.species
+                    @test concentration(m2, s.name, 200.0) ≈ concentration(m1, s.name, 200.0)[k] rtol = 1.0e-5 atol =
+                        1.0e-7
+                end
+                @test electric_potential(m2, 200.0) ≈ electric_potential(m1, 200.0)[k] rtol = 1.0e-6
+                for heading in ("pH", "Calcite")
+                    @test selected_output(m2, 200.0)[heading] ≈ selected_output(m1, 200.0)[heading][k] rtol = 1.0e-6
+                end
+            end
+
+            # Electrode wells inside a closed section, in which calcite is present in the domain :layer
+            # only. The two electrolytes react as well-mixed solutions, and sodium and calcium
+            # (dissolved and in calcite) are conserved.
+            geometry = Geometry2D(; thickness=0.1)
+            add_domain!(geometry, :sand, Rectangle(; width=0.05, height=0.03))
+            add_domain!(geometry, :layer, Rectangle(; width=0.05, height=0.01))
+            add_boundary!(geometry, :anode, Rectangle(; width=0.01, height=0.01, position=(0.01, 0.015)))
+            add_boundary!(geometry, :cathode, Rectangle(; width=0.01, height=0.01, position=(0.03, 0.015)))
+            section_with_wells() = Model2D(
+                mesh(geometry; h=0.005);
+                initial=(sand=(solution=1,), layer=initial),
+                medium=porous,
+                boundaries=(anode=cell(; volume=1.0e-5, potential=1.0), cathode=cell(; volume=1.0e-5, potential=0.0)),
+                reactions,
+            )
+            wells = section_with_wells()
+            @test occursin("Reactions: PhreeqcRM", sprint(show, MIME("text/plain"), wells))
+            y = coordinates(wells)[2, :]
+            @test (selected_output(wells, 0.0)["Calcite"] .> 0) == (y .<= 0.01)
+            run!(wells, [600.0]; coupling_step=200.0)
+            anode, cathode = (
+                wells.problem.data.compartments[findfirst(==(b), wells.grid.boundaries)] for b in (:anode, :cathode)
+            )
+            for s in wells.species, nodes in (anode, cathode)
+                @test allequal(concentration(wells, s.name, 600.0)[nodes])
+            end
+            pH = selected_output(wells, 600.0)["pH"]
+            @test maximum(pH[anode]) < 5 && minimum(pH[cathode]) > 9
+            (; cells, nodefactors) = wells.problem.geometry
+            pore_volume = zeros(length(y))                      # per unit thickness (m²)
+            foreach(e -> pore_volume[cells[:, e]] .+= porous.porosity .* nodefactors[:, e], axes(cells, 2))
+            dissolved(element, t) = sum(amount(wells, s.name, t) for s in wells.species if occursin(element, s.name))
+            calcite(t) = 1000 * sum(pore_volume .* selected_output(wells, t)["Calcite"])    # mol/L to mol/m³
+            @test dissolved("Na", 600.0) ≈ dissolved("Na", 0.0) rtol = 1.0e-8
+            @test dissolved("Ca", 600.0) + calcite(600.0) ≈ dissolved("Ca", 0.0) + calcite(0.0) rtol = 1.0e-8
+
+            # The iterative linear solver, with the other time integration method, gives the same results
+            iterative = section_with_wells()
+            run!(iterative, [600.0]; coupling_step=200.0, solver=:FBDF, linear_solver=:iterative)
+            for heading in ("pH", "Calcite")
+                @test selected_output(iterative, 600.0)[heading] ≈ selected_output(wells, 600.0)[heading] rtol = 1.0e-3
+            end
+
+            # The VTK files contain the selected output
+            mktempdir() do dir
+                vtu = read(only(write_vtk(wells, joinpath(dir, "wells"), 600.0)), String)
+                @test occursin("Name=\"pH\"", vtu) && occursin("Name=\"Calcite\"", vtu)
+            end
+            @test_throws "PhreeqcRM" steady_state!(wells)
+
+            # Adjacent reservoirs with different solutions, which share a node
+            adjacent = Geometry2D()
+            add_domain!(adjacent, Rectangle(; width=0.01, height=0.002))
+            add_boundary!(adjacent, :source, Segment((0.0, 0.0), (0.0, 0.001)))
+            shared = Model2D(
+                mesh(adjacent; h=(5.0e-3, 1.0e-3));
+                initial=(solution=1,),
+                boundaries=(source=Reservoir(; solution=2, potential=0.0), left=Reservoir(; solution=3, potential=0.0)),
+                reactions,
+            )
+            source, left = (shared.boundaries[findfirst(==(b), shared.grid.boundaries)] for b in (:source, :left))
+            @test source.concentrations["H+"] > 1000 * left.concentrations["H+"]
+        end
+
         @testset "Run times" begin
             # The final message shows the run times of the transport and of the reactions
             model = column(NACL_SYSTEM, (solution=1,), 2, 1)
             completed = r"2 coupling steps, .*\(transport \d+\.\d s, reactions \d+\.\d s\)"
             set_logging(; progress=false)
-            @test_logs (:info, r"Transport started") (:info, completed) run!(model, [200.0]; coupling_step=100.0)
+            @test_logs (:info, r"Transport simulation") (:info, completed) run!(model, [200.0]; coupling_step=100.0)
             # The run times of each coupling step are debug messages
             set_logging(; level=:debug, progress=false)
             step = (:debug, r"Coupling step completed: t = \d+ s, transport")

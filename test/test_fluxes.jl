@@ -15,6 +15,25 @@ const D = 1.0e-9   # m² s⁻¹
         @test sg_flux(D, 0, 3.0, 1.0, 25.0) == D * (3.0 - 1.0)
     end
 
+    @testset "Derivatives" begin
+        # Comparison with central differences, from diffusion to upwinding and for a zero diffusion coefficient
+        c_k, c_l = 3.0, 1.0
+        for D in (0.0, 1.0e-9),
+            z in (-2, 0, 1), Δψ in (-40.0, -1.0, -1.0e-4, 0.0, 1.0e-4, 1.0, 40.0),
+            qh in (0.0, 2.0e-9)
+
+            δ = 1.0e-4
+            difference(f) = (f(δ) - f(-δ)) / 2δ
+            expected = (
+                difference(x -> sg_flux(D, z, c_k + x, c_l, Δψ, qh)),
+                difference(x -> sg_flux(D, z, c_k, c_l + x, Δψ, qh)),
+                difference(x -> sg_flux(D, z, c_k, c_l, Δψ + x, qh)),
+            )
+            derivatives = SimEK.sg_flux_derivatives(D, z, c_k, c_l, Δψ, qh)
+            @test all(isapprox.(derivatives, expected; rtol=1.0e-6, atol=1.0e-16))
+        end
+    end
+
     @testset "Central-difference limit (|zΔψ| ≪ 1)" begin
         # B(±x) = 1 ∓ x/2 + O(x²): h J = −D [(c_l − c_k) + z Δψ (c_k + c_l)/2]
         for z in (-2, -1, 1, 2), Δψ in (-1.0e-4, 1.0e-4)
