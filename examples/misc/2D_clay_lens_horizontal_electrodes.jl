@@ -1,5 +1,5 @@
 #=
-# 2D electrokinetic extraction of nickel from a clay lens
+# Electrokinetic extraction of nickel from a clay lens, with ideal electrodes
 
 This example simulates the extraction of nickel from a clay lens within a sandy porous medium in 2D.
 The 2D domain represents a vertical cross-section of the porous medium, with water flow directed 
@@ -24,10 +24,15 @@ properties of the porous media are listed in the following table:
 | Transverse dispersivity (mm) | 0.1 | – |
 
 The pore water contains 10 mol/m³ NaCl throughout the domain and, within the clay lens, an additional 
-1 mol/m³ NiCl₂. Each electrode is installed in a well containing 10 mol/m³ NaCl. The well solutions 
-are assumed to be continuously recirculated, maintaining a constant composition through the ([`Reservoir`](@ref)) 
-boundary condition. Consequently, H⁺ and OH⁻ produced by water electrolysis do not enter the modelled section, 
-and nickel reaching the wells is removed. 
+1 mol/m³ NiCl₂.
+
+The electrodes are in direct contact with the sand, and no water flows through their surfaces. 
+This idealised setup assumes that the pore water at the electrode surfaces is maintained constant 
+at 10 mol/m³ NaCl, and is specified with the [`Reservoir`](@ref). 
+
+Water electrolysis is therefore neglected. A more comprehensive setup, including electrode wells, 
+water electrolysis and nickel precipitation, is presented in the example 
+[Electrokinetic extraction of nickel from a clay lens with pH control](2D_clay_lens_porous_wells.md).
 
 Geochemical reactions involving nickel, including sorption and precipitation, are not considered.
 Mechanical dispersion is not considered in the clay.
@@ -83,6 +88,7 @@ media = (
 )
 
 # The groundwater flows from left to right, driven by a difference in hydraulic head of 1 cm. 
+# With `head=nothing`, no water flows through the surface of the electrodes.
 # The two models differ only in the potential applied at the anode.
 function section(voltage)
     return Model2D(
@@ -93,8 +99,8 @@ function section(voltage)
         boundaries=(
             left=Inflow(clean; head=Δh),
             right=Outflow(),
-            anode=Reservoir(clean; potential=voltage, head=Δh / 2),
-            cathode=Reservoir(clean; potential=0.0, head=Δh / 2),
+            anode=Reservoir(clean; potential=voltage, head=nothing),
+            cathode=Reservoir(clean; potential=0.0, head=nothing),
         ),
     )
 end
@@ -109,7 +115,7 @@ hour = 3600.0
 times = collect(2.0:2.0:48.0) .* hour
 for (name, model) in pairs(models)
     println(labels[name], " voltage") #src
-    run!(model, times)
+    run!(model, times; solver=:FBDF, linear_solver=:iterative)
 end
 
 # The mean concentration of Ni²⁺ in the lens is computed from its values at regularly spaced points
@@ -138,8 +144,8 @@ k = findfirst(==(t_map), t)
 # to sustain flow. In the clay lens, the head increases when 5 V is applied, due to the
 # electroosmotic contribution.
 #
-# The electroosmotic flow is computed with [`electroosmotic_flow`](@ref). Even at 0 V,
-# a weak electroosmotic flow occurs due to the diffusion potential.
+# The electroosmotic flow is computed with [`electroosmotic_flow`](@ref). 
+# Even at 0 V, a weak electroosmotic flow occurs due to the diffusion potential.
 
 #hide-begin
 lens = ([0.25, 0.75, 0.75, 0.25, 0.25], [0.175, 0.175, 0.225, 0.225, 0.175])
