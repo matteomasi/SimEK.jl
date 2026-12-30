@@ -18,13 +18,22 @@ version 1.0.0, a minor version may contain breaking changes.
 - In `Geometry2D`: added internal boundaries, such as electrodes and wells, that can be defined with  `add_boundary!` with a `Rectangle` or the new shape `Circle2D`.
 - Triangular grids can be refined toward the internal boundaries, using the keywords `h_min` and `growth` of `mesh`.
 - In `Model2D`: electrode compartments (`Compartment`), which can also represent electrode wells inside the model.
+- Added coupling with PhreeqcRM in `Model2D`, with the same interface as in `Model1D`. `write_vtk` also exports the PHREEQC 
+  selected output.
+- Added the keyword `linear_solver=:iterative` in `run!`, which selects the iterative solver (GMRES) for the linear systems of the time 
+  integration. It is faster and requires less memory than the direct solver in 2D models with fine grids.
 - `Compartment`: the keyword `supply` specifies the composition of the solution supplied at the rate `flow`, for example 
   to control the pH or to deliver reactants. By default, deionised water is supplied, as before.
+- Add possibility to set `head=nothing` in `Reservoir` and `Compartment`. When using this, no water flows through the boundary, as at the surface of an electrode 
+  in direct contact with the porous medium.
+- In `Model1D`: boundaries without water flow (`NoFlux`, or `head=nothing`) can now be used with electroosmosis.
 - `head(model, t)` now includes the pressure induced by electroosmosis.
 - `darcy_head` returns the hydraulic head due to Darcy flow.
 - In `Model1D`: `steady_state!` can now be used with electroosmotic flow under an applied current density, and in columns 
   with layers having different properties.
-- Added a 2D example demonstrating the electrokinetic extraction of nickel from a clay lens(`2D_clay_lens_horizontal_electrodes.jl`).
+- Added a 2D example demonstrating the electrokinetic extraction of nickel from a clay lens (`2D_clay_lens_horizontal_electrodes.jl`).
+- Added a 2D example of the extraction of nickel from a clay lens with electrode compartments and PhreeqcRM, with and without 
+  pH control in the electrode wells (`2D_clay_lens_porous_wells.jl`).
 
 ### Changed
 
@@ -36,6 +45,14 @@ version 1.0.0, a minor version may contain breaking changes.
 - **Breaking change:** `WaterDissociation` now assumes local equilibrium between H⁺ and OH⁻, and its keyword `rate` has been 
   removed. The specified concentrations of H⁺ and OH⁻ are adjusted to equilibrium. Simulations now are faster, 
   particularly in two dimensions.
+- **Breaking change:** In `Model2D`, a non-zero `current_density` is now assumed as the average value over the boundary, and the 
+  potential of the electrode is assumed to be uniform througout the boundary. Previously, the current density was uniform along the boundary and the potential 
+  varied along it. `Model1D` is not affected.
+- Models coupled with PhreeqcRM are faster. With the solver `:Rodas5P`, the time step is no longer reduced at the start of 
+  each coupling step, and the electric potential is computed once in each coupling step instead of three times.
+- A custom Jacobian is computed with the analytical derivatives of the fluxes instead of automatic differentiation, which 
+  speeds up `run!` for `Model2D`.
+- When using the PhreeqcRM coupling, H⁺ and OH⁻ are now at equilibrium during transport as well. This improves the convergence of PhreeqcRM.
 - Simulation messages are now handled through Julia's logging system.
 - When SimEK is loaded, VoronoiFVM output is routed through Julia's logging system instead of being printed directly.
 
