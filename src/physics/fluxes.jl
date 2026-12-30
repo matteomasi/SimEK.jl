@@ -30,3 +30,21 @@ the concentration ratio across the edge, which is not negligible for trace speci
     x = z * Δψ - qh / D
     return D * (fbernoulli(x) * c_k - fbernoulli(-x) * c_l)
 end
+
+"""
+    sg_flux_derivatives(D, z, c_k, c_l, Δψ, qh=0) -> (∂J_∂c_k, ∂J_∂c_l, ∂J_∂Δψ)
+
+Derivatives of the flux computed by [`sg_flux`](@ref) with respect to the concentrations at the two
+nodes and to the dimensionless potential difference.
+"""
+@inline function sg_flux_derivatives(D, z, c_k, c_l, Δψ, qh=0.0)
+    iszero(D) && return max(qh, 0.0), min(qh, 0.0), 0.0
+    x = z * Δψ - qh / D
+    B₊, B₋ = fbernoulli(x), fbernoulli(-x)
+    dB₊, dB₋ = bernoulli_derivative(x, B₊, B₋), bernoulli_derivative(-x, B₋, B₊)
+    return D * B₊, -D * B₋, D * z * (dB₊ * c_k + dB₋ * c_l)
+end
+
+# Derivative of the Bernoulli function at x from the values B₊ = B(x) and B₋ = B(−x):
+# B'(x) = B(x) (1 − B(−x)) / x. The Taylor series is used for small |x|.
+@inline bernoulli_derivative(x, B₊, B₋) = abs(x) < 1.0e-3 ? x / 6 - 0.5 : B₊ * (1 - B₋) / x
