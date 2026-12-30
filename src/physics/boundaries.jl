@@ -24,7 +24,9 @@ following keyword arguments:
 - `current_density`: specified electric current density (A m⁻²) at the boundary, 
    expressed per unit cross-sectional area of the porous medium (current control). 
    It is positive at the anode, where current enters the domain, and negative at the 
-   cathode. The potential is computed afterwards. Current control requires the 
+   cathode. The potential at the boundary is computed by the model. In two dimensions, 
+   a non-zero current density is the mean value over the boundary, and the potential is 
+   uniform along the boundary. Current control requires the 
    [`Electroneutrality`](@ref) formulation and a fixed potential at another boundary. 
    A zero current density represents the absence of an externally applied current. 
    It is also allowed in conjunction with the [`Laplace`](@ref) formulation, 
@@ -34,11 +36,14 @@ The piezometric head of the reservoir (m, `head`) is assumed to be constant. A D
 (pressure-driven flow) is established when a hydraulic head gradient is imposed across the
 column by the heads specified at the boundaries; this flux requires that a positive
 hydraulic conductivity of the porous medium is specified (see the section Water flow of
-[`Model1D`](@ref)).
+[`Model1D`](@ref)). With `head=nothing`, no water flows through the boundary, either by Darcy
+flow or by electroosmosis. This condition represents an electrode in direct contact with the
+porous medium.
 
 # Examples
 ```julia
 Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); potential=3.0)
+Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); potential=3.0, head=nothing)
 Reservoir(Dict("Na+" => 10.0, "Cl-" => 10.0); current_density=5.0, head=0.1)
 Reservoir(; solution=2, potential=3.0)
 ```
@@ -48,14 +53,14 @@ struct Reservoir <: BoundaryCondition
     solution::Union{Int,Nothing}
     potential::Union{Float64,Nothing}
     current_density::Union{Float64,Nothing}
-    head::Float64
+    head::Union{Float64,Nothing}
 end
 
 function Reservoir(
     concentrations::AbstractDict;
     potential::Union{Real,Nothing}=nothing,
     current_density::Union{Real,Nothing}=nothing,
-    head::Real=0.0,
+    head::Union{Real,Nothing}=0.0,
 )
     c = Dict(String(k) => Float64(v) for (k, v) in concentrations)
     return _reservoir(c, nothing, potential, current_density, head)
@@ -65,7 +70,7 @@ function Reservoir(;
     solution::Integer,
     potential::Union{Real,Nothing}=nothing,
     current_density::Union{Real,Nothing}=nothing,
-    head::Real=0.0,
+    head::Union{Real,Nothing}=0.0,
 )
     return _reservoir(Dict{String,Float64}(), Int(solution), potential, current_density, head)
 end
@@ -75,6 +80,7 @@ function _reservoir(concentrations, solution, potential, current_density, head)
     return Reservoir(concentrations, solution, electric..., _head(head))
 end
 
+_head(::Nothing) = nothing
 function _head(head)
     isfinite(head) || throw(ArgumentError("The hydraulic head must be finite, got $head"))
     return Float64(head)
@@ -106,7 +112,7 @@ The following keyword arguments are available:
   default, deionised water is supplied;
 - `potential` or `current_density`: boundary condition for the electric potential, as for a
   [`Reservoir`](@ref);
-- `head`: piezometric head (m).
+- `head`: piezometric head (m), or `nothing` if no water flows through the boundary.
 
 In a model coupled with PhreeqcRM, `initial` contains the numbers of the PHREEQC definitions of the
 compartment, and `supply` the number of the supplied solution. The solution in the compartment reacts
@@ -135,7 +141,7 @@ struct Compartment <: BoundaryCondition
     supply_solution::Union{Int,Nothing}
     potential::Union{Float64,Nothing}
     current_density::Union{Float64,Nothing}
-    head::Float64
+    head::Union{Float64,Nothing}
 end
 
 function Compartment(
@@ -145,7 +151,7 @@ function Compartment(
     supply=Dict{String,Float64}(),
     potential::Union{Real,Nothing}=nothing,
     current_density::Union{Real,Nothing}=nothing,
-    head::Real=0.0,
+    head::Union{Real,Nothing}=0.0,
 )
     supply isa AbstractDict ||
         throw(ArgumentError("`supply` must be a dictionary of concentrations, got $(repr(supply))"))
@@ -160,7 +166,7 @@ function Compartment(;
     supply=nothing,
     potential::Union{Real,Nothing}=nothing,
     current_density::Union{Real,Nothing}=nothing,
-    head::Real=0.0,
+    head::Union{Real,Nothing}=0.0,
 )
     supply === nothing ||
         supply isa NamedTuple{(:solution,),<:Tuple{Integer}} ||
@@ -289,12 +295,7 @@ function _inflow(concentrations, solution, water_flux, head)
     water_flux === nothing ||
         0 <= water_flux < Inf ||
         throw(ArgumentError("The water flux of an Inflow must be finite and non-negative, got $water_flux"))
-    return Inflow(
-        concentrations,
-        solution,
-        water_flux === nothing ? nothing : Float64(water_flux),
-        head === nothing ? nothing : _head(head),
-    )
+    return Inflow(concentrations, solution, water_flux === nothing ? nothing : Float64(water_flux), _head(head))
 end
 
 @doc raw"""
@@ -331,12 +332,16 @@ supplied_concentrations(::BoundaryCondition) = Dict{String,Float64}()
 applied_current_density(b::BoundaryCondition) = b.current_density
 applied_current_density(::Union{Outflow,Inflow,NoFlux}) = 0.0
 
+# Whether a non-zero current density is applied at a boundary
+_has_applied_current(b::BoundaryCondition) = !fixed_potential(b) && !iszero(applied_current_density(b))
+
 # Summary of a boundary condition for the display of a model
 function _electric_summary(b)
     return fixed_potential(b) ? "φ = $(_format(b.potential)) V" : "i = $(_format(b.current_density)) A/m²"
 end
-_summary(b::Reservoir) = "reservoir, $(_electric_summary(b)), head $(_format(b.head)) m"
-_summary(b::Compartment) = "compartment of $(_format(b.volume)) m³, $(_electric_summary(b)), head $(_format(b.head)) m"
+_head_summary(b) = b.head === nothing ? "no water flux" : "head $(_format(b.head)) m"
+_summary(b::Reservoir) = "reservoir, $(_electric_summary(b)), $(_head_summary(b))"
+_summary(b::Compartment) = "compartment of $(_format(b.volume)) m³, $(_electric_summary(b)), $(_head_summary(b))"
 _summary(b::Outflow) = "outflow, head $(_format(b.head)) m"
 function _summary(b::Inflow)
     return b.head === nothing ? "inflow, water flux $(_format(b.water_flux)) m/s" : "inflow, head $(_format(b.head)) m"
@@ -345,13 +350,14 @@ _summary(::NoFlux) = "no flux"
 
 # Water condition of a boundary: (:head, h), with h the piezometric head (m), or (:flux, q),
 # with q ≥ 0 the specified water flux into the domain (m s⁻¹)
-water_condition(b::Union{Reservoir,Compartment,Outflow}) = (:head, b.head)
+water_condition(b::Union{Reservoir,Compartment}) = b.head === nothing ? (:flux, 0.0) : (:head, b.head)
+water_condition(b::Outflow) = (:head, b.head)
 water_condition(b::Inflow) = b.head === nothing ? (:flux, b.water_flux) : (:head, b.head)
 water_condition(::NoFlux) = (:flux, 0.0)
 
 # Return the numbers of the PHREEQC definitions that set the initial composition of the
-# boundary node, for example (solution=2,), or nothing if the node takes the definitions of
-# its domain
+# boundary nodes, for example (solution=2,), or nothing if the nodes take the definitions of
+# their domain
 function phreeqc_definitions(b::Reservoir)
     b.solution === nothing &&
         throw(ArgumentError("A PHREEQC solution should be specified: use Reservoir(; solution=n, …)"))
@@ -365,16 +371,17 @@ function phreeqc_definitions(b::Compartment)
     return b.initial
 end
 
-# The node of an inflow, outflow or no-flux boundary has the initial definitions of its
+# The nodes of an inflow, outflow or no-flux boundary have the initial definitions of their
 # domain; the composition of the inflowing water is computed separately (see
-# `supplied_solution`)
+# `boundary_solution`)
 phreeqc_definitions(::Union{Inflow,Outflow,NoFlux}) = nothing
 
-# Number of the PHREEQC solution that defines the composition of the inflowing water, or of the
-# solution supplied to a compartment (nothing for deionised water)
-supplied_solution(b::Compartment) = b.supply_solution
-supplied_solution(::BoundaryCondition) = nothing
-function supplied_solution(b::Inflow)
+# Return the number of the PHREEQC solution of a reservoir, of the inflowing water, or of the solution
+# supplied to a compartment (nothing for deionised water)
+boundary_solution(b::Reservoir) = phreeqc_definitions(b).solution
+boundary_solution(b::Compartment) = b.supply_solution
+boundary_solution(::BoundaryCondition) = nothing
+function boundary_solution(b::Inflow)
     b.solution === nothing &&
         throw(ArgumentError("A PHREEQC solution should be specified: use Inflow(; solution=n, …)"))
     return b.solution
