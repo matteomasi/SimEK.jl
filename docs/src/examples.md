@@ -58,6 +58,8 @@ results of SimEK with analytical solutions or with PHREEQC.
   (`examples/misc/1D_compartments_fixed_voltage.jl`): electrokinetic transport under a constant voltage, with aqueous speciation and water equilibrium computed by PhreeqcRM.
 - [Electrokinetic extraction of nickel from a clay lens](examples/misc/2D_clay_lens_horizontal_electrodes.md)
   (`examples/misc/2D_clay_lens_horizontal_electrodes.jl`): two-dimensional example demonstrating the electrokinetic extraction of nickel from a clay lens.
+- [Electrokinetic extraction of nickel from a clay lens with pH control](examples/misc/2D_clay_lens_porous_wells.md)
+  (`examples/misc/2D_clay_lens_porous_wells.jl`): extends the previous example by including electrode wells, water electrolysis and geochemical reactions simulated with PhreeqcRM. 
 
 ## Running the examples
 
