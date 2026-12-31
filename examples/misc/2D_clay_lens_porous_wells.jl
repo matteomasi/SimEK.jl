@@ -49,6 +49,7 @@ library = phreeqcrm_library()
 library === nothing && error("The PhreeqcRM library is not set; see set_phreeqcrm_library")
 database = joinpath(dirname(dirname(library)), "database", "minteq.v4.dat")
 
+# Estimate the amount of NaOH and HCl required to buffer electrolysis reactions
 i = 0.4                       # mean current density at the surface of the anode (A/m²)
 area = 2 * (0.5 + 0.01)       # area of the surface of each electrode, for a thickness of 1 m (m²)
 I = i * area                  # current (A)
