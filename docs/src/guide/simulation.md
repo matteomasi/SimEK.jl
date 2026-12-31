@@ -46,7 +46,7 @@ described in [Time integration](@ref time-integration).
 ## Linear solvers
 
 At each time step, the time integrator solves a linear system. The method for solving the linear system 
-can selected using the `linear_solver` keyword of [`run!`](@ref):
+can be selected using the `linear_solver` keyword of [`run!`](@ref):
 
 | `linear_solver` | Method | Suited to |
 |:----------------|:-------|:----------|
@@ -57,7 +57,7 @@ For 2D models, the computational time and memory required by LU factorisation in
 rapidly with the number of grid nodes. The iterative solver is generally faster and more memory-efficient 
 for fine grids, particularly those with several thousand nodes. For coarse grids, the direct solver 
 can be faster, especially when using long time steps, which may require more GMRES iterations. 
-The iterative solver is not available with the [`Poisson`](@ref)  formulation.
+The iterative solver is not available with the [`Poisson`](@ref) formulation.
 
 For 2D models with PhreeqcRM coupling, the shortest run times are generally obtained by combining 
 the iterative solver with `FBDF`, for example:
@@ -66,7 +66,8 @@ the iterative solver with `FBDF`, for example:
 run!(model, times; coupling_step=1800.0, solver=:FBDF, linear_solver=:iterative)
 ```
 
-The two linear solvers are described in [Linear solvers](@ref linear-solvers).
+The two methods are described in detail in
+[Governing equations and numerical methods](@ref linear-solvers).
 
 ## Steady state
 
