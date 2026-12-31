@@ -247,9 +247,11 @@ all layers, and it reduces to the previous one in a uniform medium. In the discr
 equations, the sums run over the cells of the grid.
 
 The water flux can be specified at an inflow boundary ([`Inflow`](@ref)), while it is zero 
-at an impermeable boundary ([`NoFlux`](@ref)). In one-dimensional models, the water flux 
-throughout the column is then equal to the specified value. 
-When using an ([`Inflow`](@ref)) boundary condition with specified water flux, 
+at an impermeable boundary ([`NoFlux`](@ref)) and at the surface of a solid electrode 
+([`Electrode`](@ref)). In one-dimensional models, the water flux 
+throughout the column is then equal to the specified value. If it is zero, the pressure gradient 
+induced by electroosmosis balances the electroosmotic flow. 
+When using an ([`Inflow`](@ref)) boundary condition with a non-zero water flux, 
 electroosmosis cannot be computed (not yet implemented).
 
 The electroosmotic flow is computed from the potentials at the start of each time step and
@@ -277,10 +279,11 @@ must be specified at each boundary of the model. The following options are avail
 - **Specified water flux**: the water flux entering the domain, normal to the boundary, is
   specified with the keyword `water_flux` of [`Inflow`](@ref).
 - **Impermeable boundary**: the water flux is zero ([`NoFlux`](@ref)). This condition is applied
-  by default to the boundaries for which no condition is specified.
+  by default to the boundaries for which no condition is specified. It also applies to the surface of
+  a solid electrode ([`Electrode`](@ref)).
 
-If a water flux is specified at an [`Inflow`](@ref) boundary, at least one [`Reservoir`](@ref)
-or [`Outflow`](@ref) boundary must also be specified, so that water can leave the domain.
+If a water flux is specified at an [`Inflow`](@ref) boundary, the head must be specified at another
+boundary, for example an [`Outflow`](@ref) boundary, so that water can leave the domain.
 
 Assuming constant pore-water density and viscosity, the flow equation is linear in the hydraulic 
 head and electric potential. The resulting water flow can therefore be decomposed into a Darcy-flow 
@@ -313,10 +316,10 @@ step and is assumed to be constant during the step, as assumed in one dimension.
 
 In electrokinetic remediation, electrolysis of water produces H⁺ at the anode and OH⁻ 
 at the cathode. These ions recombine where the acidic and alkaline fronts meet. 
-In models coupled with PhreeqcRM, recombination is accounted for by the chemical 
-equilibrium calculations performed at each node. In models without PhreeqcRM, 
-the reaction ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}`` can be included using the built-in
-reaction [`WaterDissociation`](@ref).
+In models without PhreeqcRM, the reaction ``\mathrm{H_2O \rightleftharpoons H^+ + OH^-}`` can be 
+included using the built-in reaction [`WaterDissociation`](@ref). In PhreeqcRM-coupled models, 
+the equilibrium reaction is also applied during transport, allowing the ions to recombine where 
+their fronts meet and improving convergence.
 
 The recombination of H⁺ and OH⁻ is much faster than transport. With the rate constant measured at
 25 °C, ``1.4 \times 10^{11}`` L mol⁻¹ s⁻¹ ([Eigen, 1972](@ref model-references)), the relaxation time
@@ -329,7 +332,9 @@ c_\mathrm{H} c_\mathrm{OH} = K_w,
 
 where ``K_w = 10^{-\mathrm{p}K_w} \times 10^6`` (mol² m⁻⁶) is the ionic product of water,
 expressed in terms of concentrations. Concentrations are used in place of activities, and
-``\mathrm{p}K_w`` is not corrected for the temperature.
+``\mathrm{p}K_w`` is not corrected for the temperature. In models coupled with PhreeqcRM, ``K_w`` is
+instead equal to the product ``c_\mathrm{H} c_\mathrm{OH}`` computed by PhreeqcRM at each node at the
+end of the previous coupling step, and therefore accounts for the temperature and the ionic strength.
 
 The reaction changes ``c_\mathrm{H}`` and ``c_\mathrm{OH}`` by the same amount, therefore:
 
@@ -339,9 +344,9 @@ n \frac{\partial (c_\mathrm{H} - c_\mathrm{OH})}{\partial t}
 ```
 
 This equation is solved for the difference ``c_\mathrm{H} - c_\mathrm{OH}``, from which the 
-individual concentrations are computed using the equilibrium equation. Initial and boundary 
-concentrations are adjusted in the same way to satisfy equilibrium while preserving the 
-specified difference.
+individual concentrations are computed using the equilibrium equation. With 
+[`WaterDissociation`](@ref), the initial and boundary concentrations are adjusted in the same way 
+to satisfy equilibrium while preserving the specified difference.
 
 ## [Electric potential](@id electric-potential)
 
@@ -446,17 +451,10 @@ case, the concentrations at the boundary are specified as Dirichlet conditions,
 species ``i`` in the reservoir. The composition of the reservoir is required to be
 electroneutral.
 
-In two dimensions, a `Reservoir` can also be used represent a well inside the modelled region, in which an
-electrode is installed. The well solution is assumed to be continuously recirculated, thus maintaining a
-constant composition. Consequently, H⁺ and OH⁻ produced by water electrolysis do not enter the modelled
-region, and contaminants reaching the well are removed. The head and the electric potential are uniform
-along the boundary of the well.
-
 In two dimensions, a `Reservoir` boundary can also represent an electrode well located within the modelled 
 region. The well electrolyte is assumed to be continuously recirculated, maintaining a constant composition. 
-Consequently, H⁺ and OH⁻ produced by water electrolysis are assumed not enter the modelled region, while 
+Consequently, H⁺ and OH⁻ produced by water electrolysis are assumed not to enter the modelled region, while 
 species reaching the well are removed. The hydraulic head and electric potential are uniform along the well boundary.
-
 
 ### [Electrode compartments](@id electrode-compartments)
 
@@ -500,6 +498,51 @@ electroneutral.
 In the discrete equations, the compartment is represented by the nodes of its boundary, which have the
 same concentrations. The mass balances of these nodes and of the compartment are summed. The control
 volumes of the nodes also contain pore water, whose volume is usually negligible compared with ``V``.
+
+### [Solid electrodes](@id solid-electrodes)
+
+A solid (impermeable) electrode in direct contact with the porous medium can be represented using the 
+[`Electrode`](@ref) boundary: 
+``\mathbf{q} \cdot \boldsymbol{\nu} = 0``, where ``\boldsymbol{\nu}`` is the outward unit normal vector.
+No pore-water composition is prescribed at the electrode surface; instead, it is determined by the species 
+fluxes within the porous medium and across the electrode interface. The interfacial fluxes depend on how 
+the electric current is transferred across the surface.
+
+By default, the electrolysis reactions are not simulated (`electrolysis=false`), therefore the current 
+is carried across the surface by the ions of the pore water, in proportion to their contribution 
+to the electric conductivity:
+
+```math
+\mathbf{J}_i \cdot \boldsymbol{\nu} = \frac{z_i D_i c_i}{\sum_j z_j^2 D_j c_j} \,
+\frac{\mathbf{i} \cdot \boldsymbol{\nu}}{F}.
+```
+
+With `electrolysis=true`, the current is transferred by water electrolysis, which produces H⁺ at the anode
+and OH⁻ at the cathode (see [Electrode compartments](@ref electrode-compartments)). Their fluxes are given by
+
+```math
+\mathbf{J}_\mathrm{H} \cdot \boldsymbol{\nu} = \frac{\mathbf{i} \cdot \boldsymbol{\nu}}{F}
+\quad \text{(anode)}, \qquad
+\mathbf{J}_\mathrm{OH} \cdot \boldsymbol{\nu} = -\frac{\mathbf{i} \cdot \boldsymbol{\nu}}{F}
+\quad \text{(cathode)},
+```
+
+and the surface is impermeable to all other species. The H⁺ and OH⁻ ions are released into the pore water
+at the surface of the electrodes. Large pH changes can therefore develop close to the electrode, 
+making the simulation unstable.
+
+!!! "Experimental feature"
+    Electrolysis at an [`Electrode`](@ref) (`electrolysis=true`) is an experimental feature. The
+    tests verify the conservation of the species and of the electric charge, but the results have not been
+    compared with experimental data or with other models.
+
+In both cases, the specified potential corresponds to the pore-water potential at the electrode surface, 
+as the overpotentials associated with electrode reactions are neglected. Other electrode reactions, 
+such as metal deposition at the cathode, are not included.
+
+In the discrete equations, the current density normal to the surface is computed at each node from the
+fluxes of the ions in the porous medium. In two dimensions, the current density and the composition of the
+pore water can therefore vary along the surface.
 
 ### Outflow boundary condition ([`Outflow`](@ref))
 
@@ -565,9 +608,19 @@ where ``\boldsymbol{\nu}_\mathrm{in}`` is the unit normal vector pointing into t
 The applied current density is positive at the anode, where the current enters the domain,
 and negative at the cathode. In one dimension, the current density is consequently uniform
 along the column, and the potential at the boundary where the current is applied is part of
-the solution. In two dimensions, the applied current density is uniform along the boundary,
-and the potential at the boundary is part of the solution and varies along it. 
-The possibility to specifiy the total current of an electrode with a uniform potential is not implemented.
+the solution.
+
+In two dimensions, the potential ``\phi_\mathrm{el}`` (V) of the electrode is assumed to be uniform
+along the boundary ``\Gamma``, and ``i_\mathrm{app}`` is the average current density over its surface:
+
+```math
+\phi = \phi_\mathrm{el} \quad \text{on } \Gamma, \qquad
+\int_\Gamma \mathbf{i} \cdot \boldsymbol{\nu}_\mathrm{in} \, \mathrm{d}\Gamma = i_\mathrm{app} A,
+```
+
+where ``A`` (m²) is the area of the boundary. The potential ``\phi_\mathrm{el}`` is part of the solution,
+and the current density can vary along the boundary. If ``i_\mathrm{app} = 0``, the current density is
+instead zero at every point of the boundary, and the potential can vary along it.
 
 A system without an externally applied current can be represented either as a particular case of 
 current control, with ``i_\mathrm{app} = 0``, or by electrically insulating boundaries (inflow,
@@ -670,36 +723,75 @@ increases transverse mixing. This effect is reduced by refining the grid.
 
 ### [Time integration](@id time-integration)
 
-The semi-discrete system is a set of ordinary differential equations for the
-concentrations, coupled with algebraic equations for the potential (which has no storage
-term). It is integrated in time with adaptive steps and error control, by the Rosenbrock
-method `Rodas5P` or by the variable-order backward differentiation formulas `FBDF` of
-[OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl) (see [`run!`](@ref)). The
-potential is excluded from the error control, because its accuracy is determined by the
-accuracy of the concentrations.
+The spatial discretisation yields a system of ordinary differential equations for the concentrations. This
+system is coupled with algebraic equations for the electric potential, because the potential equation
+contains no storage term. The coupled system is integrated in time with a step size that is adapted
+automatically to satisfy the error tolerances, which are specified by the keywords `reltol` and `abstol` of
+[`run!`](@ref). The electric potential is excluded from the error control because it is computed from 
+the species concentrations at each time step, so its accuracy is determined by the accuracy of the 
+concentrations.
 
-Both methods are implicit and are therefore suited to the stiff system comprising the
-transport equations and the electric potential equation. They both use the
-[UMFPACK](https://github.com/JuliaSparse/SparseArrays.jl) direct solver to factorise the
-Jacobian and employ the same error tolerances.
+Two integration methods from [OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl) are available:
+the Rosenbrock method `Rodas5P` and the backward differentiation formulas `FBDF`. They are selected with the
+keyword `solver` of [`run!`](@ref). Both methods are implicit and are therefore suitable for stiff systems,
+such as the system formed by the transport and potential equations. They use the same error tolerances and
+the same linear solvers, which are described in [Linear solvers](@ref linear-solvers).
 
-`Rodas5P` is a Rosenbrock method, i.e. a one-step, linearly implicit method. At each time
-step, it solves a fixed number of linear systems involving the Jacobian evaluated at the
-current solution, without performing Newton iterations. Since the method requires only the
-solution at the current time, the step size can be adapted at every step, allowing it to
-track sharp fronts moving by electromigration. However, the Jacobian must be recomputed and
-factorised at each step. The direct solution of the linear systems ensures that the mass
-balance of each species is satisfied to within round-off error.
+`Rodas5P` (default) is a fifth-order, linearly implicit one-step method. The solution at each new time 
+is computed using only the solution at the current time. Each step requires a fixed number of linear 
+system solves and does not involve Newton iterations. Since previous time-step solutions are not required, 
+the step size can vary freely between steps. This makes the method suitable for simulating sharp fronts moving 
+by electromigration. However, the Jacobian matrix must be recomputed at every time step. When using the direct 
+linear solver, the species mass balances are satisfied to within round-off error.
 
-`FBDF` is a multistep method in which the solution at each new time is computed from the
-solutions at several previous times. Both the method order (1–5) and the step size are
-adapted to the solution. At each step, a nonlinear system is solved by Newton iteration. The
-Jacobian is reused across iterations and time steps as long as convergence remains
-sufficiently rapid. This allows the method to take long steps at low computational cost when
-the solution varies slowly. Rapid changes, such as the passage of a sharp front, cause the
-method to reduce both its order and step size. Since Newton iteration terminates when the
-residual falls below a specified tolerance, species mass balances are satisfied only to
-within this tolerance, with relative errors typically of the order of `reltol`.
+`FBDF` is a multistep method, in which the solution at the new time is computed from the solutions at several
+previous times. Both the order of the method, which varies between 1 and 5, and the step size are adapted to
+the solution. Each time step requires the solution of a nonlinear system by Newton's method. The Jacobian
+matrix is reused in successive iterations and time steps as long as the iterations converge sufficiently
+fast. If the solution varies slowly, long time steps can therefore be taken at a low computational cost. If
+the solution changes rapidly, for example during the passage of a sharp front, both the order and the step
+size are reduced. The Newton iterations are terminated when the estimated error is below a specified
+tolerance. The mass balance of each species is therefore satisfied only to within this tolerance, with
+relative errors typically of the order of `reltol`.
+
+### [Linear solvers](@id linear-solvers)
+
+Two methods are available to solve the linear systems that arise at each time step: a direct method and
+an iterative method. They are selected with the keyword `linear_solver` of [`run!`](@ref). The matrix of
+these systems results from the linearisation of the discretised transport and potential equations. It
+combines the Jacobian matrix with the storage terms, whose contribution depends on the time step. Since
+the fluxes connect only neighbouring nodes, the matrix is sparse.
+
+The direct method (`:direct`, default) is based on the LU factorisation of the matrix, which is computed by
+[UMFPACK](https://github.com/JuliaSparse/SparseArrays.jl). It requires no iterations and can be used with
+all formulations of the electric potential. In two dimensions, however, the factors contain many more
+nonzero entries than the original matrix. The run time and the memory requirements therefore increase
+rapidly with the number of nodes.
+
+The iterative method (`:iterative`) is the generalised minimal residual method (GMRES;
+[Saad and Schultz, 1986](@ref model-references)), as implemented in
+[Krylov.jl](https://github.com/JuliaSmoothOptimizers/Krylov.jl). It computes successive approximations of
+the solution and does not require the factorisation of the complete matrix. The number of iterations is
+reduced by a preconditioner, which provides an approximate solution of the system at a low computational
+cost. This approximate solution is computed in two steps. First, the concentrations are computed using an
+incomplete LU factorisation, in which no additional nonzero entries are introduced. In this step, the
+dependence of the concentrations on the electric potential is neglected. The electric potential is then
+computed from the potential equation with these concentrations. The LU factorisation used in the second
+step is complete, but its cost is low because the potential equation has only one unknown per node.
+
+The iterations are terminated when the norm of the preconditioned residual has decreased by a factor of
+``10^6``. In this norm, the concentrations and the electric potential are divided by their characteristic
+values, so that their residuals are comparable. If the criterion is not satisfied within 200 iterations,
+the system is solved by the direct method. Since the solution obtained by GMRES is approximate, the accuracy
+of the species mass balances also depends on this tolerance.
+
+The number of iterations depends on the time step, because the preconditioner neglects the effect of the
+electric potential on the concentrations. This effect is small if the time step is short compared with the
+time required by the ions to migrate between neighbouring nodes. In this case, a few iterations are
+sufficient, whereas more iterations are required for longer time steps. In the [`Poisson`](@ref)
+formulation, the effect is small only if the time step is shorter than the charge relaxation time
+([`charge_relaxation_time`](@ref)), which is of the order of ``10^{-9}`` s. The iterative method is
+therefore not available with this formulation.
 
 ### [Steady state](@id steady-state)
 
@@ -734,7 +826,10 @@ The steady-state equations can also admit non-physical solutions with negative c
 The iteration terminates when the update of each unknown is smaller than ``10^{-10}`` times its characteristic scale,
 i.e., the largest concentration of the species or ``R T / F`` for the potential.
 
-The steady state is not computed for models coupled with PhreeqcRM, where reactions are evaluated sequentially over time steps, or for models with electrode compartments, whose composition evolves over time. 
+The function [`steady_state!`](@ref) cannot be used if the model is coupled with PhreeqcRM, because the
+reactions are computed separately from transport at each coupling step. It also cannot be used if the model
+contains electrode compartments ([`Compartment`](@ref)) or solid electrodes ([`Electrode`](@ref)). In these
+cases, the simulation is performed by time integration with [`run!`](@ref).
 
 The electroosmotic flow and the electric potential at steady state depend on each other, and they are computed by Picard iteration. In each iteration, the transport equations are solved by Newton's method with a constant electroosmotic flow, which is then updated from the resulting electric potential. The iteration terminates when the change of each unknown between two successive iterations is not larger than ``10^{-8}`` times its characteristic scale. In a uniform column with fixed potentials at both boundaries, the electroosmotic flow is constant, and no iteration is required.
 
@@ -760,7 +855,7 @@ divided into coupling steps ``\Delta t_c``, and the following operations are per
 each step:
 
 1. the transport equations are integrated from ``t`` to ``t + \Delta t_c`` without
-   reactions;
+   reactions, except for the [dissociation of water](@ref water-dissociation);
 2. the concentrations of the transported species are passed to PhreeqcRM, which integrates
    the kinetic reactions over ``\Delta t_c`` and establishes equilibrium in every node;
 3. the concentrations of the transported species are replaced by the concentrations
@@ -808,5 +903,6 @@ the amounts of the components are conserved by the transfer.
 - Reddy, K.R., Cameselle, C., 2009. Electrochemical Remediation Technologies for Polluted Soils, Sediments and Groundwater. John Wiley & Sons, Hoboken, NJ. [https://doi.org/10.1002/9780470523650](https://doi.org/10.1002/9780470523650)
 - Revil, A., Woodruff, W.F., Lu, N., 2011. Constitutive equations for coupled flows in clay materials. Water Resour. Res. 47, W05548. [https://doi.org/10.1029/2010WR010002](https://doi.org/10.1029/2010WR010002)
 - Rolle, M., Sprocati, R., Masi, M., Jin, B., Muniruzzaman, M., 2018. Nernst–Planck-based description of transport, Coulombic interactions, and geochemical reactions in porous media: Modeling approach and benchmark experiments. Water Resour. Res. 54, 3176–3195. [https://doi.org/10.1002/2017WR022344](https://doi.org/10.1002/2017WR022344)
+- Saad, Y., Schultz, M.H., 1986. GMRES: A generalized minimal residual algorithm for solving nonsymmetric linear systems. SIAM J. Sci. Stat. Comput. 7, 856–869. [https://doi.org/10.1137/0907058](https://doi.org/10.1137/0907058)
 - Sprocati, R., Masi, M., Muniruzzaman, M., Rolle, M., 2019. Modeling electrokinetic transport and biogeochemical reactions in porous media: A multidimensional Nernst–Planck–Poisson approach with PHREEQC coupling. Adv. Water Resour. 127, 134–147. [https://doi.org/10.1016/j.advwatres.2019.03.011](https://doi.org/10.1016/j.advwatres.2019.03.011)
 - Sprocati, R., Gallo, A., Sethi, R., Rolle, M., 2021. Electrokinetic delivery of reactants: Pore water chemistry controls transport, mixing, and degradation. Environ. Sci. Technol. 55, 719–729. [https://doi.org/10.1021/acs.est.0c06054](https://doi.org/10.1021/acs.est.0c06054)
