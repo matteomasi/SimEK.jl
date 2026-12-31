@@ -24,9 +24,8 @@ version 1.0.0, a minor version may contain breaking changes.
   integration. It is faster and requires less memory than the direct solver in 2D models with fine grids.
 - `Compartment`: the keyword `supply` specifies the composition of the solution supplied at the rate `flow`, for example 
   to control the pH or to deliver reactants. By default, deionised water is supplied, as before.
-- Add possibility to set `head=nothing` in `Reservoir` and `Compartment`. When using this, no water flows through the boundary, as at the surface of an electrode 
-  in direct contact with the porous medium.
-- In `Model1D`: boundaries without water flow (`NoFlux`, or `head=nothing`) can now be used with electroosmosis.
+- Added the boundary condition `Electrode`, which represents a solid electrode in direct contact with the porous medium.
+- In `Model1D`, electroosmotic flow is now supported with impermeable boundaries (`NoFlux` and `Electrode`).
 - `head(model, t)` now includes the pressure induced by electroosmosis.
 - `darcy_head` returns the hydraulic head due to Darcy flow.
 - In `Model1D`: `steady_state!` can now be used with electroosmotic flow under an applied current density, and in columns 
