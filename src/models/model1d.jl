@@ -893,7 +893,7 @@ control):
 The two methods differ in the accuracy of the mass balance of the species. Rodas5P solves a
 fixed number of linear systems at each step, without Newton iteration, so that the mass
 balance of each species is satisfied to within round-off error. FBDF solves a nonlinear
-system at each step by Newton iteration, which terminates when the residual falls below a
+system at each step by Newton iteration, which terminates when the estimated error is below a
 specified tolerance; the mass balances are therefore satisfied only to within this
 tolerance, with relative errors typically of the order of `reltol` (see
 [Time integration](@ref time-integration)).
