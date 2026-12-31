@@ -1,5 +1,5 @@
 #=
-# Electromigration and electroosmosis of a trace ion
+# Electromigration and electroosmosis of a trace cation
 
 A 30 cm column contains a water-saturated porous medium (porosity ``n`` = 0.5, tortuosity
 factor ``\tau`` = 0.7, electroosmotic permeability ``k_{eo}`` = 5 × 10⁻⁹ m² V⁻¹ s⁻¹). The

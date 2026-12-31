@@ -59,7 +59,7 @@ example_groups = [
     ],
     "Other examples" => [
         "misc/1D_compartments_fixed_voltage.jl" => "1D setup with electrode compartments and controlled voltage",
-        "misc/2D_clay_lens_horizontal_electrodes.jl" => "Electrokinetic extraction of nickel from a clay lens",
+        "misc/2D_clay_lens_horizontal_electrodes.jl" => "Electrokinetic extraction of nickel from a clay lens, with ideal electrodes",
         "misc/2D_clay_lens_porous_wells.jl" => "Electrokinetic extraction of nickel from a clay lens with pH control",
     ],
 ]
