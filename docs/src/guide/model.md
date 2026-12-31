@@ -16,7 +16,6 @@ and each boundary with its boundary condition.
 
 Currently, SimEK provides two model types: the one-dimensional [`Model1D`](@ref), and the two-dimensional 
 [`Model2D`](@ref), where concentrations are assumed uniform in the third direction. 
-[`Model2D`](@ref) does not yet support coupling with PhreeqcRM. 
 
 All quantities are expressed in SI units, with concentrations given in mol/m³ of pore water.
 
@@ -262,7 +261,7 @@ as in a column supplied by a pump, while water leaves the column through an `Out
 boundaries = (left=Inflow(electrolyte; water_flux=1.0e-6), right=Outflow())
 ```
 
-In one dimension, the use of an [`Inflow`](@ref) boundary with a specified `water_flux` in combination
+In one dimension, the use of an [`Inflow`](@ref) boundary with a non-zero `water_flux` in combination
 with electroosmosis is not implemented yet.
 
 The steady-state water flow can be computed in a separate step, before the transport, by
@@ -349,12 +348,13 @@ sides `left`, `right`, `bottom` and `top` and the parts and internal boundaries 
 [`add_boundary!`](@ref).
 Any boundary not explicitly specified is treated as impermeable (`NoFlux`). 
 
-Five types of boundary conditions are available:
+Six types of boundary conditions are available:
 
 | Boundary condition | Concentrations | Flow | Electric current |
 |:-------------------|:---------------|:-----|:-----------------|
 | [`Reservoir`](@ref) | fixed composition | `head` | `potential` or `current_density` |
 | [`Compartment`](@ref) | well-mixed volume with electrolysis | `head` | `potential` or `current_density` |
+| [`Electrode`](@ref) | ion fluxes determined by the current | no flux | `potential` or `current_density` |
 | [`Inflow`](@ref) | composition of the inflowing water | `water_flux` or `head` | none |
 | [`Outflow`](@ref) | advective outflow | `head` | none |
 | [`NoFlux`](@ref) | no flux | no flux | none |
@@ -419,15 +419,32 @@ boundaries = (anode=Compartment(electrolyte; volume=1.0e-3, potential=20.0),
               cathode=Compartment(electrolyte; volume=1.0e-3, potential=0.0))
 ```
 
-A compartment boundary must not be adjacent to a `Reservoir` boundary or to another `Compartment` boundary.
+A solid (impermeable) electrode in direct contact with the porous medium can be represented using [`Electrode`](@ref):
+
+```julia
+boundaries = (anode=Electrode(; potential=20.0), cathode=Electrode(; potential=0.0))
+```
+
+By default, water electrolysis is neglected, and the electric current is transferred across the electrode–electrolyte 
+interface by the ions in the pore water. This idealisation does not account for electrode reactions 
+(see [Solid electrodes](@ref solid-electrodes)).
+
+Water electrolysis can be enabled with the keyword `electrolysis` (experimental feature):
+
+```julia
+boundaries = (anode=Electrode(; potential=20.0, electrolysis=true),
+              cathode=Electrode(; potential=0.0, electrolysis=true))
+```
+
+A `Compartment` or `Electrode` boundary must not be adjacent to a `Reservoir` boundary or to another
+`Compartment` or `Electrode` boundary.
 
 
 ### Operating modes
 
-The electrical boundary condition of a reservoir or a compartment is specified either as a
-fixed electric potential (`potential`, V) or as an applied current density
-(`current_density`, A m⁻²). The following combinations are possible; the two boundaries can
-be exchanged:
+For a `Reservoir`, `Compartment` or `Electrode` boundary, the electrical boundary condition 
+can be specified either by fixing the electric potential (`potential`, V) or by imposing a 
+current density (`current_density`, A m⁻²). The possible combinations for a one-dimensional column are:
 
 | Operating mode | Left boundary | Right boundary | Electric potential formulation |
 |:---------------|:--------------|:---------------|:-------------------------------|
@@ -437,19 +454,26 @@ be exchanged:
 | No applied current | `potential` | [`Inflow`](@ref), [`Outflow`](@ref) or [`NoFlux`](@ref) | any |
 | No applied current | [`Inflow`](@ref), [`Outflow`](@ref) or [`NoFlux`](@ref) | [`Inflow`](@ref), [`Outflow`](@ref) or [`NoFlux`](@ref) | any |
 
-The voltage-controlled and current-controlled modes correspond to the two common ways of
-operating electrokinetic experimental and field systems; the third mode describes systems
-without applied current. The current density is defined as positive when current enters the
-column (anode) and negative when it leaves the column (cathode). In two dimensions, the
-conditions of the table can be assigned to more than two boundaries; as in one dimension,
-an applied current density requires the potential to be specified at another boundary. The current
-density is uniform along the boundary, so that the current through an electrode is the product of the
-current density and the area of its surface.
+Voltage and current control represent the two common operating modes of electrokinetic 
+experiments and field applications. The no-current mode describes systems without an 
+externally applied electric current.
 
-In a system without applied current, the current density is zero throughout the column, and
-the ions interact only through the diffusion potential (Coulombic interactions). The
-following boundary conditions illustrate this configuration, in which an electrolyte
-diffuses from the left reservoir into the column:
+The current density is positive when current enters the column (anode) and negative 
+when it leaves the column (cathode). In two dimensions, these conditions can be assigned to 
+multiple boundaries. As in one dimension, imposing a current density requires the electric potential 
+to be specified at another boundary.
+
+
+In two dimensions, `current_density` specifies the mean current density over the electrode surface. 
+The total current is therefore the product of `current_density` and the electrode surface area. 
+The electric potential is uniform along the electrode and is determined by the model, 
+while the local current density may vary along its surface.
+Setting `current_density=0` ensures that no current crosses the boundary at any point.
+
+When no external current is applied, the net current density is zero throughout the column. 
+Ionic transport is coupled through the electric field generated by concentration gradients 
+(diffusion potential), accounting for Coulombic interactions. The following script illustrates 
+how to obtain this configuration:
 
 ```julia
 boundaries = (left=Reservoir(Dict("Mg+2" => 10.0, "Cl-" => 20.0); current_density=0.0),
@@ -463,7 +487,8 @@ boundary (`left`). The keyword `reference` of [`Model1D`](@ref) can instead be u
 specify the node nearest to a given coordinate ``x``, and that of [`Model2D`](@ref) the node
 nearest to a given point ``(x, y)`` (see [Reference potential](@ref reference-potential)).
 
-An example of a 1D model with electrode compartments under current control is shown below:
+The following example illustrates a one-dimensional model with electrode compartments 
+operating under current control:
 
 ```julia
 geometry = Geometry1D(; area=1.0e-3)
