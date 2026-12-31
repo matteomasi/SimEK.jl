@@ -64,13 +64,14 @@ The capabilities include:
 - circular or rectangular electrodes and wells inside a two-dimensional domain;
 - computation of the electric potential from charge conservation under the local electroneutrality assumption (`Electroneutrality()`), from Poisson's equation (`Poisson()`), or under the assumption of a spatially uniform electrical conductivity (`Laplace()`);
 - boundary conditions representing reservoirs with a fixed solution composition (`Reservoir`) or well-mixed electrode compartments in which water electrolysis occurs and to which a solution can be supplied (`Compartment`);
+- Solid electrodes in direct contact with the porous medium (`Electrode`), with optional water electrolysis (experimental feature).
 - inflow (`Inflow`), outflow (`Outflow`) and no-flux (`NoFlux`) boundary conditions;
 - voltage-controlled, current-controlled and no-applied-voltage/current operating modes (the latter accounts for Coulombic interactions only);
 - electroosmosis and pressure-driven Darcy flow;
 - mechanical dispersion, longitudinal in one dimension and longitudinal/transverse in two dimensions, described either by dispersivities or by a compound-specific model;
 - geochemical reactions computed with [PhreeqcRM](https://github.com/phreeqc-dev/phreeqcrm);
 - built-in water dissociation as an equilibrium reaction (`WaterDissociation`), in models without PhreeqcRM;
-- direct computation of the steady state (`steady_state!`), using Newton's method, for models without PhreeqcRM or electrode compartments;
+- direct computation of the steady state (`steady_state!`), using Newton's method, for models without PhreeqcRM, electrode compartments or solid electrodes;
 - export of two-dimensional results to VTK files (`write_vtk`) and generation of contour plots using Plots.jl.
 
 `Model3D` is not implemented yet.
