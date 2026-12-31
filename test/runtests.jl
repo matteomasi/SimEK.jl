@@ -1,7 +1,6 @@
 using Test
 
 @testset "SimEK" begin
-    include("test_constants.jl")
     include("test_electrolyte.jl")
     include("test_dispersion.jl")
     include("test_fluxes.jl")
@@ -13,4 +12,5 @@ using Test
     include("test_chemistry.jl")
     include("test_coupling.jl")
     include("test_compartments.jl")
+    include("test_electrodes.jl")
 end

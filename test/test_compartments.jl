@@ -5,10 +5,6 @@ using Test
 using SimEK
 @isdefined(column_grid) || include("helpers.jl")
 
-const WATER_SPECIES = [
-    Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("H+", 1, 9.31e-9), Species("OH-", -1, 5.27e-9)
-]
-
 @testset "Electrode compartments" begin
     nacl = Dict("Na+" => 10.0, "Cl-" => 10.0)
     i = 10.0   # A/m², applied at the left boundary (anode)
@@ -176,14 +172,13 @@ const WATER_SPECIES = [
         spread(values) = maximum(values) - minimum(values)
 
         # A strip between two compartments reduces to the one-dimensional model, under voltage and
-        # current control, with a supplied solution, and with or without Darcy and electroosmotic flow
+        # current control, with a supplied solution, Darcy flow and electroosmotic flow
         strip = Geometry2D(; thickness=0.1)
         add_domain!(strip, Rectangle(; width=0.02, height=0.01))
         t = 2000.0
-        for (head, electric) in
-            ((0.005, (; potential=2.0)), (0.005, (; current_density=1.0)), (nothing, (; potential=2.0)))
+        for electric in ((; potential=2.0), (; current_density=1.0))
             boundaries = (
-                left=Compartment(nacl; volume=1.0e-5, flow=1.0e-9, supply=tracer, head, electric...),
+                left=Compartment(nacl; volume=1.0e-5, flow=1.0e-9, supply=tracer, head=0.005, electric...),
                 right=Compartment(nacl; volume=2.0e-5, potential=0.0),
             )
             model1d = Model1D(
@@ -245,12 +240,13 @@ const WATER_SPECIES = [
         @test produced ≈ i_anode * perimeter * 1800.0 / FARADAY rtol = 1.0e-10
 
         # Without current, a uniform composition remains uniform where groundwater flows through the
-        # wells. Water flows from the first well, which is refilled with the supplied solution, and
-        # into the second one, which overflows
-        idle(head) = Compartment(background; volume=2.0e-5, supply=background, current_density=0.0, head)
+        # wells. The first well loses water and is refilled with the supplied solution. The second one
+        # gains water and overflows: no solution is supplied, although water leaves the well through a
+        # part of its boundary, and the composition of its supply has no influence
+        idle(head, supply) = Compartment(background; volume=2.0e-5, supply, current_density=0.0, head)
         model = wells(
-            idle(0.018),
-            idle(0.002);
+            idle(0.018, background),
+            idle(0.006, nacl);
             species=WATER_SPECIES[1:2],
             medium,
             left=Inflow(background; head=0.02),
@@ -259,6 +255,7 @@ const WATER_SPECIES = [
         run!(model, [1.0e4])
         flows = sum(model.flow.boundary_flux .* model.flow.boundary_length; dims=2)     # out of the model
         @test flows[5] < 0 < flows[6]
+        @test minimum(model.flow.boundary_flux[6, :]) < 0
         @test concentration(model, "Na+", 1.0e4) ≈ ones(size(coordinates(model), 2)) rtol = 1.0e-9
 
         # The boundaries of a compartment cannot be in contact with a reservoir or a compartment
@@ -296,22 +293,7 @@ const WATER_SPECIES = [
                 potential,
                 reactions,
             )
-            solve_flow!(model)
-            u = copy(model.state)
-            u[1:(end - 1), :] .+= 1 .+ 0.1 .* sin.((1:(size(u, 1) - 1)) .+ 7 .* (1:size(u, 2))')   # perturbed state
-            state, f = SimEK.ode_function(model.problem, u, 0.0)
-            u = vec(u)
-            fixed = falses(size(model.state))               # specified potentials (penalty terms)
-            data = model.problem.data
-            foreach(nodes -> fixed[end, nodes] .= true, data.compartments[data.fixed_potential])
-            direction = [fixed[k] ? 0.0 : cos(3.0k) for k in eachindex(u)]
-            direction[5:5:end] .*= 0.01
-            J = copy(f.jac_prototype)
-            f.jac(J, u, state, 0.0)
-            δ, r₊, r₋ = 1.0e-5, similar(u), similar(u)
-            f.f(r₊, u .+ δ .* direction, state, 0.0)
-            f.f(r₋, u .- δ .* direction, state, 0.0)
-            @test J * direction ≈ (r₊ .- r₋) ./ 2δ rtol = 1.0e-6
+            @test jacobian_agrees(solve_flow!(model))
         end
     end
 
@@ -334,12 +316,11 @@ const WATER_SPECIES = [
         @test_throws ArgumentError column(compartment, reservoir; species=WATER_SPECIES[[1, 2, 4]])   # no H+
     end
 
-    lib = phreeqcrm_library()
-    if lib === nothing
+    database = phreeqc_database()
+    if database === nothing
         @test_skip false
     else
         @testset "Compartments with geochemical reactions" begin
-            database = get(ENV, "SIMEK_PHREEQC_DATABASE", joinpath(dirname(dirname(lib)), "database", "phreeqc.dat"))
             # Calcite in the column; the catholyte (NaNO3) is kept at pH 3 by addition of HNO3.
             # Without nitrate in the solution, PHREEQC does not converge on the amount of HNO3.
             input = """

@@ -1,6 +1,7 @@
 using Test
 using SimEK
 using SimEK: RecipesBase
+@isdefined(column_grid) || include("helpers.jl")
 
 # Sand column of 10 cm with layers of clay and silt. The silt layer overlaps the first clay
 # layer, and the clay is given by two intervals.
@@ -147,18 +148,6 @@ end
     @test labels(grid) == ["", "sand", "clay", "silt", "left", "right"]
     text = sprint(show, MIME("text/plain"), grid)
     @test occursin("101 nodes", text) && occursin(":silt", text)
-end
-
-# Vertical section of 1 m × 0.12 m with two lenses of coarse sand, a zone of silt that
-# overlaps the lower lens, and a tracer inlet on a part of the left boundary
-function section_geometry()
-    geometry = Geometry2D(; thickness=0.01)
-    add_domain!(geometry, :fine, Rectangle(; width=1.0, height=0.12))
-    add_domain!(geometry, :coarse, Rectangle(; width=0.2, height=0.01, position=(0.8, 0.04), base=:center))
-    add_domain!(geometry, :silt, Rectangle(; width=0.1, height=0.03, position=(0.85, 0.03)))
-    add_domain!(geometry, :coarse, Rectangle(; width=0.2, height=0.01, position=(0.8, 0.08), base=:center))
-    add_boundary!(geometry, :source, Segment((0.0, 0.0525), (0.0, 0.0625)))
-    return geometry
 end
 
 # Name of the domain that contains the point (x, y), following the precedence of the domains

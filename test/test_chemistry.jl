@@ -3,6 +3,7 @@
 
 using Test
 using SimEK
+@isdefined(column_grid) || include("helpers.jl")
 
 # Solution 2 introduces Na and Cl as components, so that HCl can be added to the cells
 const CALCITE_SYSTEM = """
@@ -37,12 +38,10 @@ END
         @test occursin("text of", sprint(show, PhreeqcRM(; database=@__FILE__, input=CALCITE_SYSTEM)))
     end
 
-    lib = phreeqcrm_library()
-    if lib === nothing
-        @info "No PhreeqcRM library set (see `set_phreeqcrm_library`): chemistry tests skipped"
+    database = phreeqc_database()
+    if database === nothing
         @test_skip false
     else
-        database = get(ENV, "SIMEK_PHREEQC_DATABASE", joinpath(dirname(dirname(lib)), "database", "phreeqc.dat"))
         closed_system(ncells, initial) = Chemistry(ncells; database, input=CALCITE_SYSTEM, initial)
         total(chemistry, component) =
             component_concentrations(chemistry)[:, findfirst(==(component), chemistry.components)]
@@ -58,6 +57,20 @@ END
             @test all(abs.(c * z) .< 1.0e-8 .* (c * abs.(z)))                 # electroneutrality
             @test all(abs.(selected_output(chemistry)["si_Calcite"]) .< 1.0e-8)
             @test total(chemistry, "Ca") ≈ total(chemistry, "C") rtol = 1.0e-8   # CaCO3 dissolved
+            # The charge numbers agree with the charge written in the names of the species, for
+            # example "CO3-2" → −2, "CaHCO3+" → +1 and "CaCO3" → 0
+            function charge_from_name(name)
+                m = match(r"([+-])(\d*)$", name)
+                m === nothing && return 0
+                return (m[1] == "+" ? 1 : -1) * (isempty(m[2]) ? 1 : parse(Int, m[2]))
+            end
+            @test z == charge_from_name.(chemistry.species)
+            # The dissolution of calcite raises the pH, which agrees with the concentration of H+ up to
+            # the activity coefficient, close to 1 in this dilute solution
+            pH = selected_output(chemistry)["pH"]
+            @test all(pH .> 7)
+            h = c[:, findfirst(==("H+"), chemistry.species)] ./ 1000              # mol/L
+            @test all(abs.(-log10.(h) .- pH) .< 0.05)
 
             # Transferring the species concentrations back and equilibrating again leaves the
             # solution unchanged (species above 1 µmol/L; redox species are undetermined in
@@ -69,6 +82,16 @@ END
             close(chemistry)
             close(chemistry)   # closing twice is allowed
             @test chemistry.id == -1
+
+            # The input can also be given as a file, and PhreeqcRM can write its output files
+            mktempdir() do dir
+                input, output = joinpath(dir, "calcite.pqi"), joinpath(dir, "calcite")
+                write(input, CALCITE_SYSTEM)
+                chemistry = Chemistry(2; database, input, initial=(solution=1, equilibrium_phases=1), output)
+                @test species_concentrations(chemistry) ≈ c
+                close(chemistry)
+                @test isfile(output * ".chem.txt") && isfile(output * ".log.txt")
+            end
         end
 
         @testset "Transfer of species concentrations" begin

@@ -49,12 +49,10 @@ END
 """
 
 @testset "Coupling of transport and reactions" begin
-    lib = phreeqcrm_library()
-    if lib === nothing
-        @info "No PhreeqcRM library set (see `set_phreeqcrm_library`): coupling tests skipped"
+    database = phreeqc_database()
+    if database === nothing
         @test_skip false
     else
-        database = get(ENV, "SIMEK_PHREEQC_DATABASE", joinpath(dirname(dirname(lib)), "database", "phreeqc.dat"))
         uniform = column_grid(range(0, 0.01; length=21))
         porous = PorousMedium(; porosity=0.4, tortuosity=0.5)
         reservoirs(left, right) =
@@ -346,7 +344,7 @@ END
             @test_throws ArgumentError column(NACL_SYSTEM, Dict("Na+" => 1.0), 2, 1)        # numbers of definitions
             # Reservoirs given by a solution require geochemical reactions, and vice versa
             electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
-            species = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
+            species = WATER_SPECIES[1:2]
             fixed = (left=Reservoir(electrolyte; potential=0.5), right=Reservoir(electrolyte; potential=0.0))
             @test_throws ArgumentError Model1D(
                 uniform;
@@ -382,7 +380,6 @@ END
             end
             @test_throws ArgumentError PhreeqcRM(; database="missing.dat", input=NACL_SYSTEM)
             @test_throws ArgumentError PhreeqcRM(; database, input="missing.pqi")
-            @test occursin("text of", sprint(show, PhreeqcRM(; database, input=NACL_SYSTEM)))
             transport = Model1D(uniform; species, initial=electrolyte, boundaries=fixed)
             @test_throws ArgumentError run!(transport, [100.0]; coupling_step=10.0)
             @test_throws ArgumentError selected_output(transport, 0.0)

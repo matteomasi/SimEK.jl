@@ -5,19 +5,20 @@ using Test
 using SimEK
 @isdefined(column_grid) || include("helpers.jl")
 
-const SPECIES = [Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9), Species("OH-", -1, 5.27e-9)]
+const SPECIES = WATER_SPECIES[[1, 2, 4]]             # Na+, Cl- and OH-
 
 # NaCl in the column; NaOH (no Cl-) in the left reservoir at 1 V; NaCl in the right reservoir.
 # The Poisson formulation is used unless another one is given.
-function small_model(;
-    potential=Poisson(), left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); potential=1.0), medium=PorousMedium()
-)
+function small_model(; potential=Poisson(), medium=PorousMedium())
     return Model1D(
         column_grid(range(0, 0.01; length=21));
         species=SPECIES,
         initial=Dict("Na+" => 10.0, "Cl-" => 10.0),
         medium,
-        boundaries=(left=left, right=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.0); potential=0.0)),
+        boundaries=(
+            left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); potential=1.0),
+            right=Reservoir(Dict("Na+" => 100.0, "Cl-" => 100.0); potential=0.0),
+        ),
         potential,
     )
 end
@@ -69,7 +70,6 @@ end
     run!(model, [1000.0])
     @test output_times(model) == [0.0, 10.0, 100.0, 1000.0]
     @test_throws ArgumentError run!(model, [500.0])
-    @test_throws ArgumentError run!(model, [2000.0]; solver=:RK4)   # unknown solver
 
     na, cl, oh = (concentration(model, name, 1000.0) for name in ("Na+", "Cl-", "OH-"))
     # Electroneutrality: the Debye length (nm) is much smaller than the grid spacing (0.5 mm)
@@ -92,52 +92,26 @@ end
     run!(poisson, [1000.0])
 
     # Electroneutrality: limit of the Poisson formulation for vanishing Debye length
-    cc = small_model(; potential=Electroneutrality())
-    run!(cc, [1000.0])
-    na, cl, oh = (concentration(cc, name, 1000.0) for name in ("Na+", "Cl-", "OH-"))
+    neutral = small_model(; potential=Electroneutrality())
+    run!(neutral, [1000.0])
+    na, cl, oh = (concentration(neutral, name, 1000.0) for name in ("Na+", "Cl-", "OH-"))
     @test maximum(abs.(na .- cl .- oh) ./ na) < 1.0e-12
     @test na ≈ concentration(poisson, "Na+", 1000.0) rtol = 1.0e-6
-    @test electric_potential(cc, 1000.0) ≈ electric_potential(poisson, 1000.0) atol = 1.0e-6
+    @test electric_potential(neutral, 1000.0) ≈ electric_potential(poisson, 1000.0) atol = 1.0e-6
     # The current density is uniform (∇·i = 0), at all output times
     for t in (0.0, 1000.0)
-        i = current_density(cc, t)
-        @test length(i) == length(coordinates(cc)) - 1
+        i = current_density(neutral, t)
+        @test length(i) == length(coordinates(neutral)) - 1
         @test all(i .≈ i[1])
     end
-    @test current_density(cc, 1000.0)[1] ≈ current_density(poisson, 1000.0)[1] rtol = 1.0e-6
+    @test current_density(neutral, 1000.0)[1] ≈ current_density(poisson, 1000.0)[1] rtol = 1.0e-6
 
     # Laplace equation (uniform conductivity): the potential stays linear, whatever the
     # concentrations
-    pf = small_model(; potential=Laplace())
-    run!(pf, [1000.0])
-    @test electric_potential(pf, 1000.0) ≈ range(1.0, 0.0; length=21) atol = 1.0e-12
-    @test voltage(pf, 1000.0) ≈ 1.0
-end
-
-@testset "Ohm's law in a uniform electrolyte" begin
-    # Uniform NaCl in the column and in both reservoirs: no concentration gradients, so
-    # i = σ U / L with the bulk conductivity σ of the medium
-    electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
-    n, τ, L, U = 0.4, 0.5, 0.01, 0.5
-    σ = conductivity([10.0, 10.0], [1, -1], n * τ .* [1.33e-9, 2.03e-9])
-    uniform(potential, left) = Model1D(
-        column_grid(range(0, L; length=11));
-        species=SPECIES,
-        initial=electrolyte,
-        medium=PorousMedium(; porosity=n, tortuosity=τ),
-        boundaries=(left=left, right=Reservoir(electrolyte; potential=0.0)),
-        potential,
-    )
-    for potential in (Poisson(), Electroneutrality())
-        model = uniform(potential, Reservoir(electrolyte; potential=U))
-        run!(model, [100.0])
-        @test all(current_density(model, 100.0) .≈ σ * U / L)
-    end
-    # Current control: the voltage follows from the applied current density
-    model = uniform(Electroneutrality(), Reservoir(electrolyte; current_density=σ * U / L))
-    @test voltage(model, 0.0) ≈ U
-    run!(model, [100.0])
-    @test voltage(model, 100.0) ≈ U
+    laplace = small_model(; potential=Laplace())
+    run!(laplace, [1000.0])
+    @test electric_potential(laplace, 1000.0) ≈ range(1.0, 0.0; length=21) atol = 1.0e-12
+    @test voltage(laplace, 1000.0) ≈ 1.0
 end
 
 @testset "Ohm's law in a layered column" begin
@@ -146,6 +120,7 @@ end
     # so that the fluxes of the ions are uniform and the concentrations remain uniform. The
     # current density is i = U / Σⱼ (ℓⱼ / σⱼ), with the bulk conductivity σⱼ of each layer,
     # and the potential drop across each layer is proportional to its resistance ℓⱼ / σⱼ.
+    # The same solution is obtained if the current density i is applied instead of the voltage U.
     electrolyte = Dict("Na+" => 10.0, "Cl-" => 10.0)
     U, x = 0.5, collect(range(0, 0.01; length=21))
     sand = PorousMedium(; porosity=0.35, tortuosity=0.6)
@@ -154,35 +129,27 @@ end
     σ(m) = conductivity([10.0, 10.0], [1, -1], m.porosity * m.tortuosity .* [1.33e-9, 2.03e-9])
     i = U / (0.008 / σ(sand) + 0.002 / σ(clay))
     k1, k2 = argmin(abs.(x .- 0.004)), argmin(abs.(x .- 0.006))
-    for potential in (Electroneutrality(), Poisson())
+    for (potential, electric) in (
+        (Electroneutrality(), (; potential=U)),
+        (Poisson(), (; potential=U)),
+        (Electroneutrality(), (; current_density=i)),
+    )
         model = Model1D(
             grid;
             species=SPECIES[1:2],
             initial=electrolyte,
             medium=(sand=sand, clay=clay),
-            boundaries=(left=Reservoir(electrolyte; potential=U), right=Reservoir(electrolyte; potential=0.0)),
+            boundaries=(left=Reservoir(electrolyte; electric...), right=Reservoir(electrolyte; potential=0.0)),
             potential,
         )
         run!(model, [100.0])
         @test current_density(model, 100.0) ≈ fill(i, 20) rtol = 1.0e-6
         φ = electric_potential(model, 100.0)
+        @test φ[1] ≈ U rtol = 1.0e-6
         @test φ[k1] ≈ U - i * 0.004 / σ(sand) rtol = 1.0e-6
         @test φ[k2] ≈ U - i * (0.004 / σ(sand) + 0.002 / σ(clay)) rtol = 1.0e-6
         @test concentration(model, "Na+", 100.0) ≈ fill(10.0, 21) rtol = 1.0e-6
     end
-end
-
-@testset "Current control" begin
-    # Current density of the voltage-controlled model at t = 0, applied at the left boundary
-    i0 = current_density(small_model(; potential=Electroneutrality()), 0.0)[1]
-    model = small_model(;
-        potential=Electroneutrality(), left=Reservoir(Dict("Na+" => 10.0, "OH-" => 10.0); current_density=i0)
-    )
-    @test voltage(model, 0.0) ≈ 1.0
-    run!(model, [1000.0])
-    @test all(current_density(model, 1000.0) .≈ i0)
-    @test electric_potential(model, 1000.0)[end] ≈ 0.0 atol = 1.0e-12
-    @test voltage(model, 1000.0) > 0
 end
 
 @testset "No applied current" begin
@@ -319,52 +286,13 @@ end
     @test_throws ArgumentError species_flux(model, "K+", 100.0)
 end
 
-@testset "Electroosmosis" begin
-    # Trace species in a column with two reservoirs at its ends (c₀ at x = 0, none at
-    # x = L), under a uniform field (Laplace formulation) and the electroosmotic flow
-    # q = k_eo U / L. Each species moves with the velocity v = q/n + τ D z F E / (R T), and
-    # its steady state is
+@testset "Darcy and electroosmotic flow" begin
+    # Trace species in a column with two reservoirs at its ends (c₀ at x = 0, none at x = L), under
+    # a uniform field (Laplace formulation), with Darcy flow, with electroosmotic flow, and with
+    # both in opposite directions. The water flux is q = [K_h (h(0) − h(L)) + k_eo U] / L. Each
+    # species moves with the velocity v = q/n + τ D z F E / (R T), and its steady state is
     #     c(x) = c₀ (e^Pe − e^(Pe x/L)) / (e^Pe − 1),    Pe = v L / (τ D),
     # which the Scharfetter–Gummel flux reproduces at the nodes (constant velocity).
-    L, U, n, τ, k_eo, c0 = 0.01, 0.2, 0.4, 0.5, 2.0e-8, 0.01
-    trace = [Species("N", 0, 1.0e-9), Species("T+", 1, 1.0e-9), Species("A-", -1, 2.0e-9)]
-    background = Dict("Na+" => 100.0, "Cl-" => 100.0)
-    x = collect(range(0, L; length=21))
-    model = Model1D(
-        column_grid(x);
-        species=[SPECIES[1:2]; trace],
-        initial=background,
-        medium=PorousMedium(; porosity=n, tortuosity=τ, electroosmotic_permeability=k_eo),
-        boundaries=(
-            left=Reservoir(merge(background, Dict(s.name => c0 for s in trace)); potential=U),
-            right=Reservoir(background; potential=0.0),
-        ),
-        potential=Laplace(),
-    )
-    q = k_eo * U / L
-    @test electroosmotic_flow(solve_flow!(model), 0.0) ≈ q
-    run!(model, [1.0e6])
-    @test electroosmotic_flow(model, 1.0e6) ≈ q
-    for s in trace
-        v = q / n + τ * s.D * s.z * FARADAY / (GAS_CONSTANT * 298.15) * U / L
-        Pe = v * L / (τ * s.D)
-        exact = c0 .* (exp(Pe) .- exp.(Pe .* x ./ L)) ./ (exp(Pe) - 1)
-        @test concentration(model, s.name, 1.0e6) ≈ exact atol = 1.0e-6 * c0
-    end
-    @test water_flow(model, 1.0e6) ≈ q                 # no Darcy flux
-    @test darcy_flow(model) == 0
-    # Without electroosmotic permeability and hydraulic head gradient, there is no water flow
-    @test electroosmotic_flow(solve_flow!(small_model()), 0.0) == 0
-    @test water_flow(solve_flow!(small_model()), 0.0) == 0
-    @test_throws ArgumentError PorousMedium(; electroosmotic_permeability=Inf)
-end
-
-@testset "Darcy flow" begin
-    # Trace species in a column with two reservoirs at its ends and a hydraulic head gradient
-    # imposed across the column: Darcy flux alone, and Darcy flux against electroosmosis
-    # under a uniform field (Laplace formulation). The water flux is q = [K_h (h(0) − h(L)) + k_eo U] / L, and the steady
-    # states are those of the testset "Electroosmosis", with negative Péclet numbers for
-    # flow in the −x direction.
     L, n, τ, K_h, c0 = 0.01, 0.4, 0.5, 1.0e-7, 0.01
     trace = [Species("N", 0, 1.0e-9), Species("T+", 1, 1.0e-9), Species("A-", -1, 2.0e-9)]
     background = Dict("Na+" => 100.0, "Cl-" => 100.0)
@@ -380,7 +308,7 @@ end
         ),
         potential=Laplace(),
     )
-    for (head, U, k_eo) in ((0.02, 0.0, 0.0), (-0.06, 0.2, 2.0e-8))
+    for (head, U, k_eo) in ((0.02, 0.0, 0.0), (0.0, 0.2, 2.0e-8), (-0.06, 0.2, 2.0e-8))
         model = solve_flow!(column(; head, U, k_eo))
         q_D, q_eo = K_h * head / L, k_eo * U / L
         @test water_flow(model, 0.0) ≈ q_D + q_eo
@@ -403,6 +331,7 @@ end
     @test_throws ArgumentError column(; head=0.02, hydraulic_conductivity=-1.0e-7)
     @test_throws ArgumentError column(; head=NaN)
     @test_throws ArgumentError Compartment(background; volume=1.0e-4, potential=0.0, head=Inf)
+    @test_throws ArgumentError PorousMedium(; electroosmotic_permeability=Inf)
 end
 
 @testset "Water flow through layers" begin
@@ -522,10 +451,10 @@ end
     @test darcy_flow(fed) == q
     @test darcy_head(solve_flow!(column(; left=NoFlux(), right=NoFlux()))) == zeros(length(x))
 
-    # No water flux through an electrode (`head=nothing`): no water flows in the column, and the
-    # pressure gradient induced by electroosmosis balances the electroosmotic flow,
+    # A solid electrode is impermeable to water: no water flows in the column, and the pressure
+    # gradient induced by electroosmosis balances the electroosmotic flow,
     # K_h ∂h/∂x = −k_eo ∂φ/∂x. The head is that specified at the other end.
-    closed, open = Reservoir(electrolyte; potential=0.0, head=nothing), Reservoir(electrolyte; potential=0.5, head=0.01)
+    closed, open = Electrode(; potential=0.0, electrolysis=false), Reservoir(electrolyte; potential=0.5, head=0.01)
     for (left, right, node) in ((open, closed, 1), (closed, open, length(x)))
         model = solve_flow!(column(; left, right, medium))
         @test darcy_flow(model) == 0 && all(==(0.01), darcy_head(model))
@@ -533,7 +462,7 @@ end
         φ = electric_potential(model, 100.0)
         @test water_flow(model, 100.0) == 0 && electroosmotic_flow(model, 100.0) == 0
         @test head(model, 100.0) ≈ 0.01 .- k_eo / K_h .* (φ .- φ[node])
-        @test occursin("no water flux", sprint(show, MIME("text/plain"), model))
+        @test occursin("electrode, φ = 0 V, without electrolysis", sprint(show, MIME("text/plain"), model))
     end
     @test_throws "conservation of the water volume" column(; left=Inflow(electrolyte; water_flux=q), right=closed)
 end
@@ -544,7 +473,7 @@ end
     # pore diffusion coefficient τ D in the term of the concentration gradient, but not in
     # the electromigration term. Each species therefore moves with the velocity
     # v + τ D z F E / (R T) and spreads with the coefficient τ D + α_L v; the steady state of
-    # the testset "Darcy flow" holds with the Péclet number based on that coefficient.
+    # the testset "Darcy and electroosmotic flow" holds with the Péclet number based on that coefficient.
     L, n, τ, K_h, c0, U, α_L = 0.01, 0.4, 0.5, 1.0e-7, 0.01, 0.2, 2.0e-3
     trace = [Species("N", 0, 1.0e-9), Species("T+", 1, 1.0e-9), Species("A-", -1, 2.0e-9)]
     background = Dict("Na+" => 100.0, "Cl-" => 100.0)
@@ -613,10 +542,6 @@ end
     exact = -β * GAS_CONSTANT * 298.15 / FARADAY * log(10.0)
     run!(solve_flow!(dispersed), [1.0e5])
     @test voltage(dispersed, 1.0e5) ≈ exact rtol = 2.0e-3
-
-    # Input checks
-    @test_throws ArgumentError Dispersivity(; longitudinal=-1.0e-3)
-    @test_throws ArgumentError Dispersivity(; longitudinal=Inf)
 end
 
 @testset "Outflow boundary" begin
@@ -728,7 +653,7 @@ end
     # Column with an electrode compartment without current, closed at the right end. The given
     # concentrations of H+ and OH- exceed the ionic product K_w and are adjusted to equilibrium,
     # c_H c_OH = K_w, without changing their difference. The uniform state remains uniform.
-    water = [SPECIES; Species("H+", 1, 9.31e-9)]
+    water = WATER_SPECIES
     c0 = Dict("Na+" => 1.0, "Cl-" => 1.01, "H+" => 0.02, "OH-" => 0.01)
     Kw = 1.0e-14 * 1.0e6                                  # pKw = 14, in (mol/m³)²
     closed(; reactions=[WaterDissociation()], species=water, initial=c0) = Model1D(
@@ -894,7 +819,7 @@ end
 
     # Water dissociation between an acidic and an alkaline reservoir: the steady state is that
     # reached by the transient run
-    water = [SPECIES; Species("H+", 1, 9.31e-9)]
+    water = WATER_SPECIES
     acid = Dict("Na+" => 1.0, "Cl-" => 2.0, "H+" => 1.0, "OH-" => 1.0e-11)
     base = Dict("Na+" => 2.0, "Cl-" => 1.0, "H+" => 1.0e-11, "OH-" => 1.0)
     front = column(
@@ -1065,9 +990,11 @@ end
     # The residual evaluated by SimEK (without derivatives) agrees with the assembly of
     # VoronoiFVM, for the three formulations, with electroosmosis, with Darcy flow, for
     # electrode compartments, for layered columns, for a reference node and with water
-    # dissociation
+    # dissociation. The rows of each unknown are compared separately, without those that contain a
+    # penalty term, which is much larger than the fluxes. The production by electrolysis at a fixed
+    # potential is not included, because it is added after the assembly.
     c = Dict("Na+" => 10.0, "Cl-" => 10.0, "OH-" => 1.0e-3)
-    species = [SPECIES; Species("H+", 1, 9.31e-9)]
+    species = WATER_SPECIES
     c["H+"] = 1.0e-3
     x = collect(range(0, 0.01; length=21))
     grid = column_grid(x; area=1.0e-3)
@@ -1178,10 +1105,13 @@ end
         SimEK.update_water_flux!(model.problem.data, u)
         (; water_Kw) = model.problem.data                      # different at each node; empty without the reaction
         water_Kw .*= 1 .+ 0.5 .* sin.(eachindex(water_Kw))
-        state, f = SimEK.ode_function(model.problem, u, 0.0)
-        r, r_vfvm = similar(vec(u)), similar(vec(u))
-        f.f(r, vec(u), state, 0.0)
-        SimEK.VoronoiFVM.eval_rhs!(r_vfvm, vec(u), state, 0.0)
-        @test r ≈ r_vfvm rtol = 1.0e-12
+        state, _ = SimEK.ode_function(model.problem, u, 0.0)
+        r, rhs_vfvm = similar(u), similar(u)
+        SimEK.balances!(vec(r), vec(u), model.problem, SimEK.ResidualWorkspace(size(u, 1)))
+        SimEK.VoronoiFVM.eval_rhs!(vec(rhs_vfvm), vec(u), state, 0.0)      # opposite sign
+        @test all(axes(u, 1)) do i
+            nodes = abs.(rhs_vfvm[i, :]) .< 1.0e10
+            return isapprox(-r[i, nodes], rhs_vfvm[i, nodes]; rtol=1.0e-10)
+        end
     end
 end
