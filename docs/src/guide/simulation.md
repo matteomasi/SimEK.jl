@@ -43,6 +43,31 @@ but it conserves the amounts of the species only to within relative errors of th
 can be integrated with different methods, as in the example above. The two methods are
 described in [Time integration](@ref time-integration).
 
+## Linear solvers
+
+At each time step, the time integrator solves a linear system. The method for solving the linear system 
+can selected using the `linear_solver` keyword of [`run!`](@ref):
+
+| `linear_solver` | Method | Suited to |
+|:----------------|:-------|:----------|
+| `:direct` (default) | LU factorisation (UMFPACK) | 1D models and 2D models with coarse grids |
+| `:iterative` | GMRES with a preconditioner | 2D models with fine grids |
+
+For 2D models, the computational time and memory required by LU factorisation increase 
+rapidly with the number of grid nodes. The iterative solver is generally faster and more memory-efficient 
+for fine grids, particularly those with several thousand nodes. For coarse grids, the direct solver 
+can be faster, especially when using long time steps, which may require more GMRES iterations. 
+The iterative solver is not available with the [`Poisson`](@ref)  formulation.
+
+For 2D models with PhreeqcRM coupling, the shortest run times are generally obtained by combining 
+the iterative solver with `FBDF`, for example:
+
+```julia
+run!(model, times; coupling_step=1800.0, solver=:FBDF, linear_solver=:iterative)
+```
+
+The two linear solvers are described in [Linear solvers](@ref linear-solvers).
+
 ## Steady state
 
 The method [`steady_state!`](@ref) computes the steady state of the model directly, 
@@ -58,7 +83,7 @@ model, i.e., the initial state or the state at the last output time of [`run!`](
 results are retrieved with the result functions without the time argument. 
 
 The steady state is computed for models without PhreeqcRM reactions or with
-[`WaterDissociation`](@ref). It is not available for models using [`Compartment`](@ref), 
+[`WaterDissociation`](@ref). It is not available for models using [`Compartment`](@ref) or [`Electrode`](@ref), 
 and it requires [`Reservoir`](@ref) or water flow through the model (see
 [`steady_state!`](@ref) and [Steady state](@ref steady-state)).
 
@@ -68,8 +93,8 @@ The terminal reports the main simulation stages and displays the progress of the
 integration, for example:
 
 ```
-[ Info: Water flow solved in 0.03 s
-[ Info: Transport started: 303 unknowns (101 nodes, 2 species, electric potential), solver: Rodas5P
+[ Info: Darcy flow solved in 0.03 s
+[ Info: Transport simulation: 303 unknowns (101 nodes, 2 species, electric potential), solver: Rodas5P, linear solver: direct
   Simulated  45 % (t = 1620 s of 3600 s), 2.1 s elapsed
 ```
 
@@ -121,7 +146,7 @@ After a simulation, results can be retrieved using the functions listed in the f
 | [`darcy_head`](@ref) | hydraulic head due to Darcy flow (m) |
 | [`electroosmotic_flow`](@ref) | electroosmotic flow, including the flow driven by the induced pressure (m s⁻¹) |
 | [`amount`](@ref) | moles of a species in the column and the compartments (mol m⁻²), or per unit thickness in two dimensions (mol m⁻¹) |
-| [`selected_output`](@ref) | (1D only) PHREEQC selected output at the nodes |
+| [`selected_output`](@ref) | PHREEQC selected output at the nodes |
 | [`write_vtk`](@ref) | (2D only) export the results of `Model2D` to VTK files |
 
 Except for `coordinates`, `output_times`, `darcy_flow` and `darcy_head`, whose results do not depend on
