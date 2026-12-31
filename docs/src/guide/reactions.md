@@ -1,6 +1,6 @@
 # [Reactions](@id reactions-guide)
 
-Reactions are specified by the keyword `reactions` of [`Model1D`](@ref), 
+Reactions are specified by the keyword `reactions` of [`Model1D`](@ref) and [`Model2D`](@ref), 
 which accepts one of the following values:
 
 - `nothing` (default): the species do not react, and the model simulates transport only;
@@ -36,7 +36,7 @@ If neither is specified, their concentrations are equal, and the pH is 7 for the
 ## Geochemical reactions with PhreeqcRM
 
 Coupling of the transport model with PhreeqcRM is achieved by passing `reactions=PhreeqcRM(; database, input)` 
-to [`Model1D`](@ref), where `database` is the path of the PHREEQC database file and `input` is
+to [`Model1D`](@ref) or [`Model2D`](@ref), where `database` is the path of the PHREEQC database file and `input` is
 the PHREEQC input. The path to the PhreeqcRM library must be set first (see [Installation](installation.md)).
 
 ### PHREEQC input
@@ -50,9 +50,9 @@ described in the [PHREEQC manual](https://www.usgs.gov/software/phreeqc-version-
 The definitions are assigned by the number of the block in the PHREEQC input:
 
 - `initial` is a named tuple containing the numbers of the PHREEQC definitions 
-  assigned to the column, for example `(solution=1, equilibrium_phases=1)`. 
+  assigned to the porous medium, for example `(solution=1, equilibrium_phases=1)`. 
   Each value can be a single number, applied to all nodes, or a vector with one number per node. 
-  For columns with multiple domains, definitions can instead be specified separately for each domain, 
+  For models with multiple domains, definitions can instead be specified separately for each domain, 
   using a named tuple with one entry per domain name, for example 
   `(sand=(solution=1,), clay=(solution=1, exchange=1))`. A node at an interface between two domains
    takes the definitions assigned to the domain defined last;
@@ -77,14 +77,14 @@ are therefore given **per litre of pore water**, not per kilogram of water.
 By default, all aqueous species in the PHREEQC system, except H₂O, are transported. 
 Their charge numbers and diffusion coefficients at 25 °C are taken from the `-dw` 
 parameter in the PHREEQC database. Diffusion coefficients can also be specified in 
-the input using `-dw` in a `SOLUTION_SPECIES` block, as illustrated in the PHREEQC examples 
-in this documentation. Species without a `-dw` value are assigned a default diffusion coefficient 
-of 10⁻⁹ m² s⁻¹, which PHREEQC also uses for these species in multicomponent diffusion.
+the input using `-dw` in a `SOLUTION_SPECIES` block. Species without a `-dw` value are 
+assigned a default diffusion coefficient of 10⁻⁹ m² s⁻¹, which PHREEQC also uses for these 
+species in multicomponent diffusion.
 
 The transported species are returned as a vector of `Species` by `transported_species`. 
 This vector can be inspected and modified before being passed to the model through 
-the `species` keyword. The following example sets the diffusion coefficient 
-of CaOH⁺ to 7 × 10⁻¹⁰ m² s⁻¹:
+the `species` keyword, as illustrated in the PHREEQC examples in this documentation. 
+The following example sets the diffusion coefficient of CaOH⁺ to 7 × 10⁻¹⁰ m² s⁻¹:
 
 ```julia
 reactions = PhreeqcRM(; database="path/to/phreeqc.dat", input)
@@ -160,7 +160,7 @@ The keyword `threads` of [`PhreeqcRM`](@ref) sets the number of threads of Phree
 In addition to the concentrations of the transported species, the columns of the PHREEQC
 `SELECTED_OUTPUT` block (for example pH, saturation indices or the amounts of minerals) are
 stored at every output time and returned by [`selected_output`](@ref). Total amounts in the
-column and the compartments are returned by [`amount`](@ref).
+pore water and the compartments are returned by [`amount`](@ref).
 
 The PhreeqcRM instance can also be used directly through [`Chemistry`](@ref), for example to
 test an input before it is used in a transport model.
