@@ -28,6 +28,6 @@ darcy_head
 electroosmotic_flow
 amount
 write_vtk
-selected_output(::Model1D, ::Real)
+selected_output(::SimEK.AbstractModel, ::Real)
 debye_ratio
 ```

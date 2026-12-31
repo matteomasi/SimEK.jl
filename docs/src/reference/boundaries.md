@@ -15,6 +15,7 @@ Laplace
 BoundaryCondition
 Reservoir
 Compartment
+Electrode
 Inflow
 Outflow
 NoFlux
