@@ -26,11 +26,12 @@ properties of the porous media are listed in the following table:
 The pore water contains 10 mol/m³ NaCl throughout the domain and, within the clay lens, an additional 
 1 mol/m³ NiCl₂.
 
-The electrodes are in direct contact with the sand, and no water flows through their surfaces. 
-This idealised setup assumes that the pore water at the electrode surfaces is maintained constant 
-at 10 mol/m³ NaCl, and is specified with the [`Reservoir`](@ref). 
+The horizontal electrodes are ideal solid electrodes in direct contact with the sand ([`Electrode`](@ref)). 
+They are assumed to be impermeable to water, and water electrolysis is neglected. The electric current is 
+transferred across the electrode–pore-water interface by the ions in the pore water.
 
-Water electrolysis is therefore neglected. A more comprehensive setup, including electrode wells, 
+
+A more comprehensive setup, including the simulation of electrode wells, 
 water electrolysis and nickel precipitation, is presented in the example 
 [Electrokinetic extraction of nickel from a clay lens with pH control](2D_clay_lens_porous_wells.md).
 
@@ -57,7 +58,7 @@ U = 5.0                    # applied voltage (V)
 Δh = 0.01                  # difference in hydraulic head along the section (m)
 
 species = [Species("Ni+2", 2, 0.70e-9), Species("Na+", 1, 1.33e-9), Species("Cl-", -1, 2.03e-9)]
-clean = Dict("Na+" => 10.0, "Cl-" => 10.0)                              # mol/m³
+background = Dict("Na+" => 10.0, "Cl-" => 10.0)                         # mol/m³
 contaminated = Dict("Ni+2" => 1.0, "Na+" => 10.0, "Cl-" => 12.0)        # mol/m³
 #md nothing #hide
 
@@ -88,19 +89,19 @@ media = (
 )
 
 # The groundwater flows from left to right, driven by a difference in hydraulic head of 1 cm. 
-# With `head=nothing`, no water flows through the surface of the electrodes.
+# Water electrolysis at the electrodes is neglected, which is the default setting of `Electrode`.
 # The two models differ only in the potential applied at the anode.
 function section(voltage)
     return Model2D(
         grid;
         species,
-        initial=(sand=clean, clay=contaminated),
+        initial=(sand=background, clay=contaminated),
         medium=media,
         boundaries=(
-            left=Inflow(clean; head=Δh),
+            left=Inflow(background; head=Δh),
             right=Outflow(),
-            anode=Reservoir(clean; potential=voltage, head=nothing),
-            cathode=Reservoir(clean; potential=0.0, head=nothing),
+            anode=Electrode(; potential=voltage),
+            cathode=Electrode(; potential=0.0),
         ),
     )
 end
@@ -136,7 +137,7 @@ k = findfirst(==(t_map), t)
 # When no voltage is applied (0 V), nickel diffuses from the lens into the sand, where it is 
 # transported by groundwater. Instead, when 5 V is applied between the electrodes,  
 # electromigration and electroosmotic flow drive nickel upwards through the lens towards
-# the cathode, where it is removed.
+# the cathode, where it is partly removed.
 #
 # The hydraulic head, computed with [`head`](@ref), includes the pressure contribution
 # induced by electroosmosis. In the sand, the head is nearly unchanged between the two
