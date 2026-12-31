@@ -48,6 +48,7 @@ example `(solution=1,)` for SOLUTION 1 (see the section Reactions).
 The condition at each boundary can be set to one of the following types:
 - [`Reservoir`](@ref): reservoir of constant composition;
 - [`Compartment`](@ref): well-mixed electrode compartment in which water electrolysis occurs;
+- [`Electrode`](@ref): a solid electrode in direct contact with the porous medium;
 - [`Inflow`](@ref): inlet of water of prescribed composition;
 - [`Outflow`](@ref): outlet through which the solutes leave the column by advection;
 - [`NoFlux`](@ref): impermeable and electrically insulating boundary.
@@ -105,9 +106,10 @@ for a uniform medium.
 Alternatively, the water flux in the column is determined by the flux specified at a
 boundary with one of the following conditions:
 - [`Inflow`](@ref) with `water_flux`: the head must be given at the other boundary;
-- [`NoFlux`](@ref): the water flux is zero.
+- [`Electrode`](@ref) or [`NoFlux`](@ref): the water flux is zero.
 
-A water flux boundary condition combined with electroosmosis is not implemented yet.
+If the water flux is zero, the pressure gradient induced by electroosmosis balances the
+electroosmotic flow. A non-zero `water_flux` combined with electroosmosis is not implemented yet.
 
 The steady water flow is computed by [`solve_flow!`](@ref) before the transport; if it has not
 been solved, it is computed at the start of [`run!`](@ref). The Darcy flux and the corresponding
@@ -135,9 +137,9 @@ When the model is coupled with PhreeqcRM, the other arguments are interpreted as
   reactants are per litre of pore water.
 - The compositions at the boundaries are given by PHREEQC definitions, for example
   `Reservoir(; solution=2, potential=0.0)` or `Inflow(; solution=2, water_flux=1.0e-6)`.
-  Since the concentrations are not prescribed at the node of an [`Inflow`](@ref), an
-  [`Outflow`](@ref) or a [`NoFlux`](@ref) boundary, this node is treated as a node of the
-  column, and its initial composition is given by the definitions of its domain.
+  Since the concentrations are not prescribed at the node of an [`Electrode`](@ref), an
+  [`Inflow`](@ref), an [`Outflow`](@ref) or a [`NoFlux`](@ref) boundary, this node is treated as
+  a node of the column, and its initial composition is given by the definitions of its domain.
 - `species` is optional: by default, all aqueous species except H2O are transported, with
   the diffusion coefficients of the database and 10⁻⁹ m² s⁻¹ for the species without a
   coefficient. These species are returned by [`transported_species`](@ref), which allows
@@ -211,7 +213,6 @@ function Model1D(
     reactions = _reactions(reactions)
     x = coordinates(grid)
     nnodes = length(x)
-    bnodes = [1, nnodes]                    # nodes of the boundaries, in the order of boundary_names
     regions = Vector{Int}(grid.grid[CellRegions])
     media = _domain_values(medium, grid, "medium")
     all(m -> m isa PorousMedium, media) ||
@@ -220,30 +221,9 @@ function Model1D(
     _check_electric_conditions(potential, conditions)
     ref = _reference_node(conditions, reference, x)
     _check_water_flow(media, regions, conditions)
-    domains = _node_domains(grid)
 
-    # Concentrations at the nodes (species × nodes); the nodes of reservoirs and compartments
-    # have the compositions of the boundaries
-    if reactions isa PhreeqcRM
-        coupling, species, c, supplied = _chemistry(species, initial, conditions, domains, grid, reactions)
-        conditions = [
-            _resolved(b, species, c[:, bnodes[j]], get(supplied, j, nothing)) for (j, b) in enumerate(conditions)
-        ]
-    else
-        species isa AbstractVector{Species} || throw(ArgumentError("`species` must be a vector of Species"))
-        any(_phreeqc_boundary, conditions) &&
-            throw(ArgumentError("Boundaries given by PHREEQC definitions require `reactions=PhreeqcRM(…)`"))
-        compositions = _initial_compositions(initial, grid)
-        c = reduce(hcat, [concentration_vector(species, compositions[domains[k]]) for k in 1:nnodes])
-        for (b, k) in zip(conditions, bnodes)
-            b isa Union{Reservoir,Compartment} && (c[:, k] = concentration_vector(species, b.concentrations))
-        end
-        coupling = nothing
-    end
-    names = [s.name for s in species]
-    allunique(names) || throw(ArgumentError("Species names must be unique"))
+    coupling, species, c, conditions = _composition(reactions, species, initial, conditions, grid)
     inflow = [concentration_vector(species, supplied_concentrations(b)) for b in conditions]
-    _check_electroneutrality(species, c, inflow, conditions, domains, grid)
     scales = _scales(c, inflow, temperature)
 
     area = grid.geometry.area
@@ -267,7 +247,7 @@ function Model1D(
         production,
         electrode_current,
         reference=ref,
-        water_dissociation=_water_dissociation(reactions),
+        ionic_product=_ionic_product(reactions, species, c),
     )
 
     # Initial state. The potential is computed from the potential equation, starting from an
@@ -372,42 +352,69 @@ function _boundary_conditions(boundaries::NamedTuple, grid::Grid)
     return BoundaryCondition[get(boundaries, name, NoFlux()) for name in names]
 end
 
-function _check_electroneutrality(species, c, inflow, conditions, domains, grid)
-    bnodes = [1, size(c, 2)]
+# Check that the compositions of the nodes, of the inflows and of the supplied solutions are electroneutral
+function _check_electroneutrality(species, c, conditions, boundary_nodes, grid)
+    domains = _node_domains(grid)
     for k in axes(c, 2)
         imbalance = charge_imbalance(species, c[:, k])
         imbalance <= 1.0e-8 && continue
-        j = findfirst(==(k), bnodes)
-        label = if j !== nothing && conditions[j] isa Union{Reservoir,Compartment}
+        j = findfirst(
+            j -> conditions[j] isa Union{Reservoir,Compartment} && k in boundary_nodes[j], eachindex(conditions)
+        )
+        label = if j !== nothing
             "composition of the boundary $(repr(grid.boundaries[j]))"
         else
             "initial composition of the domain $(repr(grid.domains[domains[k]]))"
         end
         throw(ArgumentError("The $label is not electroneutral (relative charge imbalance $imbalance)"))
     end
-    for (j, b) in enumerate(conditions)
+    for (name, b) in zip(grid.boundaries, conditions)
         b isa Union{Inflow,Compartment} || continue
-        imbalance = charge_imbalance(species, inflow[j])
+        imbalance = charge_imbalance(species, concentration_vector(species, supplied_concentrations(b)))
         imbalance <= 1.0e-8 || throw(
             ArgumentError(
-                "The composition of the $(b isa Inflow ? "inflow" : "supply") at the boundary " *
-                "$(repr(grid.boundaries[j])) is not electroneutral (relative charge imbalance $imbalance)",
+                "The composition of the $(b isa Inflow ? "inflow" : "supply") at the boundary $(repr(name)) " *
+                "is not electroneutral (relative charge imbalance $imbalance)",
             ),
         )
     end
     return nothing
 end
 
-# Initialise PhreeqcRM with one cell per node, and compute the initial concentrations.
+# Compute the initial composition of a model. The nodes of reservoirs and compartments have the
+# composition of the boundary, and the other nodes have the composition of their domain.
 # Returns:
-# - `coupling`: the PhreeqcRM cells and the data used to couple them with transport
-# - `transported`: the transported species
-# - `c`: the initial concentrations of these species at the nodes
-# - `supplied`: their concentrations in the water entering at the boundaries (see
-#   `_supplied_concentrations`)
-function _chemistry(species, initial, conditions, domains, grid, reactions::PhreeqcRM)
+# - `coupling`: the coupling with PhreeqcRM, or `nothing` in a model without PhreeqcRM
+# - `species`: the transported species
+# - `c`: the concentrations at the nodes (species × node)
+# - `conditions`: the boundary conditions, with the concentrations of the PHREEQC solutions
+function _composition(reactions, species, initial, conditions, grid::Grid)
+    boundary_nodes = [_boundary_nodes(grid.grid, j) for j in eachindex(conditions)]
+    if reactions isa PhreeqcRM
+        coupling, species, c, conditions = _chemistry(species, initial, conditions, boundary_nodes, grid, reactions)
+    else
+        species isa AbstractVector{Species} || throw(ArgumentError("`species` must be a vector of Species"))
+        any(_phreeqc_boundary, conditions) &&
+            throw(ArgumentError("Boundaries given by PHREEQC definitions require `reactions=PhreeqcRM(…)`"))
+        compositions = [
+            concentration_vector(species, composition) for composition in _initial_compositions(initial, grid)
+        ]
+        c = reduce(hcat, compositions[_node_domains(grid)])
+        for (b, nodes) in zip(conditions, boundary_nodes)
+            b isa Union{Reservoir,Compartment} && (c[:, nodes] .= concentration_vector(species, b.concentrations))
+        end
+        coupling = nothing
+    end
+    allunique(s.name for s in species) || throw(ArgumentError("Species names must be unique"))
+    _check_electroneutrality(species, c, conditions, boundary_nodes, grid)
+    return coupling, species, c, conditions
+end
+
+# Initialise PhreeqcRM with one cell per node, and compute the initial composition (see `_composition`)
+function _chemistry(species, initial, conditions, boundary_nodes, grid, reactions::PhreeqcRM)
     initial isa NamedTuple ||
         throw(ArgumentError("In a model coupled with PhreeqcRM, `initial` contains the numbers of PHREEQC definitions"))
+    domains = _node_domains(grid)
     nnodes = length(domains)
     per_domain = !isempty(initial) && all(v -> v isa NamedTuple, values(initial))
     definitions = NamedTuple[]
@@ -417,37 +424,39 @@ function _chemistry(species, initial, conditions, domains, grid, reactions::Phre
     else
         append!(definitions, [_node_definitions(initial, k, nnodes) for k in 1:nnodes])
     end
-    bnodes = [1, nnodes]
-    for (b, k) in zip(conditions, bnodes)
+    for (b, nodes) in zip(conditions, boundary_nodes)
         boundary = phreeqc_definitions(b)
-        boundary === nothing || (definitions[k] = boundary)
+        boundary === nothing || foreach(k -> definitions[k] = boundary, nodes)
     end
     (; database, input, threads) = reactions
     chemistry = Chemistry(nnodes; database, input, initial=node_conditions(definitions), threads)
     transported, columns = select_species(chemistry, species)
     c = Matrix(transpose(species_concentrations(chemistry)[:, columns]))
-    supplied = _supplied_concentrations(reactions, conditions, transported)
-    # Nodes whose concentrations change by the reactions: all nodes except those of the
-    # reservoirs
-    nodes = setdiff(1:nnodes, [k for (b, k) in zip(conditions, bnodes) if b isa Reservoir])
-    coupling = Coupling(chemistry, columns, nodes, [_selected_output(chemistry)])
-    return coupling, transported, c, supplied
+    solutions = _boundary_concentrations(reactions, conditions, transported)
+    resolved = map(eachindex(conditions)) do j
+        return _resolved(conditions[j], transported, c[:, first(boundary_nodes[j])], get(solutions, j, nothing))
+    end
+    # The reactions change the concentrations at all nodes except those of the reservoirs
+    nodes_of(T) = [nodes for (b, nodes) in zip(conditions, boundary_nodes) if b isa T]
+    reacting = setdiff(1:nnodes, nodes_of(Reservoir)...)
+    coupling = Coupling(chemistry, columns, reacting, nodes_of(Compartment), [_selected_output(chemistry)])
+    return coupling, transported, c, resolved
 end
 
-# Compute the concentrations of the transported species in the PHREEQC solutions that enter at the
-# boundaries: the inflowing water (`Inflow`) and the solution supplied to a `Compartment`.
+# Compute the concentrations of the transported species in the PHREEQC solutions of the boundaries: the
+# solution of a `Reservoir`, the inflowing water (`Inflow`) and the solution supplied to a `Compartment`.
 # Returns a dictionary with the index of the boundary as key.
 # A separate PhreeqcRM instance is used, with one cell per solution.
-function _supplied_concentrations(reactions::PhreeqcRM, conditions, species)
-    solutions = supplied_solution.(conditions)
-    supplied = findall(!isnothing, solutions)
-    isempty(supplied) && return Dict{Int,Vector{Float64}}()
+function _boundary_concentrations(reactions::PhreeqcRM, conditions, species)
+    solutions = boundary_solution.(conditions)
+    defined = findall(!isnothing, solutions)
+    isempty(defined) && return Dict{Int,Vector{Float64}}()
     (; database, input) = reactions
-    chemistry = Chemistry(length(supplied); database, input, initial=(solution=Int.(solutions[supplied]),))
+    chemistry = Chemistry(length(defined); database, input, initial=(solution=Int.(solutions[defined]),))
     try
         c = species_concentrations(chemistry)
         columns = [findfirst(==(s.name), chemistry.species) for s in species]
-        return Dict(j => c[i, columns] for (i, j) in enumerate(supplied))
+        return Dict(j => c[i, columns] for (i, j) in enumerate(defined))
     finally
         close(chemistry)
     end
@@ -469,29 +478,29 @@ end
 
 _phreeqc_boundary(b::Union{Reservoir,Inflow}) = b.solution !== nothing
 _phreeqc_boundary(b::Compartment) = b.initial !== nothing
-_phreeqc_boundary(::Union{Outflow,NoFlux}) = false
+_phreeqc_boundary(::Union{Electrode,Outflow,NoFlux}) = false
 
 # Replace the PHREEQC solution numbers of a boundary condition by the computed concentrations:
-# - `c`: concentrations at the boundary node
-# - `c_supplied`: concentrations in the entering water (`nothing` for deionised water)
-_composition(species, c) = Dict{String,Float64}(s.name => ci for (s, ci) in zip(species, c))
-_composition(species, ::Nothing) = Dict{String,Float64}()
+# - `c_node`: concentrations at the nodes of the boundary, used for a compartment
+# - `c`: concentrations in the solution of the boundary (`nothing` for deionised water)
+_dictionary(species, c) = Dict{String,Float64}(s.name => ci for (s, ci) in zip(species, c))
+_dictionary(species, ::Nothing) = Dict{String,Float64}()
 
-function _resolved(b::Reservoir, species, c, c_supplied)
-    return Reservoir(_composition(species, c), b.solution, b.potential, b.current_density, b.head)
+function _resolved(b::Reservoir, species, c_node, c)
+    return Reservoir(_dictionary(species, c), b.solution, b.potential, b.current_density, b.head)
 end
 
-function _resolved(b::Compartment, species, c, c_supplied)
-    composition, supply = _composition(species, c), _composition(species, c_supplied)
+function _resolved(b::Compartment, species, c_node, c)
+    composition, supply = _dictionary(species, c_node), _dictionary(species, c)
     (; initial, volume, flow, supply_solution, potential, current_density, head) = b
     return Compartment(composition, initial, volume, flow, supply, supply_solution, potential, current_density, head)
 end
 
-function _resolved(b::Inflow, species, c, c_supplied)
-    return Inflow(_composition(species, c_supplied), b.solution, b.water_flux, b.head)
+function _resolved(b::Inflow, species, c_node, c)
+    return Inflow(_dictionary(species, c), b.solution, b.water_flux, b.head)
 end
 
-_resolved(b::Union{Outflow,NoFlux}, species, c, c_supplied) = b
+_resolved(b::Union{Electrode,Outflow,NoFlux}, species, c_node, c) = b
 
 # Check that the boundary conditions and the media determine the water flow in the column
 # (see `_water_flow`). The direction of the flow at inflow and outflow boundaries is checked
@@ -502,12 +511,13 @@ function _check_water_flow(media, regions, conditions)
     water = water_condition.(conditions)
     prescribed = [last(w) for w in water if first(w) === :flux]
     if !isempty(prescribed)
-        any(!iszero, k_eo) && throw(
-            ArgumentError(
-                "Setting Inflow with `water_flux` or a NoFlux boundary combined with " *
-                "electroosmosis is not implemented yet",
-            ),
-        )
+        any(!iszero, prescribed) &&
+            any(!iszero, k_eo) &&
+            throw(
+                ArgumentError(
+                    "An Inflow with a non-zero `water_flux` combined with electroosmosis is not implemented yet"
+                ),
+            )
         length(prescribed) == 2 &&
             any(!iszero, prescribed) &&
             throw(ArgumentError("The specified boundary fluxes do not ensure the conservation of the water volume"))
@@ -537,7 +547,9 @@ end
 # integration over the column gives
 #     q = [h_left − h_right + Σₑ (k_eo,ₑ / K_h,ₑ)(φₑ − φₑ₊₁)] / Σₑ (ℓₑ / K_h,ₑ)
 # if K_h > 0 in all cells, where ℓₑ is the length of cell e, and q = k_eo (φ_left − φ_right) / L
-# in a uniform medium with K_h = 0 and no hydraulic head gradient. The head is that of the
+# in a uniform medium with K_h = 0 and no hydraulic head gradient. If the water flux is zero at a
+# boundary, q = 0: the pressure gradient induced by electroosmosis balances the electroosmotic
+# flow, and the weights are zero. The head is that of the
 # Darcy flux, with the hydraulic head gradient −q_D / K_h,ₑ in cell e; it is uniform without
 # Darcy flux, and zero if no boundary prescribes it.
 function _water_flow(media, regions, x, conditions)
@@ -635,7 +647,7 @@ end
 # formulations.
 function _check_electric_conditions(potential::PotentialModel, conditions)
     for b in conditions
-        b isa Union{Reservoir,Compartment} && !fixed_potential(b) || continue
+        b isa Union{Reservoir,Compartment,Electrode} && !fixed_potential(b) || continue
         if iszero(b.current_density)
             potential isa Poisson && throw(
                 ArgumentError(
@@ -731,6 +743,18 @@ function _unknowns(model::AbstractModel)
     return "$(nunknowns * nnodes) unknowns ($nnodes nodes, $(nunknowns - 1) species, electric potential)"
 end
 
+# Print the reactions in the summary of a model
+function _show_reactions(io::IO, m::AbstractModel)
+    if m.chemistry !== nothing
+        (; species, components) = m.chemistry.chemistry
+        print(io, "\n  Reactions: PhreeqcRM, ", count(!=("H2O"), species), " species")
+        print(io, " (", length(components), " components)")
+    end
+    water = _water_dissociation(m.reactions)
+    water === nothing || print(io, "\n  Reactions: water dissociation, pKw = ", _format(water.pKw))
+    return nothing
+end
+
 function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
     x = m.x
     print(
@@ -759,7 +783,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
     end
     d = m.problem.data
     if m.head === nothing
-        print(io, "\n  Darcy's flow: not solved (run solve_flow!)")
+        print(io, "\n  Darcy flow: not solved (run solve_flow!)")
     else
         d.q_darcy[] == 0 || print(io, "\n  Darcy flow: q_D = ", _format(d.q_darcy[]), " m/s")
         any(!iszero, d.eo_weights) && print(
@@ -771,13 +795,7 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model1D)
             " s",
         )
     end
-    if m.chemistry !== nothing
-        (; species, components) = m.chemistry.chemistry
-        print(io, "\n  Reactions: PhreeqcRM, ", count(!=("H2O"), species), " species")
-        print(io, " (", length(components), " components)")
-    end
-    water = _water_dissociation(m.reactions)
-    water === nothing || print(io, "\n  Reactions: water dissociation, pKw = ", _format(water.pKw))
+    _show_reactions(io, m)
     d.reference == 0 || print(io, "\n  reference potential: φ = 0 at x = ", x[d.reference], " m")
     print(
         io, "\n  Potential: ", nameof(typeof(m.potential)), "; λ_D,max / h_min = ", round(debye_ratio(m); sigdigits=3)
@@ -828,7 +846,7 @@ function _solve_flow!(model::Model1D)
         model.state = solve_potential(model.problem, model.state)
         model.results[1] = copy(model.state)
     end
-    _water_flows(model) && @info @sprintf("Water flow solved in %.2f s", time() - start)
+    _water_flows(model) && @info @sprintf("Darcy flow solved in %.2f s", time() - start)
     return model
 end
 
@@ -850,7 +868,8 @@ function _check_flow(model::Model1D)
 end
 
 """
-    run!(model, times; coupling_step=nothing, solver=:Rodas5P, reltol=1e-4, abstol=1e-6) -> model
+    run!(model, times; coupling_step=nothing, solver=:Rodas5P, linear_solver=:direct,
+         reltol=1e-4, abstol=1e-6) -> model
 
 Run the model from its current time to the largest of `times` (s), storing the
 solution at each point of `times` vector. Repeated calls continue from the last state. If
@@ -879,6 +898,11 @@ specified tolerance; the mass balances are therefore satisfied only to within th
 tolerance, with relative errors typically of the order of `reltol` (see
 [Time integration](@ref time-integration)).
 
+`linear_solver` selects the method for the linear systems of the time integration:
+- `:direct` (default): LU factorisation (UMFPACK).
+- `:iterative`: GMRES method with a preconditioner. It is faster than the factorisation and requires
+  less memory in 2D models with fine grids. It is not available with the [`Poisson`](@ref) formulation.
+
 Solvers can be mixed for different parts of the simulation by calling `run!` multiple
 times with different `solver` arguments, e.g., see the example below.
 
@@ -894,13 +918,15 @@ transport equations and require no coupling step.
 ```julia
 run!(model, [3600.0, 86400.0])                  # Rodas5P, output after 1 h and 1 d
 run!(model, [7 * 86400.0]; solver=:FBDF)        # continue for 7 d with FBDF
+run!(model, [14 * 86400.0]; linear_solver=:iterative)   # Rodas5P with GMRES
 ```
 """
 function run!(
-    model::Model1D,
+    model::AbstractModel,
     times;
     coupling_step::Union{Real,Nothing}=nothing,
     solver::Symbol=:Rodas5P,
+    linear_solver::Symbol=:direct,
     reltol::Real=1.0e-4,
     abstol::Real=1.0e-6,
 )
@@ -916,11 +942,18 @@ function run!(
             coupling_step > 0 || throw(ArgumentError("The coupling step must be positive"))
         end
         _solve_flow_first!(model)
-        @info "Transport started: $(_unknowns(model)), solver: $solver"
+        @info "Transport simulation: $(_unknowns(model)), solver: $solver, linear solver: $linear_solver"
         if model.chemistry === nothing
             start = time()
-            states = solve_transport(
-                model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress=LOG.progress
+            states, _ = solve_transport(
+                model.problem,
+                model.state,
+                vcat(model.time, t);
+                solver,
+                linear_solver,
+                reltol,
+                abstol,
+                progress=LOG.progress,
             )
             for (k, tk) in enumerate(t)
                 push!(model.times, tk)
@@ -928,7 +961,7 @@ function run!(
             end
             @info @sprintf("Transport completed: t = %.4g s, %.1f s elapsed", t[end], time() - start)
         else
-            _run_coupled!(model, t, coupling_step; solver, reltol, abstol)
+            _run_coupled!(model, t, coupling_step; solver, linear_solver, reltol, abstol)
         end
         model.state = copy(model.results[end])
         model.time = model.times[end]
@@ -936,22 +969,40 @@ function run!(
     end
 end
 
-function _run_coupled!(model::Model1D, times, coupling_step; solver, reltol, abstol)
+function _run_coupled!(model::AbstractModel, times, coupling_step; solver, linear_solver, reltol, abstol)
     report = Progress(model.time, times[end])
     state = copy(model.state)
     t0 = model.time
     # Run times (s) of the transport and of the reactions
     runtime_transport = runtime_reactions = 0.0
     coupling_steps = 0
+    # First time step of each coupling step (see `solve_transport`). FBDF starts with order 1 and
+    # requires a small first step, which is chosen by OrdinaryDiffEq.jl.
+    first_step = nothing
+    ode = ode_function(model.problem, state, t0)      # used in all coupling steps
     for tk in times
         nsteps = ceil(Int, (tk - t0) / coupling_step * (1 - 1.0e-12))
         steps = range(t0, tk; length=nsteps + 1)
         coupling_steps += nsteps
         for i in 1:nsteps
             transport = @elapsed begin
-                state = solve_transport(model.problem, state, steps[i:(i + 1)]; solver, reltol, abstol)[end]
+                states, mean_step = solve_transport(
+                    model.problem,
+                    state,
+                    steps[i:(i + 1)];
+                    solver,
+                    linear_solver,
+                    reltol,
+                    abstol,
+                    first_step,
+                    final_potential=false,
+                    ode,
+                )
+                state = last(states)
+                solver === :Rodas5P && (first_step = mean_step)
             end
             reactions = @elapsed react_nodes!(model.chemistry, state, steps[i + 1] - steps[i])
+            update_ionic_product!(model.problem.data, state)
             runtime_transport += transport
             runtime_reactions += reactions
             @debug @sprintf(
@@ -964,7 +1015,7 @@ function _run_coupled!(model::Model1D, times, coupling_step; solver, reltol, abs
         end
         # The potential is computed for the concentrations after the reactions
         push!(model.times, tk)
-        push!(model.results, solve_potential(model.problem, state, tk))
+        push!(model.results, solve_potential(model.problem, state, tk; ode))
         push!(model.chemistry.selected, _selected_output(model.chemistry.chemistry))
         t0 = tk
     end
@@ -1003,8 +1054,8 @@ their own values (see [Steady state](@ref steady-state)). The progress of the co
 the number of Newton iterations are shown on the terminal (see [`set_logging`](@ref)).
 
 The steady state is computed only under the following conditions:
-- The model is not coupled with PhreeqcRM and contains no electrode compartment
-  ([`Compartment`](@ref)); built-in reactions ([`WaterDissociation`](@ref)) are supported.
+- The model is not coupled with PhreeqcRM and contains no [`Compartment`](@ref) or
+  [`Electrode`](@ref); built-in reactions ([`WaterDissociation`](@ref)) are supported.
 - At least one boundary is a [`Reservoir`](@ref), or water flows through the column.
   Otherwise, the steady concentrations depend on the amounts of the species and are not
   unique.
@@ -1021,8 +1072,9 @@ function steady_state!(model::Model1D)
     return with_messages(model) do
         model.chemistry === nothing ||
             throw(ArgumentError("The steady state of a model coupled with PhreeqcRM is not computed; use run!"))
-        any(b -> b isa Compartment, model.boundaries) &&
-            throw(ArgumentError("The steady state of a model with electrode compartments is not computed; use run!"))
+        any(b -> b isa Union{Compartment,Electrode}, model.boundaries) && throw(
+            ArgumentError("The steady state of a model with a Compartment or an Electrode is not computed; use run!"),
+        )
         _solve_flow_first!(model)
         d = model.problem.data
         q = water_flux(d, model.state)
@@ -1150,7 +1202,7 @@ end
 Columns of the PHREEQC selected output at the nodes, indexed by their headings (e.g.
 `"pH"`), at output time `t` (s). Only for models coupled with PhreeqcRM.
 """
-function selected_output(model::Model1D, t::Real)
+function selected_output(model::AbstractModel, t::Real)
     model.chemistry === nothing && throw(ArgumentError("The model is not coupled with PhreeqcRM"))
     return model.chemistry.selected[_time_index(model, t)]
 end
@@ -1323,20 +1375,20 @@ all domains.
 function head(model::Model1D, t::Union{Real,Nothing}=nothing)
     _check_flow(model)
     u, d = _state(model, t), model.problem.data
-    any(!iszero, d.eo_weights) || return copy(model.head)
+    any(m -> !iszero(m.electroosmotic_permeability), model.media) || return copy(model.head)
     all(m -> m.hydraulic_conductivity > 0, model.media) ||
         throw(ArgumentError("The head induced by electroosmosis requires `hydraulic_conductivity` > 0 in all domains"))
-    # The head induced by electroosmosis is zero at the two ends, where the head is specified
+    # The head induced by electroosmosis is zero at the ends where the head is specified, or at the
+    # first node if the head is not specified
     q_eo = electroosmotic_flux(d, u)
-    h = 0.0
-    heads = copy(model.head)
+    h = zeros(length(model.x))
     for e in eachindex(d.cell_region)
         m = model.media[d.cell_region[e]]
         Δx, Δφ = model.x[e + 1] - model.x[e], u[end, e + 1] - u[end, e]
-        h -= (q_eo * Δx + m.electroosmotic_permeability * Δφ) / m.hydraulic_conductivity
-        heads[e + 1] += h
+        h[e + 1] = h[e] - (q_eo * Δx + m.electroosmotic_permeability * Δφ) / m.hydraulic_conductivity
     end
-    return heads
+    first(water_condition(model.boundaries[end])) === :head && (h .-= h[end])
+    return model.head .+ h
 end
 
 @doc raw"""

@@ -85,7 +85,7 @@ export Geometry1D, Interval1D, add_domain!, domain_names, boundary_names, Grid, 
 export Geometry2D, Rectangle, Segment, Circle2D, add_boundary!
 export sg_flux
 export PotentialModel, Poisson, Electroneutrality, Laplace
-export BoundaryCondition, Reservoir, Compartment, Inflow, Outflow, NoFlux
+export BoundaryCondition, Reservoir, Compartment, Electrode, Inflow, Outflow, NoFlux
 export WaterDissociation, PhreeqcRM, transported_species
 export Model1D,
     Model2D, run!, coordinates, output_times, concentration, electric_potential, voltage, current_density, amount

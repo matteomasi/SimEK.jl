@@ -1,7 +1,7 @@
 # Two-dimensional model
 
 @doc raw"""
-    Model2D(grid; species, initial, medium=PorousMedium(), boundaries=(;),
+    Model2D(grid; species=nothing, initial, medium=PorousMedium(), boundaries=(;),
             potential=Electroneutrality(), temperature=298.15, reference=nothing,
             reactions=nothing)
 
@@ -12,14 +12,14 @@ whose nearest grid node is assigned zero potential if no boundary condition fixe
 By default, the reference node is the first node of the first `Outflow` boundary or, 
 if no outflow boundary is defined, the first node of the first boundary.
 
-The coupling with PhreeqcRM is not implemented in two dimensions.
-
 # Electrodes
-Electrodes can be modelled using [`Reservoir`](@ref) or [`Compartment`](@ref) boundary conditions, 
-that can be assigned to segments of the outer boundary or to internal boundaries 
-(see [`add_boundary!`](@ref)). The composition of the electrolyte, the hydraulic head and 
-either the potential or the current density are assumed uniform along the boundary. The composition 
-remains constant with time in a `Reservoir`, whereas it evolves over time in a `Compartment`.
+Electrodes can be modelled using [`Reservoir`](@ref), [`Compartment`](@ref) or [`Electrode`](@ref) 
+boundary conditions, that can be assigned to segments of the outer boundary or to internal boundaries 
+(see [`add_boundary!`](@ref)). In a `Reservoir` and in a `Compartment`, the composition of the electrolyte, 
+the hydraulic head and either the potential or the current density are assumed uniform along the boundary. 
+The composition remains constant with time in a `Reservoir`, whereas it evolves over time in a `Compartment`. 
+An `Electrode` represents a solid electrode in direct contact with the porous medium, and the composition of 
+the pore water can vary along its surface.
 
 # Water flow
 The steady water flow is computed from
@@ -30,7 +30,7 @@ at the boundaries, is computed by [`solve_flow!`](@ref). The electroosmotic flow
 potential and is updated during the transport simulation. The head can be specified when using the
 [`Reservoir`](@ref) and [`Outflow`](@ref) boundary conditions, and at [`Inflow`](@ref) boundaries
 using `head` keyword; the water flux can be specified when using [`Inflow`](@ref) boundary condition
-using the keyword `water_flux`, and is zero at [`NoFlux`](@ref) boundaries. 
+using the keyword `water_flux`, and is zero at [`Electrode`](@ref) and [`NoFlux`](@ref) boundaries. 
 When `water_flux` is specified, there must be at least one boundary with a specified `head`, 
 and ``K_h > 0`` in all domains. Electroosmotic flow also requires ``K_h > 0`` in all domains.
 
@@ -85,8 +85,9 @@ mutable struct Model2D <: AbstractModel
     temperature::Float64
     potential::PotentialModel
     boundaries::Vector{BoundaryCondition}
-    reactions::Union{Nothing,Vector{BuiltInReaction}}
+    reactions::Union{Nothing,Vector{BuiltInReaction},PhreeqcRM}
     problem::TransportProblem
+    chemistry::Union{Coupling,Nothing}
     state::Matrix{Float64}
     time::Float64
     times::Vector{Float64}
@@ -97,7 +98,7 @@ end
 
 function Model2D(
     grid::Grid{Geometry2D};
-    species::AbstractVector{Species},
+    species=nothing,
     initial::Union{AbstractDict,NamedTuple},
     medium::Union{PorousMedium,NamedTuple}=PorousMedium(),
     boundaries::NamedTuple=(;),
@@ -108,40 +109,16 @@ function Model2D(
 )
     0 < temperature < Inf || throw(ArgumentError("The temperature must be finite and positive, got $temperature K"))
     reactions = _reactions(reactions)
-    reactions isa PhreeqcRM && throw(ArgumentError("The coupling with PhreeqcRM is not implemented in Model2D"))
-    names = [s.name for s in species]
-    allunique(names) || throw(ArgumentError("Species names must be unique"))
     media = _domain_values(medium, grid, "medium")
     all(m -> m isa PorousMedium, media) ||
         throw(ArgumentError("`medium` must be a PorousMedium or a named tuple of PorousMedium, one per domain"))
     conditions = _boundary_conditions(boundaries, grid)
-    any(_phreeqc_boundary, conditions) &&
-        throw(ArgumentError("Boundaries given by PHREEQC definitions are not implemented in Model2D"))
     _check_electric_conditions(potential, conditions)
     _check_water_flow(media, conditions)
     _check_compartments(grid, conditions)
     ref = _reference_node(conditions, reference, grid)
 
-    # Concentrations at the nodes: the initial composition of the domain of each node, and the
-    # composition of the boundary at the nodes of a Reservoir or Compartment
-    compositions = _initial_compositions(initial, grid)
-    for (name, composition) in zip(grid.domains, compositions)
-        _check_electroneutral(species, composition, "initial composition of the domain $(repr(name))")
-    end
-    for (name, b) in zip(grid.boundaries, conditions)
-        b isa Union{Reservoir,Compartment,Inflow} &&
-            _check_electroneutral(species, b.concentrations, "composition of the boundary $(repr(name))")
-        b isa Compartment &&
-            _check_electroneutral(species, b.supply, "composition of the supply at the boundary $(repr(name))")
-    end
-    domains = _node_domains(grid)
-    c = reduce(hcat, [concentration_vector(species, compositions[r]) for r in domains])
-    bnodes, bregions = grid.grid[BFaceNodes], grid.grid[BFaceRegions]
-    for f in eachindex(bregions), k in view(bnodes, :, f)
-        b = conditions[bregions[f]]
-        b isa Union{Reservoir,Compartment} && (c[:, k] = concentration_vector(species, b.concentrations))
-    end
-
+    coupling, species, c, conditions = _composition(reactions, species, initial, conditions, grid)
     inflow = [concentration_vector(species, supplied_concentrations(b)) for b in conditions]
     areas = vec(sum(_boundary_lengths(grid.grid, length(conditions)); dims=2)) .* grid.geometry.thickness
     depth, flushing, production, electrode_current = _compartments(species, conditions, areas)
@@ -159,7 +136,7 @@ function Model2D(
         production,
         electrode_current,
         reference=ref,
-        water_dissociation=_water_dissociation(reactions),
+        ionic_product=_ionic_product(reactions, species, c),
     )
     φ0 = _initial_potential(grid, conditions, problem.data, c, temperature)
     state = solve_potential(problem, vcat(c, transpose(φ0)))
@@ -173,6 +150,7 @@ function Model2D(
         conditions,
         reactions,
         problem,
+        coupling,
         state,
         0.0,
         [0.0],
@@ -186,21 +164,27 @@ function Model2D(
     return model
 end
 
-function _check_electroneutral(species, composition, label)
-    imbalance = charge_imbalance(species, concentration_vector(species, composition))
-    imbalance <= 1.0e-8 ||
-        throw(ArgumentError("The $label is not electroneutral (relative charge imbalance $imbalance)"))
-    return nothing
-end
-
-# Check that the composition at the nodes of each compartment is not specified by another boundary
+# Check that the composition at the nodes of each compartment or solid electrode is not determined by
+# another boundary, and that the electrodes with an applied current are not in contact with other
+# electrodes
 function _check_compartments(grid::Grid{Geometry2D}, conditions)
-    specified = findall(b -> b isa Union{Reservoir,Compartment}, conditions)
+    specified = findall(b -> b isa Union{Reservoir,Compartment,Electrode}, conditions)
     nodes = Dict(j => _boundary_nodes(grid.grid, j) for j in specified)
     for j in specified, k in specified
-        conditions[j] isa Compartment && j != k && !isdisjoint(nodes[j], nodes[k]) || continue
+        conditions[j] isa Union{Compartment,Electrode} && j != k && !isdisjoint(nodes[j], nodes[k]) || continue
         name, other = repr(grid.boundaries[j]), repr(grid.boundaries[k])
-        throw(ArgumentError("The compartment $name is in contact with the reservoir or compartment $other"))
+        type, other_type = nameof(typeof(conditions[j])), nameof(typeof(conditions[k]))
+        throw(ArgumentError("The boundary $name ($type) is in contact with the boundary $other ($other_type)"))
+    end
+    for j in specified, k in specified
+        _has_applied_current(conditions[j]) && j != k && !isdisjoint(nodes[j], nodes[k]) || continue
+        fixed_potential(conditions[k]) || _has_applied_current(conditions[k]) || continue
+        throw(
+            ArgumentError(
+                "The boundary $(repr(grid.boundaries[j])), with an applied current density, is in contact with the " *
+                "boundary $(repr(grid.boundaries[k])), at which a potential or a current density is specified",
+            ),
+        )
     end
     return nothing
 end
@@ -282,7 +266,7 @@ function _solve_flow!(model::Model2D)
         model.state = solve_potential(model.problem, model.state)
         model.results[1] = copy(model.state)
     end
-    _water_flows(model) && @info @sprintf("Water flow solved in %.2f s", time() - start)
+    _water_flows(model) && @info @sprintf("Darcy flow solved in %.2f s", time() - start)
     return model
 end
 
@@ -298,43 +282,20 @@ function _solve_flow_first!(model::Model2D)
 end
 
 """
-    run!(model::Model2D, times; solver=:Rodas5P, reltol=1e-4, abstol=1e-6) -> model
-
-Run a two-dimensional model from its current time to the largest of `times` (s), with the
-keywords of the one-dimensional method.
-"""
-function run!(model::Model2D, times; solver::Symbol=:Rodas5P, reltol::Real=1.0e-4, abstol::Real=1.0e-6)
-    return with_messages(model) do
-        t = sort(unique(collect(Float64, times)))
-        t[1] > model.time || throw(ArgumentError("Output times must be later than the current time $(model.time) s"))
-        _solve_flow_first!(model)
-        @info "Transport started: $(_unknowns(model)), solver: $solver"
-        start = time()
-        states = solve_transport(
-            model.problem, model.state, vcat(model.time, t); solver, reltol, abstol, progress=LOG.progress
-        )
-        for (k, tk) in enumerate(t)
-            push!(model.times, tk)
-            push!(model.results, copy(states[k + 1]))
-        end
-        @info @sprintf("Transport completed: t = %.4g s, %.1f s elapsed", t[end], time() - start)
-        model.state = copy(model.results[end])
-        model.time = model.times[end]
-        return model
-    end
-end
-
-"""
     steady_state!(model::Model2D) -> model
 
 Compute the steady state of a two-dimensional model, as described for the one-dimensional
 method. The steady state requires a [`Reservoir`](@ref) boundary or water flow through the
-model, and is not computed for models with electrode compartments ([`Compartment`](@ref)).
+model, and is not computed for models coupled with PhreeqcRM or with a [`Compartment`](@ref) or an
+[`Electrode`](@ref).
 """
 function steady_state!(model::Model2D)
     return with_messages(model) do
-        any(b -> b isa Compartment, model.boundaries) &&
-            throw(ArgumentError("The steady state of a model with electrode compartments is not computed; use run!"))
+        model.chemistry === nothing ||
+            throw(ArgumentError("The steady state of a model coupled with PhreeqcRM is not computed; use run!"))
+        any(b -> b isa Union{Compartment,Electrode}, model.boundaries) && throw(
+            ArgumentError("The steady state of a model with a Compartment or an Electrode is not computed; use run!"),
+        )
         _solve_flow_first!(model)
         _darcy_flows(model) ||
             any(b -> b isa Reservoir, model.boundaries) ||
@@ -575,7 +536,8 @@ Each file contains the concentration of each species (mol m⁻³), the electric 
 and, once the flow has been solved, the piezometric head (m) at the nodes. It also contains
 the domain number and, once the flow has been solved, the water flux (m s⁻¹), the current
 density (A m⁻²) and the total flux of each species (mol m⁻² s⁻¹) in each element; these
-vectors have a zero ``z`` component.
+vectors have a zero ``z`` component. In models coupled with PhreeqcRM, the columns of the selected
+output (see [`selected_output`](@ref)) are also written.
 """
 function write_vtk(model::Model2D, path::AbstractString, t::Union{Real,Nothing}=nothing)
     return _vtk_file(vtk -> nothing, model, path, t)
@@ -603,6 +565,11 @@ function _vtk_file(add!, model::Model2D, path, t)
             vtk[s.name, VTKPointData()] = u[i, :]
         end
         vtk["potential", VTKPointData()] = u[end, :]
+        if model.chemistry !== nothing
+            for (heading, values) in selected_output(model, t)
+                vtk[heading, VTKPointData()] = values
+            end
+        end
         vtk["domain", VTKCellData()] = g[CellRegions]
         if model.flow !== nothing
             vtk["head", VTKPointData()] = head(model, t)
@@ -646,7 +613,18 @@ function _initial_potential(grid::Grid{Geometry2D}, conditions, d::NPPData, c, t
             throw(ArgumentError("An applied current density requires a conducting initial solution"))
         fill!(σ, 1.0)
     end
-    return first(_solve(NodeBalance(g, σ, fixed), φ, inflow))
+    # The potential of an electrode with an applied current is uniform. It is computed from the solution for
+    # zero potential of these electrodes and from the solutions for a unit potential of each of them, with
+    # the condition that the total current of each electrode is equal to the applied current.
+    electrodes = filter(!isempty, d.electrodes)
+    foreach(nodes -> fixed[nodes] .= true, electrodes)
+    balance = NodeBalance(g, σ, fixed)
+    φ, Q = _solve(balance, φ, inflow)
+    isempty(electrodes) && return φ
+    unit = [_solve(balance, [k in nodes ? 1.0 : 0.0 for k in 1:nnodes], zeros(nnodes)) for nodes in electrodes]
+    excess = [sum(Q[nodes]) for nodes in electrodes]
+    response = [sum(Q_j[nodes]) for nodes in electrodes, (_, Q_j) in unit]
+    return φ .- sum((response \ excess) .* first.(unit))
 end
 
 # Error if the flow of the model has not been solved
@@ -732,14 +710,13 @@ function Base.show(io::IO, ::MIME"text/plain", m::Model2D)
     m.flow === nothing || update_water_flux!(m.problem.data, m.state)
     for (r, (name, b)) in enumerate(zip(m.grid.boundaries, m.boundaries))
         print(io, "\n    ", rpad(repr(name), width), "  ", _summary(b))
-        if m.flow !== nothing && !(b isa NoFlux)
+        if m.flow !== nothing && water_condition(b) != (:flux, 0.0)
             Q = m.grid.geometry.thickness * sum(m.problem.data.boundary_flux[r, :] .* m.flow.boundary_length[r, :])
             print(io, "; water flow ", _format(abs(Q)), " m³/s ", Q > 0 ? "out" : "in")
         end
     end
-    m.flow === nothing && print(io, "\n  Water flow: not solved (run solve_flow!)")
-    water = _water_dissociation(m.reactions)
-    water === nothing || print(io, "\n  Reactions: water dissociation, pKw = ", _format(water.pKw))
+    m.flow === nothing && print(io, "\n  Darcy flow: not solved (run solve_flow!)")
+    _show_reactions(io, m)
     print(io, "\n  Potential: ", nameof(typeof(m.potential)))
     k = m.problem.data.reference
     k == 0 ||

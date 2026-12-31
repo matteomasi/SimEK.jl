@@ -41,6 +41,9 @@
 # from the applied current density or, at a fixed potential, from the computed current.
 # In two dimensions, all nodes along the compartment boundary have the same concentrations
 # as the compartment (see `compartment_equations!`).
+# At a solid electrode, the current is transferred across the boundary by pore-water ions
+# or by water electrolysis. The corresponding species fluxes are determined from the
+# computed current (see `electrode_fluxes!`).
 # At an inflow or outflow boundary, the solutes cross the boundary with the water only,
 # J·ν = q_out c − q_in c_in, with q_out ≥ 0 and q_in ≥ 0 the water fluxes out of and into the
 # domain and c_in the concentrations of the inflowing water (zero at an outflow boundary).
@@ -70,12 +73,12 @@ formulation_code(::Laplace) = LAPLACE
 const FIXED_BOUNDARY = 1          # Reservoir: fixed species concentrations
 const COMPARTMENT_BOUNDARY = 2    # Compartment: well-mixed electrode compartment
 const ADVECTIVE_BOUNDARY = 3      # Inflow or Outflow: advective solute transport
-const CLOSED_BOUNDARY = 4         # NoFlux: impermeable to solute transport
+const CLOSED_BOUNDARY = 4         # NoFlux: impermeable to solute transport; Electrode, see `electrode_fluxes!`
 
 boundary_type(::Reservoir) = FIXED_BOUNDARY
 boundary_type(::Compartment) = COMPARTMENT_BOUNDARY
 boundary_type(::Union{Inflow,Outflow}) = ADVECTIVE_BOUNDARY
-boundary_type(::NoFlux) = CLOSED_BOUNDARY
+boundary_type(::Union{Electrode,NoFlux}) = CLOSED_BOUNDARY
 
 "Parameters of the transport problem that are passed to the VoronoiFVM callback functions."
 struct NPPData
@@ -102,6 +105,9 @@ struct NPPData
     # Nodes of each electrode with an applied current in two dimensions, empty for the other boundaries.
     # The potential of these electrodes is uniform.
     electrodes::Vector{Vector{Int}}
+    # Solid electrodes
+    solid_electrodes::Vector{Vector{Int}}   # nodes of each electrode, empty for the other boundaries
+    electrolysis::Vector{Bool}      # current across the surface by water electrolysis
     reference::Int                  # node at which φ = 0 is imposed (0 if a boundary fixes φ)
     # Water flux, set by the flow solution of the model (zero until then). One dimension:
     q_darcy::Base.RefValue{Float64} # Darcy flux (m s⁻¹), constant in time
@@ -426,10 +432,13 @@ function outward_water_flux(d::NPPData, ireg, k)
 end
 
 # Whether the equations of the compartments and electrodes differ from those of single nodes: a
-# compartment with several nodes, or with a production that follows from the computed current, or an
-# electrode with an applied current in two dimensions
+# compartment with several nodes, or with a production that follows from the computed current, a solid
+# electrode, or an electrode with an applied current in two dimensions
 function has_compartment_equations(d::NPPData)
-    return any(nodes -> length(nodes) > 1, d.compartments) || any(d.electrode_current) || has_applied_current(d)
+    return any(nodes -> length(nodes) > 1, d.compartments) ||
+           any(d.electrode_current) ||
+           any(!isempty, d.solid_electrodes) ||
+           has_applied_current(d)
 end
 
 # Whether a two-dimensional model has an electrode with an applied current
@@ -453,6 +462,8 @@ cases.
 The potential equations of an electrode with an applied current in two dimensions are combined in the
 same way: their sum is the balance of the total current of the electrode, and the equations of the other
 nodes become ``\phi_k - \phi_m = 0``.
+
+The species fluxes across electrode and soil are are added by [`electrode_fluxes!`](@ref).
 """
 function compartment_equations!(R, U, d::NPPData)
     for (nodes, electrolysis) in zip(d.compartments, d.electrode_current)
@@ -477,11 +488,57 @@ function compartment_equations!(R, U, d::NPPData)
         R[iφ, m] += R[iφ, k]
         R[iφ, k] = U[iφ, k] - U[iφ, m]
     end
+    return electrode_fluxes!(R, U, d)
+end
+
+@doc raw"""
+    electrode_fluxes!(R, U, data)
+
+Add the fluxes of the species across the surface of the solid electrodes to the mass balances in the
+residual `R`, for the state `U`. At each node ``k`` of an electrode, the net ionic current from the
+electrode into the porous medium, ``I_k = F \sum_i z_i r_{i,k}``, follows from the residuals
+``r_{i,k}`` of the mass balances. The flux of species ``i`` is ``s_i I_k / F``, where the factors
+``s_i`` are given by [`electrode_factors`](@ref).
+"""
+function electrode_fluxes!(R, U, d::NPPData)
+    for (nodes, electrolysis) in zip(d.solid_electrodes, d.electrolysis), k in nodes
+        current = compartment_current(R, k, d)
+        s, _ = electrode_factors(U, k, current, electrolysis, d)
+        for i in 1:(d.nspecies)
+            row, sign = balance_equation(i, d)
+            R[row, k] -= sign * s[i] * current
+        end
+    end
     return R
 end
 
-# Net ionic current from a compartment into the porous medium, divided by F, from the residual `R` of
-# the mass balances of its nodes
+@doc raw"""
+    electrode_factors(U, k, current, electrolysis, data) -> (s, S)
+
+Return the factors ``s_i`` that relate the flux of each species across the surface of a solid
+electrode to the current, ``J_i = s_i I / F``, at node `k`. Since the species carry the whole current,
+``\sum_i z_i s_i = 1``.
+
+With electrolysis, the only non-zero factor is ``s_\mathrm{H} = 1`` at the anode (``I > 0``) and
+``s_\mathrm{OH} = -1`` at the cathode. Without electrolysis, the factors are proportional to the
+contributions of the species to the conductivity,
+
+```math
+s_i = \frac{z_i D_i c_i}{S}, \qquad S = \sum_j z_j^2 D_j c_j.
+```
+
+The sum ``S`` is used for the derivatives of the factors, and it is zero with electrolysis.
+"""
+function electrode_factors(U, k, current, electrolysis, d::NPPData)
+    electrolysis && return [current > 0 ? Float64(i == d.iH) : -Float64(i == d.iOH) for i in 1:(d.nspecies)], 0.0
+    s = [d.z[i] * d.D[i] * node_concentration(view(U, :, k), i, k, d) for i in 1:(d.nspecies)]
+    S = sum(d.z .* s)
+    S > 0 && (s ./= S)
+    return s, S
+end
+
+# Net ionic current from a compartment or a solid electrode into the porous medium, divided by F, from
+# the residual `R` of the mass balances of its nodes
 compartment_current(R, nodes, d::NPPData) = sum(balance_charge(i, d) * R[i, k] for i in 1:(d.nspecies), k in nodes)
 
 # Charge number of the mass balance i. With water dissociation, the balance of c_H − c_OH contains the
@@ -489,25 +546,27 @@ compartment_current(R, nodes, d::NPPData) = sum(balance_charge(i, d) * R[i, k] f
 balance_charge(i, d::NPPData) = has_water_dissociation(d) && i == d.iOH ? 0.0 : d.z[i]
 
 """
-    compartment_jacobian(A, currents, data) -> SparseMatrixCSC
+    compartment_matrices(R, U, data) -> (P, C)
 
-Return the Jacobian of the equations modified by [`compartment_equations!`](@ref),
-``P A + C``, from the Jacobian ``A`` of the mass balances. The matrix ``P`` contains the combinations
-of the balances, and ``C`` the equations that impose equal concentrations or potentials. The vector `currents`
-contains the current of each compartment, whose sign determines the species produced by electrolysis.
+Return the matrices ``P`` and ``C`` that give the Jacobian of the equations modified by
+[`compartment_equations!`](@ref), ``P A + C``, from the Jacobian ``A`` of the mass balances. The matrix
+``P`` contains the combinations of the balances. The matrix ``C`` contains the equations that impose
+equal concentrations or potentials, and the derivatives of the factors of [`electrode_factors`](@ref).
+`R` contains the residuals of the mass balances, from which the currents of the electrodes are computed,
+and `U` the state.
 """
-function compartment_jacobian(A::SparseMatrixCSC, currents, d::NPPData)
-    n = d.nspecies + 1
-    nnodes = size(A, 1) ÷ n
+function compartment_matrices(R, U, d::NPPData)
+    n, nnodes = size(U)
     water = has_water_dissociation(d)
     dof(i, k) = (k - 1) * n + i
     unchanged = trues(n, nnodes)
     rows, cols, values = Int[], Int[], Float64[]        # P
     add!(row, col, value) = (push!(rows, row); push!(cols, col); push!(values, value))
     constraints = (Int[], Int[], Float64[])             # C
-    for (nodes, electrolysis, current) in zip(d.compartments, d.electrode_current, currents)
+    for (nodes, electrolysis) in zip(d.compartments, d.electrode_current)
         isempty(nodes) && continue
         m = first(nodes)
+        current = electrolysis ? compartment_current(R, nodes, d) : 0.0
         unchanged[1:(d.nspecies), nodes] .= false
         for k in nodes, i in 1:(d.nspecies)
             add!(dof(i, m), dof(i, k), 1.0)
@@ -529,8 +588,22 @@ function compartment_jacobian(A::SparseMatrixCSC, currents, d::NPPData)
     for j in findall(vec(unchanged))
         add!(j, j, 1.0)
     end
+    for (nodes, electrolysis) in zip(d.solid_electrodes, d.electrolysis), k in nodes
+        current = compartment_current(R, k, d)
+        s, S = electrode_factors(U, k, current, electrolysis, d)
+        for i in 1:(d.nspecies)
+            row, sign = balance_equation(i, d)
+            for l in 1:(d.nspecies)
+                add!(dof(row, k), dof(l, k), -sign * s[i] * balance_charge(l, d))
+                S > 0 || continue
+                _, j, dc = concentration_derivative(view(U, :, k), l, k, d)
+                ds = ((i == l) * d.z[i] * d.D[i] - s[i] * d.z[l]^2 * d.D[l]) / S
+                append!.(constraints, (dof(row, k), dof(j, k), -sign * current * ds * dc))
+            end
+        end
+    end
     N = n * nnodes
-    return sparse(rows, cols, values, N, N) * A + sparse(constraints..., N, N)
+    return sparse(rows, cols, values, N, N), sparse(constraints..., N, N)
 end
 
 # Terms of the boundary region `ireg` at node k, with q_normal the water flux out of the model. Fixed
@@ -630,7 +703,8 @@ compartment to the area ``A`` (m²) of the boundary, `flushing` is the supply ra
 unit area ``Q/A`` (m s⁻¹), and `production` is the production by electrolysis per unit area
 ``R/A`` (mol m⁻² s⁻¹), given as a matrix with one row per species and one column per
 region. In the regions where `electrode_current` is true, the production is instead computed
-from the current (see [`compartment_equations!`](@ref)).
+from the current (see [`compartment_equations!`](@ref)). At solid electrodes, the fluxes across the
+surface are always computed from the current (see [`electrode_fluxes!`](@ref)).
 
 The water flux is uniform on the one-dimensional grid. It is the sum of the Darcy flux
 `data.q_darcy[]` (m s⁻¹), positive in the ``+x`` direction and constant in time, and of the
@@ -671,6 +745,9 @@ function TransportProblem(
     isempty(ionic_product) ||
         index("H+") > 0 && index("OH-") > 0 ||
         throw(ArgumentError("WaterDissociation requires the species H+ and OH-"))
+    any(b -> b isa Electrode && b.electrolysis, conditions) &&
+        (index("H+") == 0 || index("OH-") == 0) &&
+        throw(ArgumentError("Water electrolysis at an Electrode requires the species H+ and OH-"))
     data = NPPData(
         nspecies,
         formulation_code(potential),
@@ -693,6 +770,11 @@ function TransportProblem(
             !one_dimensional && _has_applied_current(b) ? _boundary_nodes(grid, j) : Int[] for
             (j, b) in enumerate(conditions)
         ],
+        [
+            b isa Electrode && (fixed_potential(b) || _has_applied_current(b)) ? _boundary_nodes(grid, j) : Int[] for
+            (j, b) in enumerate(conditions)
+        ],
+        [b isa Electrode && b.electrolysis for b in conditions],
         Int(reference),
         Ref(0.0),
         one_dimensional ? zeros(ncells) : Float64[],
@@ -808,7 +890,7 @@ function ode_function(problem::TransportProblem{Vector{Float64}}, u0::AbstractMa
         vfvm.jac(A, u, state, t)            # Jacobian with the opposite sign
         return -A, reshape(VoronoiFVM.dofs(state.residual), nunknowns, :)
     end
-    return state, compartment_ode_function(rhs!, balances, A, vfvm.mass_matrix, problem.data)
+    return state, compartment_ode_function(rhs!, balances, A, vfvm.mass_matrix, problem)
 end
 
 function ode_function(problem::TransportProblem{<:NamedTuple}, u0::AbstractMatrix, t0)
@@ -825,11 +907,10 @@ function ode_function(problem::TransportProblem{<:NamedTuple}, u0::AbstractMatri
     workspace = ResidualWorkspace(size(u0, 1))
     R = zeros(size(u0))
     function balances(u, t)
-        # The residual determines the sign of the currents, which is not used with water dissociation
-        has_water_dissociation(d) || balances!(vec(R), u, problem, workspace)
+        balances!(vec(R), u, problem, workspace)
         return jacobian!(J_balances, u, problem), R
     end
-    return state, compartment_ode_function(rhs!, balances, J_balances.matrix, mass_matrix, d)
+    return state, compartment_ode_function(rhs!, balances, J_balances.matrix, mass_matrix, problem)
 end
 
 # Right-hand side of the ODE function: the residual with the opposite sign
@@ -844,15 +925,22 @@ zero_tgrad!(dT, u, p, t) = (fill!(dT, 0.0); nothing)
 # ODE function with the equations of the compartments (see `compartment_equations!`). The function
 # `balances(u, t)` returns the Jacobian and the residual of the mass balances, and `A` is a matrix with
 # the entries of this Jacobian.
-function compartment_ode_function(rhs!, balances, A, mass_matrix, d::NPPData)
+function compartment_ode_function(rhs!, balances, A, mass_matrix, problem::TransportProblem)
+    d = problem.data
     function jac!(J, u, p, t)
         J_balances, R = balances(u, t)
-        currents = [isempty(nodes) ? 0.0 : compartment_current(R, nodes, d) for nodes in d.compartments]
-        J .= .-compartment_jacobian(J_balances, currents, d)
+        P, C = compartment_matrices(R, reshape(u, size(R)), d)
+        J .= .-(P * J_balances + C)
         return nothing
     end
-    # Entries of the Jacobian for both directions of the current
-    prototype = sum(abs.(compartment_jacobian(A, fill(i, length(d.compartments)), d)) for i in (1.0, -1.0))
+    # Entries of the Jacobian for both directions of the current, without cancellation of terms
+    pattern = copy(A)
+    fill!(nonzeros(pattern), 1.0)
+    U = repeat(problem.scales, 1, size(A, 1) ÷ length(problem.scales))
+    prototype = sum((1.0, -1.0)) do direction
+        P, C = compartment_matrices(repeat(direction .* [d.z; 0.0], 1, size(U, 2)), U, d)
+        return abs.(P) * pattern + abs.(C)
+    end
     # The storage terms of the nodes of each compartment are added, as their mass balances
     storage = reshape(copy(diag(mass_matrix)), d.nspecies + 1, :)
     for nodes in d.compartments, k in Iterators.drop(nodes, 1), i in 1:(d.nspecies)
@@ -1289,8 +1377,10 @@ function steady_newton!(u, newton::SteadyNewton; damping=1.0, maxiters=30, toler
         A, b = sparse(jacobian), VoronoiFVM.dofs(residual)
         if has_applied_current(data)
             n = data.nspecies + 1
-            compartment_equations!(reshape(b, n, :), reshape(u, n, :), data)
-            A = compartment_jacobian(A, zeros(length(data.compartments)), data)
+            R, U = reshape(b, n, :), reshape(u, n, :)
+            P, C = compartment_matrices(R, U, data)
+            compartment_equations!(R, U, data)
+            A = P * A + C
         end
         linear.A, linear.b = A, b
         solution = LinearSolve.solve!(linear)
