@@ -70,8 +70,8 @@ adaptive implicit methods from [OrdinaryDiffEq.jl](https://github.com/SciML/Ordi
 
 A steady-state solver is also implemented to compute the steady-state concentrations and electric 
 potential directly by solving the nonlinear algebraic system with Newton's method
-(see [Steady state](@ref steady-state)) (only for models without PhreeqcRM or electrode 
-compartments).
+(see [Steady state](@ref steady-state)). The steady-state solver is not available for models with 
+PhreeqcRM coupling, or using electrode compartments or solid electrodes.
 
 Geochemical reactions are coupled with transport through a sequential non-iterative operator-splitting 
 approach (SNIA). PhreeqcRM is accessed through its C API, for which SimEK includes its own Julia interface; 
@@ -158,15 +158,15 @@ The following table summarises the main features of SimEK and their implementati
 | Electroosmosis | implemented |
 | Darcy flow | implemented |
 | Mechanical dispersion (dispersivity or compound-specific model) | implemented |
-| PhreeqcRM coupling (only 1D) | implemented |
+| PhreeqcRM coupling | implemented |
 | Built-in water dissociation reaction | implemented |
 | Boundary conditions (concentration): Dirichlet, and electrode compartments with electrolysis and supply of a solution | implemented |
+| Solid electrodes in contact with the porous medium | implemented |
 | Inflow, outflow and impermeable boundaries (no current, no flow) | implemented |
 | Inflow boundaries in models with geochemical reactions | implemented |
 | Steady-state simulations | implemented |
 | Results extraction at specified points, VTK output and plotting | implemented |
-| PhreeqcRM coupling in `Model2D` | not implemented |
-| Water-flux boundary condition combined with electroosmosis in `Model1D` | not implemented |
+| Inflow with a non-zero water flux combined with electroosmosis in `Model1D` | not implemented |
 | `Model3D` | not implemented |
 
 The package is at an alpha stage. The implemented features are tested, but the interface may change between minor versions.
